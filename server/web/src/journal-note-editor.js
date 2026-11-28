@@ -126,7 +126,10 @@ export class JournalNoteEditor {
     try{
       const reply=await this.readNote(session);
       if(generation!==this.generation||!this.opened)return;
-      this.note={...reply.data,etag:reply.etag};this.markdown.setValue(reply.data.body);this.status.textContent=writable?t('journal.saved'):t('journal.read_only');this.controls();
+      this.note={...reply.data,etag:reply.etag};
+      const initialBody=writable&&this.note.version===0?context.initialBody?.():undefined;
+      this.markdown.setValue(initialBody??this.note.body);
+      this.status.textContent=writable?t('journal.saved'):t('journal.read_only');this.controls();
       if(context.detailsOnly)return;
       const position=this.positions.get(this.path);if(position)await this.markdown.restorePosition({...position,formatted:true});else void this.markdown.showFormatted(false);
     }catch(error){

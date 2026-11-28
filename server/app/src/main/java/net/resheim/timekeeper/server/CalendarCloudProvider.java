@@ -40,13 +40,13 @@ final class CalendarCloudProvider {
     Page events(String token,String calendar,String cursor,String syncToken){
         String base=base(calendar);String address;
         if(google())address=base+"?maxResults=2500&showDeleted=true&singleEvents=false"+(syncToken==null?"":"&syncToken="+segment(syncToken))+(cursor==null?"":"&pageToken="+segment(cursor));
-        else address=cursor==null?base+"?$top=200&$select=id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,type,recurrence,originalStartTimeZone,originalEndTimeZone,lastModifiedDateTime,location":continuation(base,cursor);
+        else address=cursor==null?base+"?$top=200&$select=id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,type,recurrence,originalStartTimeZone,originalEndTimeZone,lastModifiedDateTime,location,attendees":continuation(base,cursor);
         var reply=request(address,token);var events=new ArrayList<ObjectNode>();for(var item:items(reply)){if(!item.isObject())throw invalid();required(item,"id",1024);events.add(((ObjectNode)item).deepCopy());}
         return new Page(events,next(reply),google()?optional(reply,"nextSyncToken"):null);
     }
     ObjectNode series(String token,String calendar,String id){
         if(google())throw invalid();String base=base(calendar)+"/"+segment(id);
-        var value=(ObjectNode)request(base+"?$expand=exceptionOccurrences&$select=id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,type,recurrence,originalStartTimeZone,originalEndTimeZone,lastModifiedDateTime,location,cancelledOccurrences,exceptionOccurrences",token);
+        var value=(ObjectNode)request(base+"?$expand=exceptionOccurrences&$select=id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,type,recurrence,originalStartTimeZone,originalEndTimeZone,lastModifiedDateTime,location,attendees,cancelledOccurrences,exceptionOccurrences",token);
         if(!required(value,"id",1024).equals(id))throw invalid();
         var exceptions=value.path("exceptionOccurrences");if(!exceptions.isArray())throw invalid();
         if(exceptions.size()>5000)throw limit();long bytes=value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;

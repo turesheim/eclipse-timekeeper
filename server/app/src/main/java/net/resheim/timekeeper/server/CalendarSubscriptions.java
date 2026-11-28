@@ -141,6 +141,20 @@ final class CalendarSubscriptions {
         try{return occurrences(required(subscription),dates[0],dates[1]).stream().filter(value->value.path("key").asText().equals(key)).findFirst().orElseThrow(ApiFailure::notFound);}
         catch(CalendarFailure failure){throw new ApiFailure(409,"CALENDAR_EVENT_CHANGED");}
     }
+    /** A converted occurrence can have several daily activity parts. */
+    UUID noteProject(UUID subscription,String key,UUID client){
+        var link=store.find(LINK,ImportLedger.identifier("calendar-activity",subscription.toString(),key));
+        if(link.isEmpty())return null;
+        var projects=new HashSet<UUID>();
+        for(var id:link.get().path("activityIds")){
+            store.find("ACTIVITY",uuid(id)).ifPresent(activity->{
+                if(activity.hasNonNull("projectId"))projects.add(uuid(activity.get("projectId")));
+            });
+        }
+        if(projects.size()!=1)return null;
+        UUID project=projects.iterator().next();
+        return store.find("PROJECT",project).filter(value->uuid(value.get("clientId")).equals(client)).isPresent()?project:null;
+    }
     ObjectNode events(String first,String last){
         var dates=window(first,last);var result=object();var items=result.putArray("items");var errors=result.putObject("errors");var links=links();var notes=new EventNotes(store).presentKeys();var bookmarks=new NoteBookmarks(store).events();
         for(var subscription:store.list(SUB))if(subscription.path("visible").asBoolean())try {
@@ -199,7 +213,7 @@ final class CalendarSubscriptions {
         var labels=new HashSet<LabelId>();activity.path("labelIds").forEach(value->labels.add(new LabelId(uuid(value))));
         var retained=store.service().createActivity(new CreateActivity(task,new OwnerId(store.owner()),start,Optional.of(end),activity.path("summary").asText(),labels,Optional.empty(),project));
         var ids=array();for(int index=0;index<parts.size();index++)ids.add((index==parts.size()-1?retained.id():ActivityDailySegments.identifier(retained.id(),parts.get(index).start())).value().toString());
-        var link=event.deepCopy();link.remove("eventVersion");link.put("eventKey",key).set("activityIds",ids);link.put("convertedAt",store.now().toString());insert(LINK,linkId,link);
+        var link=event.deepCopy();link.remove(List.of("eventVersion","attendees"));link.put("eventKey",key).set("activityIds",ids);link.put("convertedAt",store.now().toString());insert(LINK,linkId,link);
         return object().set("activityIds",ids);
     }
     void inherit(UUID original,UUID part){

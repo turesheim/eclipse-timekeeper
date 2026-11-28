@@ -1,10 +1,14 @@
 package net.resheim.timekeeper.server;
 
 import static net.resheim.timekeeper.server.JsonValues.*;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import com.fasterxml.jackson.databind.JsonNode;
+import net.fortuna.ical4j.model.parameter.Cn;
+import net.fortuna.ical4j.model.property.Attendee;
 
 /** Provider event definitions enter the existing bounded calendar engine, independently of tasks. */
 final class InternetCalendarCodec {
@@ -38,6 +42,7 @@ final class InternetCalendarCodec {
         else{
             googleDate(result,"DTSTART",value.path("start"));googleDate(result,"DTEND",value.path("end"));
             text(result,"SUMMARY",value.path("summary").asText(""));text(result,"DESCRIPTION",value.path("description").asText(""));text(result,"LOCATION",value.path("location").asText(""));
+            attendees(result,value,true);
             if(value.has("recurrence")){
                 if(!value.get("recurrence").isArray()||value.get("recurrence").size()>100)throw invalid();
                 for(var rule:value.get("recurrence")){String line=rule.asText();if(!rule.isTextual()||line.length()>8192||line.indexOf('\r')>=0||line.indexOf('\n')>=0||!line.matches("(?:RRULE|EXRULE|RDATE|EXDATE)(?:;[^:\\r\\n]+)?:.+"))throw invalid();result.append(line).append("\r\n");}
@@ -61,6 +66,7 @@ final class InternetCalendarCodec {
         Instant start=msTime(value.path("start")),end=msTime(value.path("end"));
         result.append("BEGIN:VEVENT\r\n");text(result,"UID","microsoft:"+hash(id));msDate(result,"DTSTART",start,zone,allDay,recurring);msDate(result,"DTEND",end,zone,allDay,recurring);
         text(result,"SUMMARY",value.path("subject").asText(""));text(result,"DESCRIPTION",value.path("body").path("contentType").asText().equalsIgnoreCase("text")?value.path("body").path("content").asText():value.path("bodyPreview").asText(""));text(result,"LOCATION",value.path("location").path("displayName").asText(""));
+        attendees(result,value,false);
         if(recurring){
             result.append("RRULE:").append(msRule(recurrence,start.atZone(zone),allDay)).append("\r\n");
             for(var cancelled:value.path("cancelledOccurrences")){var date=occurrenceDate(cancelled.asText());msDate(result,"EXDATE",date.atTime(start.atZone(zone).toLocalTime()).atZone(zone).toInstant(),zone,allDay,true);}
@@ -73,6 +79,26 @@ final class InternetCalendarCodec {
             else{boolean exceptionAllDay=exception.path("isAllDay").asBoolean(allDay);msDate(result,"DTSTART",msTime(exception.path("start")),zone,exceptionAllDay,false);msDate(result,"DTEND",msTime(exception.path("end")),zone,exceptionAllDay,false);text(result,"SUMMARY",exception.path("subject").asText(value.path("subject").asText("")));text(result,"DESCRIPTION",exception.path("bodyPreview").asText(value.path("bodyPreview").asText("")));text(result,"LOCATION",exception.path("location").path("displayName").asText(value.path("location").path("displayName").asText("")));}
             result.append("END:VEVENT\r\n");
         }
+    }
+    private static void attendees(StringBuilder result,JsonNode event,boolean google){
+        var values=event.path("attendees");
+        if(!values.isArray())return;
+        int count=0;
+        for(var value:values){
+            var contact=google?value:value.path("emailAddress");
+            String name=contact.path(google?"displayName":"name").asText("").replaceAll("\\p{Cntrl}", " ").strip();
+            String email=contact.path(google?"email":"address").asText("").strip();
+            if(name.length()>CalendarFeed.MAX_ATTENDEE_LENGTH)name="";
+            if(email.length()>CalendarFeed.MAX_ATTENDEE_LENGTH||email.codePoints().anyMatch(Character::isISOControl))email="";
+            if(name.isEmpty()&&email.isEmpty())continue;
+            try{
+                var attendee=new Attendee(email.isEmpty()?URI.create("urn:dagsverk:attendee"):new URI("mailto",email,null));
+                if(!name.isEmpty())attendee.withParameter(new Cn(name));
+                result.append(attendee);
+                if(++count==CalendarFeed.MAX_ATTENDEES)break;
+            }catch(URISyntaxException invalid){/* Ignore an invalid optional calendar address. */}
+        }
+        if(count==0)text(result,CalendarFeed.NO_ATTENDEES,"TRUE");
     }
     private static LocalDate occurrenceDate(String value){try{if(value.length()<10)throw invalid();return LocalDate.parse(value.substring(value.length()-10));}catch(RuntimeException invalid){throw invalid();}}
     private static Instant msTime(JsonNode value){

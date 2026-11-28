@@ -49,8 +49,8 @@ class CalendarHttpTest {
     @BeforeEach void reset(){
         clock.set(NOW);Feeds.body.set(ics("Planning"));Feeds.status.set(200);Feeds.requests.set(0);Feeds.started=null;Feeds.release=null;
         for(String owner:List.of("a","b"))store.transaction(owner,()->{
-            store.update("DELETE FROM tk_relation WHERE owner_id=? AND from_type='CAL_SUB'",owner);
-            for(String type:List.of(CalendarSubscriptions.SUB,CalendarSubscriptions.FEED,CalendarSubscriptions.LINK,EventNotes.TYPE))store.update("DELETE FROM tk_resource WHERE owner_id=? AND entity_type=?",owner,type);
+            store.update("DELETE FROM tk_relation WHERE owner_id=? AND from_type IN ('CAL_SUB','EVENT_CLIENT')",owner);
+            for(String type:List.of(CalendarSubscriptions.SUB,CalendarSubscriptions.FEED,CalendarSubscriptions.LINK,EventNotes.TYPE,NoteClients.TYPES.get(EventNotes.TYPE)))store.update("DELETE FROM tk_resource WHERE owner_id=? AND entity_type=?",owner,type);
             store.updateProfile("Europe/Oslo");return null;
         });
     }
@@ -234,6 +234,37 @@ class CalendarHttpTest {
         call("test-a","PUT",path,object().put("body",markdown),get("test-a",path).header("ETag"),null).then().statusCode(200);
     }
 
+    @Test void newCalendarNoteInheritsTheCalendarClientAndConvertedProjectOnlyOnce(){
+        String client=client("test-a").path("id").asText(),subscription=subscribe(client);
+        refresh(subscription).then().statusCode(200);
+        var event=events().path("items").get(0);
+        var project=parse(post("test-a","/projects",object().put("name","Meeting project").put("clientId",client))
+                .then().statusCode(201).extract().asString()).path("id").asText();
+        var input=conversion(event);
+        ((ObjectNode)input.path("activity")).put("projectId",project);
+        post("test-a",conversionPath(subscription,event),input).then().statusCode(201);
+
+        String key=event.path("key").asText(),id=event.path("subscriptionId").asText();
+        String path="/event-notes/"+id+"/"+key;
+        String association="/notes/client?sourceType=EVENT_NOTE&sourceKey=event-"+id+"-"+key+".md";
+        get("test-a",association).then().statusCode(404);
+        var initial=get("test-a",path);
+        var saved=call("test-a","PUT",path,object().put("body","Meeting notes")
+                .put("fromDate","2026-05-04").put("toDate","2026-05-05"),initial.header("ETag"),null);
+        saved.then().statusCode(200);
+        var inherited=get("test-a",association);
+        inherited.then().statusCode(200);
+        assertEquals(client,inherited.jsonPath().getString("clientId"));
+        assertEquals(project,inherited.jsonPath().getString("projectId"));
+        get("test-b",association).then().statusCode(404);
+
+        var cleared=call("test-a","PUT",association,object().putNull("clientId").putNull("projectId"),inherited.header("ETag"),null);
+        cleared.then().statusCode(200);
+        call("test-a","PUT",path,object().put("body","Edited notes"),saved.header("ETag"),null).then().statusCode(200);
+        assertEquals(cleared.header("ETag"),get("test-a",association).header("ETag"));
+        assertNull(get("test-a",association).jsonPath().getString("clientId"));
+    }
+
     @Test void recurringOccurrencesHaveSeparateNotes(){
         Feeds.body.set(ics("Recurring").replace("SUMMARY:","RRULE:FREQ=DAILY;COUNT=2\r\nSUMMARY:"));
         String subscription=subscribe(client("test-a").path("id").asText());refresh(subscription).then().statusCode(200);
@@ -241,6 +272,10 @@ class CalendarHttpTest {
         String prefix="/event-notes/"+items.get(0).path("subscriptionId").asText()+"/",first=prefix+items.get(0).path("key").asText(),second=prefix+items.get(1).path("key").asText();
         call("test-a","PUT",first,object().put("body","First occurrence only").put("fromDate","2026-05-04").put("toDate","2026-05-11"),get("test-a",first).header("ETag"),null).then().statusCode(200);
         assertEquals(0,get("test-a",second).jsonPath().getLong("version"));
+        var association=get("test-a","/notes/client?sourceType=EVENT_NOTE&sourceKey=event-"+items.get(0).path("subscriptionId").asText()+"-"+items.get(0).path("key").asText()+".md");
+        association.then().statusCode(200);
+        assertEquals(items.get(0).path("clientId").asText(),association.jsonPath().getString("clientId"));
+        assertNull(association.jsonPath().getString("projectId"));
         var marked=events().path("items");assertTrue(marked.get(0).path("hasNote").asBoolean());assertFalse(marked.get(1).path("hasNote").asBoolean());
     }
 

@@ -12,21 +12,25 @@ import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VToDo;
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.property.*;
+import net.fortuna.ical4j.model.parameter.Cn;
 
 /** Bounded, local RFC 5545 expansion. Feed data never triggers attachment or timezone downloads. */
 final class CalendarFeed {
     static final int MAX_BYTES=2*1024*1024,MAX_EVENTS=2000;
+    static final int MAX_ATTENDEES=50,MAX_ATTENDEE_LENGTH=200;
+    static final String NO_ATTENDEES="X-DAGSVERK-NO-ATTENDEES";
     private final Map<String,Map<String,CalendarComponent>> series=new LinkedHashMap<>();
     private static final class Budget {
         int candidates;final long deadline=System.nanoTime()+3_000_000_000L;
         void use() {if(++candidates>20000||System.nanoTime()>deadline||Thread.currentThread().isInterrupted())throw CalendarFailure.complex();}
     }
-    record Occurrence(String key,String uid,String recurrenceId,String title,String description,String location,
+    record Occurrence(String key,String uid,String recurrenceId,String title,String description,String location,List<String> attendees,
             Instant start,Instant end,boolean allDay,String firstDate,String endDate,boolean todo,String todoStatus,boolean undated) {
         ObjectNode json() {
             var value=object().put("key",key).put("uid",uid).put("recurrenceId",recurrenceId).put("title",title)
                     .put("description",description).put("location",location).put("start",start.toString()).put("end",end.toString())
                     .put("allDay",allDay).put("firstDate",firstDate).put("endDate",endDate);
+            if(!attendees.isEmpty())attendees.forEach(value.putArray("attendees")::add);
             if(todo)value.put("componentType","VTODO").put("todoStatus",todoStatus).put("undated",undated);
             value.put("eventVersion",version(value));return value;
         }
@@ -172,6 +176,17 @@ final class CalendarFeed {
         var property=event.getProperty(name);if(property.isEmpty())return fallback;
         String value=property.get().getValue();if(value.length()>max)throw CalendarFailure.complex();return value;
     }
+    private static List<String> attendees(CalendarComponent source,CalendarComponent master) {
+        var properties=source.<Attendee>getProperties("ATTENDEE");
+        if(properties.isEmpty()&&master!=null&&source.getProperty(NO_ATTENDEES).isEmpty())properties=master.getProperties("ATTENDEE");
+        return properties.stream().map(attendee->{
+            var uri=attendee.getCalAddress();
+            String address=uri==null?"":"mailto".equalsIgnoreCase(uri.getScheme())?uri.getSchemeSpecificPart():uri.toString();
+            return attendee.<Cn>getParameter("CN")
+                    .map(name->name.getValue().strip()).filter(name->!name.isEmpty()).orElse(address);
+        }).map(String::strip).filter(name->!name.isEmpty()&&name.length()<=MAX_ATTENDEE_LENGTH)
+                .distinct().limit(MAX_ATTENDEES).toList();
+    }
     private static Temporal date(CalendarComponent event,String name) {
         var property=event.getProperty(name);
         return property.isPresent()?((DateProperty<?>)property.get()).getDate():name.equals("DTSTART")&&todo(event)?date(event,"DUE"):null;
@@ -286,7 +301,7 @@ final class CalendarFeed {
         String title=text(source,"SUMMARY",master==null?"":text(master,"SUMMARY","",4000),4000);
         String description=text(source,"DESCRIPTION",master==null?"":text(master,"DESCRIPTION","",16000),16000);
         String location=text(source,"LOCATION",master==null?"":text(master,"LOCATION","",4000),4000);
-        result.put(key,new Occurrence(key,uid,rid,title,description,location,a,b,allDay,allDay?start.toString():null,allDay?end.toString():null,todo,todo?text(source,"STATUS",master==null?"NEEDS-ACTION":text(master,"STATUS","NEEDS-ACTION",30),30):null,undated));
+        result.put(key,new Occurrence(key,uid,rid,title,description,location,todo?List.of():attendees(source,master),a,b,allDay,allDay?start.toString():null,allDay?end.toString():null,todo,todo?text(source,"STATUS",master==null?"NEEDS-ACTION":text(master,"STATUS","NEEDS-ACTION",30),30):null,undated));
         if(result.size()>MAX_EVENTS)throw CalendarFailure.complex();
     }
 }

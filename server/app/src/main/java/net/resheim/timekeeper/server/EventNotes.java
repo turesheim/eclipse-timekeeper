@@ -58,8 +58,13 @@ final class EventNotes {
     ObjectNode save(Key key,String match,JsonNode input){
         var previous=get(key);ApiReplies.match(previous,match);ObjectNode event;
         if(previous.path("version").asLong()==0){
-            var occurrence=new CalendarSubscriptions(store).noteEvent(key.subscription(),key.event(),input.path("fromDate").asText(),input.path("toDate").asText());
+            var calendars=new CalendarSubscriptions(store);
+            var occurrence=calendars.noteEvent(key.subscription(),key.event(),input.path("fromDate").asText(),input.path("toDate").asText());
             event=object();for(String field:List.of("uid","recurrenceId","title"))event.set(field,occurrence.path(field));
+            var ref=new VaultSources.Ref(TYPE,key.id(),key.filename());
+            var associations=new NoteClients(store);
+            UUID client=uuid(occurrence.get("clientId"));
+            associations.save(ref,associations.tag(ref),client,calendars.noteProject(key.subscription(),key.event(),client));
         }else event=((ObjectNode)previous.path("event")).deepCopy();
         return write(key,match,event,input.path("body").asText(),false);
     }

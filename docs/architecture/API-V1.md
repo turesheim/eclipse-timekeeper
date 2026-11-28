@@ -1061,8 +1061,10 @@ returns the exact body, bounded original event snapshot and ETag; an untouched
 identity reads as version zero. `PUT` requires `If-Match` and `{ "body": "..." }`.
 For a first write, include `fromDate` and exclusive `toDate` (at most 31 days)
 to resolve an occurrence from the signed-in account's cached feed. Unknown or
-foreign subscriptions cannot be used to create a note. Subsequent writes need
-only the body, including after subscription removal. `DELETE` requires the
+foreign subscriptions cannot be used to create a note. The first write inherits
+the calendar client and, for a converted occurrence, the project if its linked
+activities identify one project for that client. Subsequent writes need only
+the body, including after subscription removal. `DELETE` requires the
 current ETag and keeps a versioned tombstone. Read-only tokens cannot write.
 Bodies have the same 200,000 UTF-8-byte limit as weekly notes. Responses are
 private/no-store; change notifications contain no note content.
