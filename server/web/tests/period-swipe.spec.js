@@ -39,11 +39,11 @@ test('mobile period gestures navigate months and weeks while preserving editors,
     await swipe(grid);await expect(month).toHaveValue('2025-12');await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Record work session',exact:true}).click();await expect(page.locator('#editor')).toBeVisible();
     await swipe(grid);await expect(month).toHaveValue('2025-12');await page.locator('#cancel').click();
-    for(const view of ['week','activities','calendar']) {
+    for(const view of ['activities','calendar']) {
       await page.locator(`[data-tab=${view}]`).click();
       const heading=page.locator(view==='calendar' ? '#calendar-title':'#week-report-title');
       const first=(await page.locator('#zone-caption').textContent()).match(/\d{4}-\d{2}-\d{2}/)?.[0] || await page.locator('#calendar-date').inputValue();
-      // Calendar and both weekly tables use the same selected report week.
+      // Week and Activities use the same selected report week.
       const monday=await page.locator('#calendar-date').inputValue() || first;
       await swipe(heading);await expect(page.locator('#week-date')).toHaveValue(addDays(monday,7));
       await expect(page.locator('#status')).toHaveText('Up to date');await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
@@ -91,10 +91,10 @@ test('native mobile swipes preserve taps, vertical scrolling and horizontal tabl
     await page.evaluate(()=>scrollTo(0,0));
     await nativeSwipe(page.locator('#track-calendar'),0,-160);
     await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);await expect(month).toHaveValue('2025-12');
-    await page.locator('[data-tab=week]').tap();await page.locator('#week-date').fill('2025-12-10');await expect(page.locator('.week-session-table')).toBeVisible();
-    const table=page.locator('#week-sessions'),before=await page.locator('#week-date').inputValue();
+    await page.locator('[data-tab=calendar]').tap();await page.locator('#calendar-date').fill('2025-12-10');await expect(page.locator('.calendar-session').first()).toBeAttached();
+    const table=page.locator('.calendar-scroll'),before=await page.locator('#calendar-date').inputValue();
     await nativeSwipe(table,-140);
-    await expect.poll(()=>table.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await expect(page.locator('#week-date')).toHaveValue(before);
+    await expect.poll(()=>table.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await expect(page.locator('#calendar-date')).toHaveValue(before);
     await expect(page.locator('#editor')).not.toBeVisible();
     expect(await (await api('GET','/work-sessions/'+session.id)).json()).toEqual(session);
   } finally {

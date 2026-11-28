@@ -219,7 +219,6 @@ test('optional project icons persist and Track shows distinct icons to the right
     await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await navigateView(page,'projects');
     await expandProjectClient(page,client.id);const row=page.locator(`#projects [data-project-id="${project.id}"]`);await expect(row.locator('[data-project-icon=code]')).toBeVisible();await row.getByRole('button',{name:'Edit',exact:true}).click();await expect(page.getByRole('radio',{name:'Code',exact:true})).toBeChecked();
     await page.getByLabel('Name',{exact:true}).fill(prefix+' Website renamed');await save(page);
-    await navigateView(page,'week');await page.getByLabel('Week containing',{exact:true}).fill('2025-10-20');await expect(page.locator(`#week-sessions [data-week-project="${project.id}"] [data-project-icon=code]`)).toBeVisible();
     await navigateView(page,'track');await page.getByLabel('Month',{exact:true}).fill('2025-10');
     const entry=page.locator(`[data-track-date="2025-10-20"] [data-track-daily-client="${client.id}"]`),icons=entry.locator('.track-project-icons [data-project-icon]');
     await expect(entry.locator('.track-client-day-time')).toHaveText('5h 0m');await expect(icons).toHaveCount(2);await expect(await tooltipFor(entry.locator('[data-project-icon=code]'))).toContainText(new RegExp(other.name));await expect(await tooltipFor(entry)).toContainText(new RegExp(globe.name));

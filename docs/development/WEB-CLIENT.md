@@ -114,9 +114,9 @@ Do not expose implementation details in user workflows. Use Dagsverk in visible
 copy while preserving [compatibility identifiers](BRANDING.md). Illustrations
 belong with the [user guide](../operations/WEB-CLIENT.md), rather than test commands.
 
-## Workweek and Activities
+## Week and Activities
 
-Workweek edits work sessions; Activities records task time. Preserve unchanged
+Week edits work sessions. Activities records task time. Preserve unchanged
 endpoint precision and metadata. A session spanning midnight is displayed across
 account days without creating duplicate stored sessions. Conditional or uncertain
 writes keep the proposal for review. See [the data model](../architecture/DATA-MODEL.md).

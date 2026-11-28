@@ -13,7 +13,6 @@ for(const locale of ['en-GB','nb-NO'])test(`date controls share selection, navig
   const cases=[
     ['track','#track-panel','track-month','track-previous','track-next','2026-12','2026-11','2027-01'],
     ['calendar','#calendar-panel','calendar-date','calendar-previous','calendar-next','2026-12-31','2026-12-21','2027-01-04'],
-    ['week','#week-toolbar','week-date','week-previous','week-next','2026-12-31','2026-12-21','2027-01-04'],
     ['activities','#week-toolbar','week-date','week-previous','week-next','2026-12-31','2026-12-21','2027-01-04']
   ];
   for(const [tab,selector,inputId,previous,next,date,before,after] of cases){

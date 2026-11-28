@@ -113,7 +113,7 @@ test('Track shows exact client session hours, local dates and independent activi
     await signIn(page);
     await expect(page.locator('[data-tab]').first()).toHaveAccessibleName('Today');await expect(page.locator('[data-tab=today]')).toHaveAttribute('aria-current','page');
     await page.locator('[data-tab=track]').click();await expect(page.locator('[data-tab=track]')).toHaveAttribute('aria-current','page');
-    await expect(page.locator('#track-panel')).toBeVisible();await expect(page.locator('#week-panel')).not.toBeVisible();
+    await expect(page.locator('#track-panel')).toBeVisible();await expect(page.locator('#calendar-panel')).not.toBeVisible();
     await page.getByLabel('Month',{exact:true}).fill('2025-10');
     await expect(page.locator('#track-title')).toContainText('2025');await expect(page.locator('#track-zone')).toHaveCount(0);
     await expect(page.locator(`#track-clients [data-track-client="${a.id}"]`)).toContainText('27h 0m');
@@ -160,7 +160,7 @@ test('Track shows exact client session hours, local dates and independent activi
     await expect(page.locator('#track-clients [data-track-client]')).toHaveCount(0);await expect(page.locator('#track-clients')).toHaveText('No work sessions this month.');
     await page.getByRole('button',{name:'Previous month',exact:true}).click();
     await page.getByRole('button',{name:'Previous month',exact:true}).click();
-    await page.locator('[data-tab=week]').click();await page.locator('[data-tab=track]').click();await expect(page.getByLabel('Month',{exact:true})).toHaveValue('2025-10');
+    await page.locator('[data-tab=calendar]').click();await page.locator('[data-tab=track]').click();await expect(page.getByLabel('Month',{exact:true})).toHaveValue('2025-10');
     await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await expect(day.locator(`[data-track-daily-client="${a.id}"] .track-client-day-time-short`)).toHaveText('26h');await expect(day.locator(`[data-track-daily-client="${a.id}"]`)).toHaveAccessibleName(new RegExp('26h 0m'));await expect(day.locator('.track-client-day-time-short').first()).toBeVisible();
     const mobile=await new AxeBuilder({page}).include('#workspace').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();expect(mobile.violations).toEqual([]);
@@ -205,7 +205,7 @@ test('Track month picker supports year selection, keyboard dismissal and a cente
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     const mobile=await new AxeBuilder({page}).include('#track-panel').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();expect(mobile.violations).toEqual([]);
     await captureScreenshot(page,{path:'test-results/track-month-picker-mobile.png',fullPage:true});
-    await page.locator('[data-tab=week]').click();await expect(popup).not.toBeVisible();await page.locator('[data-tab=track]').click();await expect(month).toHaveValue('2024-02');
+    await page.locator('[data-tab=calendar]').click();await expect(popup).not.toBeVisible();await page.locator('[data-tab=track]').click();await expect(month).toHaveValue('2024-02');
     await choose.click();await popup.getByRole('button',{name:'desember',exact:true}).click();await page.getByRole('button',{name:'Neste måned',exact:true}).click();await expect(month).toHaveValue('2025-01');
     await page.getByRole('button',{name:'Gjeldende måned',exact:true}).click();await expect(month).not.toHaveValue('2025-01');
     await choose.click();await page.locator('#account-menu > summary').click();await page.getByRole('button',{name:'Logg ut',exact:true}).click();await expect(popup).not.toBeVisible();

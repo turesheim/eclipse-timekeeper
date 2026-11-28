@@ -1,5 +1,4 @@
 import {captureScreenshot} from './screenshots.js';
-import {workSessionAction} from './workweek-session-actions.js';
 import {browserRequest} from './browser-request.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -29,7 +28,7 @@ test('saved account zone applies to new editors while hidden reports refresh',as
     const now=Date.now();session=await (await api('POST','/work-sessions',{clientId:client.id,summary:'Confirmed time zone',start:new Date(now-7200000).toISOString(),end:new Date(now-3600000).toISOString()})).json();
     await page.goto('/web/');await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(process.env.TIMEKEEPER_WEB_TOKEN);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-    await page.locator('[data-tab=week]').click();await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();
+    await page.locator('[data-tab=calendar]').click();await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();
     await expect(page.getByLabel('Time zone',{exact:true})).toHaveValue('America/New_York');
     let written=false,waiting=false;const blocked=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/me',async route=>{
@@ -40,7 +39,7 @@ test('saved account zone applies to new editors while hidden reports refresh',as
     await page.getByLabel('Time zone',{exact:true}).fill('Europe/Oslo');await page.getByRole('button',{name:'Save time zone',exact:true}).click();
     await expect(page.locator('#account-content')).toContainText('Time zone saved.');await expect.poll(()=>waiting).toBe(true);
     await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
-    await workSessionAction(page,session.id,'Edit');
+    await page.locator('#session-edit').click();
     await expect(page.getByLabel('Start (local time)',{exact:true})).toHaveValue(localDateTime(session.start,'Europe/Oslo').slice(0,19).replace(/:00$/, ''));
     await page.locator('#cancel').click();
   } finally {

@@ -52,7 +52,7 @@
   & .track-public-holiday .track-today { color: var(--track-holiday-color); background: var(--bs-danger-bg-subtle); }
   & .table { --bs-table-color: var(--bs-body-color); --bs-table-hover-color: var(--bs-body-color); --bs-table-hover-bg: var(--theme-soft); }
   & .table thead { --bs-table-bg: var(--theme-soft); --bs-table-color: var(--muted); }
-  & .workweek-table tr[data-kind=project], & .week-session-client, & .projects-client { --bs-table-bg: var(--theme-group); }
+  & .workweek-table tr[data-kind=project], & .projects-client { --bs-table-bg: var(--theme-group); }
   & .workweek-table tr[data-kind=task] { --bs-table-bg: var(--theme-soft); }
   & .workweek-table tr[aria-selected=true] { --bs-table-bg: var(--theme-selected); }
   & .workweek-table tr[aria-selected=true] .activity-title small { color: var(--bs-body-color); }

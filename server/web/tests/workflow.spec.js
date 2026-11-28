@@ -2,7 +2,7 @@ import {navigateView} from './navigation.js';
 import {tooltipFor} from './tooltips.js';
 import {captureScreenshot} from './screenshots.js';
 import {openTaskHistory,clearTaskHistory} from './task-history.js';
-import {workSessionAction} from './workweek-session-actions.js';
+import {editWeekSession,deleteEditedSession} from './session-actions.js';
 import {browserRequest} from './browser-request.js';
 import {openLabelSettings,openAccountMenu, openAbout, setTimeZone, setDurationFormat, expandProjectClient} from './navigation.js';
 import {localDateTime} from '../src/model.js';
@@ -25,11 +25,6 @@ async function api(request, method, path, data, headers = {}) {
 async function editorTime(request, instant) {
   const profile = await (await api(request, 'GET', '/me')).json();
   return localDateTime(instant, profile.zoneId);
-}
-async function editSessionFromWorkweek(page, request, session) {
-  await navigateView(page,'week');
-  await page.getByLabel('Week containing').fill((await editorTime(request,session.start)).slice(0,10));
-  await workSessionAction(page,session.id,'Edit');
 }
 async function createTask(request, summary = 'Browser task ' + randomUUID()) {
   return (await api(request, 'POST', '/tasks', {summary, projectId:null, parentTaskId:null, url:null})).json();
@@ -63,7 +58,7 @@ test('account time zone controls local editors and build dates across DST and br
     const createdReply=await api(request,'GET',`/work-sessions/${created.id}`);await api(request,'DELETE',`/work-sessions/${created.id}`,undefined,{'If-Match':createdReply.headers().etag});
     session=await (await api(request,'POST','/work-sessions',{summary,start:'2025-10-25T22:30:00.123456789Z',end:'2025-10-26T02:30:00.987654321Z'})).json();
     await page.getByRole('button',{name:/^Refresh: /}).click();
-    await editSessionFromWorkweek(page,request,session);
+    await editWeekSession(page,session.id,(await editorTime(request,session.start)).slice(0,10));
     await expect(page.getByLabel('Start (local time)',{exact:true})).toHaveValue('2025-10-26T00:30');
     await expect(page.getByLabel('End (local time, blank while running)',{exact:true})).toHaveValue('2025-10-26T03:30');
     await expect(page.locator('#hint-start')).toContainText('Europe/Oslo');
@@ -75,7 +70,7 @@ test('account time zone controls local editors and build dates across DST and br
     let saved=await (await api(request,'GET',`/work-sessions/${session.id}`)).json();
     expect([saved.start,saved.end]).toEqual([session.start,session.end]);
     await setTimeZone(page,'Europe/Oslo');
-    await editSessionFromWorkweek(page,request,session);
+    await editWeekSession(page,session.id,(await editorTime(request,session.start)).slice(0,10));
     await page.getByLabel('Start (local time)',{exact:true}).fill('2025-10-26T02:30');
     await expect(page.getByLabel('Start time occurrence',{exact:true})).toBeVisible();
     await page.locator('#save').click();await expect(page.getByLabel('Start time occurrence',{exact:true})).toBeFocused();
@@ -275,7 +270,8 @@ test('reload restores the HttpOnly session and sign-out removes it', async ({pag
   expect(await page.evaluate(() => ({keys:Object.keys(localStorage), session:sessionStorage.length}))).toEqual({keys:[], session:0});
   await page.reload(); await expect(page.locator('#workspace')).toBeVisible(); await expect(page.locator('#status')).toHaveText('Up to date');
   await expect(page.locator('#login')).not.toBeVisible(); expect(await page.locator('#token').inputValue()).toBe('');
-  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#activities')).toBeEmpty();
+  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click();
+  await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#activities')).toBeEmpty();
   expect(await page.evaluate(() => localStorage.getItem('timekeeper.access-token'))).toBeNull();
   await page.reload(); await expect(page.locator('#login')).toBeVisible(); await expect(page.locator('#workspace')).not.toBeVisible();
 });
@@ -333,7 +329,7 @@ test('offline reconnect catches missed peer writes without replacing an open dra
   await page.locator('#editor').getByRole('button', {name:'Save', exact:true}).click(); await expect(page.locator('#editor-error')).toContainText('This record changed');
 });
 
-test('workweek groups linked tasks under projects with seven day columns and concise totals', async ({page, request}) => {
+test('Activities groups linked tasks under projects with seven day columns and concise totals', async ({page, request}) => {
   const suffix = randomUUID().slice(0,8);
   const profile = await api(request,'GET','/me');
   await api(request,'PUT','/me',{zoneId:'Europe/Oslo'},{'If-Match':profile.headers().etag});
@@ -486,7 +482,7 @@ test('work session controls start once and stop independently of a task activity
   const compactHeight=(await page.locator('#work-session').boundingBox()).height;
   const sessionTitleSize=await page.locator('#work-session-title').evaluate(node=>getComputedStyle(node).fontSize);
   const sessionDetailSize=await page.locator('#work-session-current').evaluate(node=>getComputedStyle(node).fontSize);
-  for(const tab of ['week','calendar','activities']) {
+  for(const tab of ['track','calendar','activities']) {
     await page.locator(`[data-tab=${tab}]`).click();
     await expect(page.locator('#work-session')).toBeVisible();
     await expect(page.locator('#work-session-state')).toHaveText('Running');
@@ -548,8 +544,7 @@ test('session toolbar targets the displayed session and preserves historical too
   const activity=await (await own('POST','/activities',{taskId:null,summary:'Independent toolbar activity',start:'2025-10-20T08:15:00Z',end:'2025-10-20T08:30:00Z',labelIds:[],workSessionId:null})).json();
   await page.getByRole('button',{name:/^Refresh: /}).click();
   // Opening a historical record must not leave an invisible selection behind in the shared panel.
-  await navigateView(page,'week');await page.getByLabel('Week containing').fill('2025-10-20');
-  await workSessionAction(page,history.id,'Edit');
+  await editWeekSession(page,history.id,(await editorTime(request,history.start)).slice(0,10));
   await expect(page.getByLabel('Summary',{exact:true})).toHaveValue(history.summary);await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('button',{name:'Edit work session',exact:true}).click();
   await expect(page.getByLabel('Summary',{exact:true})).toHaveValue(active.summary);await page.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -560,7 +555,7 @@ test('session toolbar targets the displayed session and preserves historical too
   expect((await (await own('GET','/work-sessions/active')).json()).id).toBe(active.id);
   await page.locator('#work-session').screenshot({path:'test-results/session-toolbar-desktop.png'});
   await page.setViewportSize({width:390,height:844});
-  for(const tab of ['week','calendar','activities']) {
+  for(const tab of ['track','calendar','activities']) {
     await page.locator(`[data-tab=${tab}]`).click();await expect(tools).toBeVisible();await expect(page.locator('#work-session-title')).toHaveText(active.summary);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   }
@@ -576,9 +571,8 @@ test('session toolbar targets the displayed session and preserves historical too
     const peer=await context.newPage();await signIn(peer,read.token);await expect(peer.locator('#work-session-title')).toHaveText(history.summary);
     for(const id of ['session-start','session-new','session-edit','session-delete']) await expect(peer.locator('#'+id)).toBeDisabled();
   } finally {await context.close();}
-  await navigateView(page,'week');
-  await workSessionAction(page,history.id,'Delete');
-  await expect(page.locator('#fields')).toContainText(history.summary);await page.locator('#save').click();await expect(page.locator('#editor')).not.toBeVisible();
+  await editWeekSession(page,history.id,(await editorTime(request,history.start)).slice(0,10));
+  await expect(page.getByLabel('Summary',{exact:true})).toHaveValue(history.summary);await deleteEditedSession(page);
   await expect(page.locator('#work-session-title')).toHaveText('Your work session');
   for(const action of await tools.getByRole('button').all()) await expect(action).toBeDisabled();
 });
@@ -634,7 +628,7 @@ test('lost session start and stop replies retry the exact durable command', asyn
 });
 test('peer session edits preserve an open draft and reject a stale save', async ({page,request}) => {
   const session=await (await api(request,'POST','/work-sessions',{start:'2025-10-26T08:00:00Z',end:'2025-10-26T09:00:00Z',summary:'Peer session '+randomUUID()})).json();
-  await signIn(page);await editSessionFromWorkweek(page,request,session);await page.getByLabel('Summary',{exact:true}).fill('Unsaved session draft');
+  await signIn(page);await editWeekSession(page,session.id,(await editorTime(request,session.start)).slice(0,10));await page.getByLabel('Summary',{exact:true}).fill('Unsaved session draft');
   const read=await api(request,'GET',`/work-sessions/${session.id}`);await api(request,'PUT',`/work-sessions/${session.id}`,{start:session.start,end:session.end,summary:'Peer changed session'},{'If-Match':read.headers().etag});
   await expect(page.getByLabel('Summary',{exact:true})).toHaveValue('Unsaved session draft');
   await page.locator('#editor').getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editor-error')).toContainText('This record changed');
