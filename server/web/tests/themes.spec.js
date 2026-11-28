@@ -28,13 +28,13 @@ test('themes cover tracking, records, editors and account settings with accessib
     await create('work-sessions',{clientId:client.id,projectId:project.id,summary:'Palette review',start:'2025-10-20T06:00:00Z',end:'2025-10-20T14:00:00Z'});
     await create('activities',{taskId:task.id,summary:'Review contrast',start:'2025-10-20T06:00:00Z',end:'2025-10-20T07:00:00Z',labelIds:[]});
     await signIn(page);await expect(page.locator('html')).toHaveAttribute('data-theme','timekeeper');
-    await navigateView(page,'week');await page.locator('#week-date').fill('2025-10-20');await expect(page.locator('#zone-caption')).toContainText('2025-10-20');
+    await navigateView(page,'activities');await page.locator('#week-date').fill('2025-10-20');await expect(page.locator('#zone-caption')).toContainText('2025-10-20');
     await navigateView(page,'track');await page.locator('#track-month').fill('2025-10');
     for(const id of ['timekeeper','timekeeper-dark']) {
       await page.setViewportSize({width:1440,height:1000});await setTheme(page,id);
       await expect(page.locator('html')).toHaveAttribute('data-theme',id);await audit(page);
       await navigateView(page,'track');await captureScreenshot(page,{path:`test-results/theme-${id}-desktop.png`,fullPage:false});
-      for(const view of ['today','track','week','calendar','activities','tasks','notes']) {
+      for(const view of ['today','track','calendar','activities','tasks','notes']) {
         await navigateView(page,view);
         if(view==='activities') {
           const activity=page.locator('#activities tr[data-kind=activity]').first();

@@ -62,7 +62,6 @@ test('focus areas filter every client view, totals and separately loaded calenda
     await expect(page.locator('#activities-panel')).toBeVisible();await expect(page.locator('#week-total')).toHaveText('1h 0m');
     await expect(page.locator('#activities')).toContainText(tasks[0].summary);await expect(page.locator('#activities')).not.toContainText(tasks[1].summary);
   });
-  await navigateView(page,'week');await expect(page.locator('#week-sessions-section')).toContainText(clients[0].name);await expect(page.locator('#week-sessions-section')).not.toContainText(clients[1].name);
   await navigateView(page,'calendar');await page.locator('#calendar-date').fill('2025-05-17');
   await expect(page.locator(`[data-session-id="${sessions[0].id}"]`).first()).toBeVisible();await expect(page.locator(`[data-session-id="${sessions[1].id}"]`)).toHaveCount(0);
   await expect(page.locator('.calendar-planned')).toContainText([clients[0].name+' meeting']);

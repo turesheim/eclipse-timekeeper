@@ -62,7 +62,7 @@ test('an expired cursor during session restore keeps account settings accessible
 test('background synchronization preserves typing and defers inactive work views until they are opened',async({page,request})=>{
   const {api}=await setup(page,request);await api('POST','/clients',{name:'Seed client',color:'#305070'});await navigateView(page,'clients');await expect(page.locator('#clients')).toContainText('Seed client');await navigateView(page,'track');await expect(page.locator('#track-calendar')).not.toBeEmpty();await openNote(page);
   await page.evaluate(()=>{
-    const ids=['clients','projects','labels','activities','days','track-calendar','week-sessions'];globalThis.syncMutations={};globalThis.syncObservers=ids.map(id=>{globalThis.syncMutations[id]=0;const observer=new MutationObserver(records=>{globalThis.syncMutations[id]+=records.length;});observer.observe(document.getElementById(id),{childList:true,subtree:true});return observer;});
+    const ids=['clients','projects','labels','activities','days','track-calendar'];globalThis.syncMutations={};globalThis.syncObservers=ids.map(id=>{globalThis.syncMutations[id]=0;const observer=new MutationObserver(records=>{globalThis.syncMutations[id]+=records.length;});observer.observe(document.getElementById(id),{childList:true,subtree:true});return observer;});
   });
   const paragraph=page.locator('#notes-formatted .ProseMirror p');await appendEditorText(paragraph,' ');const text='Continuous typing remains in this private note.';const typing=page.keyboard.type(text,{delay:30});
   for(let index=0;index<3;index++){

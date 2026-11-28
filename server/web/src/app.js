@@ -23,7 +23,6 @@ import {CalendarSearchEditor,calendarSearchNavigation} from './calendar-search-e
 import {calendarSearchHit} from './calendar-search-navigation.js';
 import { TasksView } from './tasks.js';
 import {taskEditorFields} from './task-editor-fields.js';
-import { WorkweekSessions } from './workweek-sessions.js';
 import { createProjectIconPicker } from './project-icon-picker.js';
 import { UndoNotice } from './undo.js';
 import { accountMenu } from './account-menu.js';
@@ -133,24 +132,17 @@ document.addEventListener(dayNoteNavigation,async event=>{
   if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'',dailyNoteHref(date));$('today-title').focus({preventScroll:true});}
 });
 const undoNotice = new UndoNotice($('undo-notice'), {
-  available: (session) => session === api && connected && canWrite && !editor && (!weekSessions.draft || !weekSessions.draft.busy && !weekSessions.draft.review && !Object.keys(weekSessions.draft.edits).length),
-  changed: async (session) => {if (session === api) {if (weekSessions.draft && !weekSessions.draft.busy && !weekSessions.draft.review && !Object.keys(weekSessions.draft.edits).length) weekSessions.cancel();connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});}},
+  available: (session) => session === api && connected && canWrite && !editor,
+  changed: async (session) => {if (session === api) {connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});}},
   unauthorized: (error) => auth.clear(errorText(error))
-});
-const weekSessions = new WorkweekSessions($('week-sessions'), {
-  onUndo: (info, session) => undoNotice.offer(info, session),
-  onEdit: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))),
-  onDelete: (id) => void openDelete('work-sessions', id).catch((error) => setStatus(errorText(error))),
-  onSaved: async () => {connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});},
-  onUnauthorized: (error) => auth.clear(errorText(error))
 });
 function selectWeek(date) {
   if (!date) return;
   $('week-date').value = date;selectedDay = null;void refresh().catch(() => {});
 }
 periodSwipe($('workspace'), {
-  enabled: () => snapshot && connected && !weekSessions.draft && !calendar.drag && !calendar.busy && !calendar.rangeMode &&
-  ['today', 'track', 'week', 'activities', 'calendar'].includes($('workspace').dataset.view) &&
+  enabled: () => snapshot && connected && !calendar.drag && !calendar.busy && !calendar.rangeMode &&
+  ['today', 'track', 'activities', 'calendar'].includes($('workspace').dataset.view) &&
   !document.querySelector('dialog[open], [popover]:popover-open'),
   navigate: (direction) => {
     if ($('workspace').dataset.view === 'today') {
@@ -216,7 +208,6 @@ function readOnlyWhileDisconnected() {
   notePopup.writable=connected&&canWrite;notePopup.controls();
   for(const view of [calendarSearchPopup,calendarSearchWorkspace]){view.writable=connected&&canWrite&&!!view.context?.entry;view.controls();}
   tasks.writable=connected && canWrite;tasks.controls();
-  weekSessions.setWritable(connected && canWrite);
   $('editor-delete').disabled = !connected || !canWrite || !!(editor?.busy || editor?.loading || editor?.uncertain || editor?.reviewRequired);
   $('editor-delete-confirm').querySelector('[value=delete]').disabled = $('editor-delete').disabled;
   updateSessionActions();
@@ -225,15 +216,14 @@ async function tab(name) {
   if(['clients','projects'].includes(name)){location.hash='#account/'+name;return true;}
   ++calendarNavigation;const session=api;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents()||session!==api)return false;
   notePopup.close(true);calendarSearchPopup.close(true);calendarSearchWorkspace.close(true);
-  for (const item of ['today', 'track', 'week', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
-  $('week-toolbar').hidden = !['week', 'activities'].includes(name);$('week-report-title').textContent = name === 'activities' ? i18nText("ui.your_activities") : i18nText("ui.your_workweek");$('week-actions').hidden = name !== 'activities';
+  for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
+  $('week-toolbar').hidden = name !== 'activities';
   $('workspace').dataset.view = name;if (name === 'calendar') calendar.show();else calendar.hide();
   if(name==='notes')notes.show();else notes.hide();
   if(name==='tasks')tasks.show();else tasks.hide();
   if (name === 'track') track.show();else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
-  if (name === 'week') weekSessions.show();else weekSessions.hide();
   for (const item of document.querySelectorAll('[data-tab]')) {
     item.classList.toggle('active', item.dataset.tab === name);
     if (item.dataset.tab === name) item.setAttribute('aria-current', 'page');else item.removeAttribute('aria-current');
@@ -302,7 +292,7 @@ const auth = authentication({
   },
   clear({restoring = false} = {}) {
     editorPreferences.reset();
-    undoNotice.clear();weekSessions.reset();$('week-sessions-section').hidden = true;
+    undoNotice.clear();
     refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;accountName = '';
     $('server-info').close();
@@ -501,7 +491,7 @@ const retiredFilter=element('label',undefined,'form-check-label');retiredFilter.
 showRetiredClients.addEventListener('change',()=>render());
 $('focus-select').addEventListener('change',()=>{
   // Keep inline edits intact; switching a filter must not discard an editor.
-  if(weekSessions.draft||calendar.drag||calendar.busy||document.querySelector('dialog[open]')){
+  if(calendar.drag||calendar.busy||document.querySelector('dialog[open]')){
     $('focus-select').value=focusId;setStatus(i18nText('focus.finish_edit'));return;
   }
   focusId=$('focus-select').value;selectedDay=null;render();
@@ -529,7 +519,6 @@ function render() {
   renderSessionTime();
 }
 function renderTimeViews(s) {
-  weekSessions.update(s, activeAsOf, displayNanos, api, connected && canWrite, null);
   calendar.update(s, connected, api);
   track.update(s, activeAsOf, displayNanos, connected && canWrite, api);
   today.update(s, connected, api);
@@ -560,9 +549,9 @@ function renderLegacyViews(s,zone){
     card.append(pick);$('days').append(card);
   }
   $('activities-heading').textContent = selectedDay ? i18nText("ui.activities_a05abe", { value0: selectedDay }) : i18nText("ui.activities");
-  renderWorkweek(s, zone);
+  renderActivityReport(s, zone);
 }
-function renderWorkweek(s, zone) {
+function renderActivityReport(s, zone) {
   const dates = Array.from({ length: 7 }, (_, index) => addDays(s.dates.first, index));
   const headings = dates.map((date) => dateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`)));
   const visible = (value) => !selectedDay || instantNanos(value.start) < instantNanos(dayStart(addDays(selectedDay, 1), zone)) && (!value.end || instantNanos(value.end) > instantNanos(dayStart(selectedDay, zone)));
@@ -918,7 +907,6 @@ function renderSessionTime() {
   $('active-elapsed').textContent=active?displayNanos(activeAsOf>instantNanos(active.start)?activeAsOf-instantNanos(active.start):0n):'';
   tasks.tick(activeAsOf);
   track.tick(activeAsOf);
-  weekSessions.tick(activeAsOf);
 }
 $('session-start').addEventListener('click', () => {
   if (!connected || snapshot.activeWorkSession.data || !begin(i18nText("ui.start_work_session"), { command: 'session-start', key: crypto.randomUUID() })) return;
