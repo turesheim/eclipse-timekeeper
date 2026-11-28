@@ -27,7 +27,7 @@ export class MonthTrack {
     this.notes=new TrackDayNotes(root,this.grid,this.input,callbacks);
     this.weekEditor=new WeekNoteEditor(root,{
       onUnauthorized:callbacks.onUnauthorized,onNotesChanged:callbacks.onChanged
-    },{inline:false});
+    });
     this.weekEditor.dialog.addEventListener('close',()=>{
       if(!this.root.hidden&&this.snapshot&&!this.weekEditor.opened)this.focusWeek(this.weekEditor.context.week);
     });

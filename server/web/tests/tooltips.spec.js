@@ -66,8 +66,8 @@ test('shared hints update dynamically and clear when leaving the weekly journal 
   await expect.poll(()=>updated.locator('.tooltip-inner').evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
   await next.evaluate(node=>{node.title='Next month';});await expect(updated).toContainText('Next month');
   await page.locator('#today-month-grid [data-week]').first().click();const dialog=page.locator('#today-week-note-editor');await expect(dialog).toBeVisible();
-  const close=dialog.getByRole('button',{name:'Close',exact:true}),tip=await tooltipFor(close);
-  await expect(tip).toContainText('Close');expect(await tip.evaluate(node=>node.parentElement===document.body)).toBe(true);
+  const revisions=page.locator('#today-main-actions').getByRole('button',{name:'Note revisions',exact:true}),tip=await tooltipFor(revisions);
+  await expect(tip).toContainText('Note revisions');expect(await tip.evaluate(node=>node.parentElement===document.body)).toBe(true);
   await page.keyboard.press('Escape');await expect(tip).toHaveCount(0);await expect(dialog).toBeVisible();
   await dialog.getByRole('button',{name:'Markdown source',exact:true}).click();
   await page.locator('#weekly-journal-body').fill('[Authored link](https://example.invalid "Authored title")\n\nText');
@@ -77,7 +77,7 @@ test('shared hints update dynamically and clear when leaving the weekly journal 
   await rich.press('ControlOrMeta+End');await rich.press('!');
   await dialog.getByRole('button',{name:'Markdown source',exact:true}).click();await expect(page.locator('#weekly-journal-body')).toHaveValue(/"Authored title"/);
   page.on('dialog',prompt=>prompt.accept());
-  await close.click();await expect(dialog).not.toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await chooseTodayDate(page,'2026-11-02');await expect(dialog).not.toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
 });
 

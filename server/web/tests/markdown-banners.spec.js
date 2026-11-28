@@ -265,10 +265,13 @@ for(const destination of ['another note','another account'])test('a late banner 
 });
 
 test('shared daily and weekly journals show banners in writable and read-only sessions',async({page,request,browser})=>{
-  const {api,put}=await fresh(page,request);await put('Images/Project cover.png',image);await put('journal/2026-11-02.md',header+'\n# Daily banner\n');await put('journal/2026-W45.md',header+'\n# Weekly banner\n');await put('journal/2026-11-04.md',header);
+  const {api,put}=await fresh(page,request);await put('Images/Project cover.png',image);await put('journal/2026-11-02.md',header+'\n# Daily banner\n');await put('journal/2026-11-04.md',header);
+  const snapshot={version:1,date:'2026-11-02',zoneId:'UTC',season:'late-autumn',seasonal:{reference:'Images/Project cover.png',x:.25,y:.75},forecast:['09:00','12:00','15:00'].map(time=>({time,label:'Rain',temperature:'3 °C',temperatureCelsius:3,condition:'rain'}))};
+  const weeklyHeader=header.replace('custom: [one, two]','dagsverk_seasonal_banner: '+JSON.stringify(JSON.stringify(snapshot)));
+  await put('journal/2026-W45.md',weeklyHeader+'\n# Weekly banner\n');
   const check=async(target,readOnly=false)=>{
     await target.locator('[data-tab=today]').click();await chooseTodayDate(target,'2026-11-02');const daily=target.locator('#today-note-editor');await expectBanner(daily);await expect(daily.locator('.ProseMirror')).toHaveAttribute('aria-readonly',String(readOnly));
-    await target.locator('#today-month-grid [data-week="2026-W45"]').click();const weekly=target.locator('#today-week-note-editor');await expectBanner(weekly);await expect(weekly.locator('.ProseMirror')).toHaveAttribute('aria-readonly',String(readOnly));await weekly.getByRole('button',{name:'Close',exact:true}).click();
+    await target.locator('#today-month-grid [data-week="2026-W45"]').click();const weekly=target.locator('#today-week-note-editor');await expectBanner(weekly);await expect(weekly.locator('.ProseMirror')).toHaveAttribute('aria-readonly',String(readOnly));await expect(weekly.locator('.banner-forecast,.banner-forecast-status')).toHaveCount(0);await chooseTodayDate(target,'2026-11-02');
   };
   await check(page);
   // A native body can start with YAML-looking prose. Only the actual outer
@@ -293,6 +296,40 @@ test('shared daily and weekly journals show banners in writable and read-only se
 });
 
 async function dailyTool(root,name){await root.getByRole('button',{name:'Note tools',exact:true}).click();await root.getByRole('menuitem',{name,exact:true}).click();}
+
+test('weekly notes add and change a custom banner through the shared picker without weather',async({page,request})=>{
+  const {api,put}=await fresh(page,request),date='2026-11-02',week='2026-W45';
+  await put('Images/Project cover.png',image);
+  await chooseTodayDate(page,date);
+  const pick=page.locator(`#today-month-grid [data-week="${week}"]`);
+  const editor=page.locator('#today-week-note-editor');
+  await pick.click();await expect(editor.locator('.ProseMirror')).toBeVisible();
+  await expect(banner(editor)).toBeHidden();
+  const requests=[];
+  page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/api/v1/daily-banners/'))requests.push(request.url());});
+  await dailyTool(editor,'Add banner image');
+  const picker=page.getByRole('dialog',{name:'Change banner image'});
+  await picker.getByLabel('Existing vault image').selectOption('Images/Project cover.png');
+  await picker.getByLabel('Horizontal crop').fill('0.25');
+  await picker.getByLabel('Vertical crop').fill('0.75');
+  await picker.getByRole('button',{name:'Save banner',exact:true}).click();
+  await expectBanner(editor);
+  await expect(editor.locator('.banner-forecast,.banner-forecast-status')).toHaveCount(0);
+  await expect(editor.locator('.ProseMirror')).toHaveText('');
+  const body=(await(await api('GET','/week-notes/'+week)).json()).body;
+  expect(body).toContain('Images/Project cover.png');
+  expect(body).not.toContain('dagsverk_seasonal_banner');
+  await captureScreenshot(page,{path:'test-results/weekly-custom-banner.png'});
+  await dailyTool(editor,'Change banner image');
+  await picker.getByLabel('Upload a local image').setInputFiles({name:'weekly-cover.png',mimeType:'image/png',buffer:image});
+  await picker.getByLabel('Horizontal crop').fill('0.1');
+  await picker.getByRole('button',{name:'Save banner',exact:true}).click();
+  await expectBanner(editor,'10% 75%');
+  expect(requests).toEqual([]);
+  await chooseTodayDate(page,date);
+  await expect(editor).toBeHidden();
+  await pick.click();await expectBanner(editor,'10% 75%');
+});
 
 test('daily seasonal snapshots keep their forecast across custom upload, reload, location changes and restore',async({page,request})=>{
   test.setTimeout(90000);

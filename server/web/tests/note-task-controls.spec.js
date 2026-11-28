@@ -60,7 +60,8 @@ test('weekly notes support nested task details, client-only assignment and keybo
   const api=await setup(page,request),client=await(await api('POST','/clients',{name:'Weekly client',color:'#176653'})).json();await chooseTodayDate(page,'2026-11-04');const weekButton=page.locator('#today-month-grid [data-week]').first(),week=await weekButton.getAttribute('data-week'),previous=await api('GET','/week-notes/'+week);
   await api('PUT','/week-notes/'+week,{body:'- [ ] Weekly task\n'},{'If-Match':previous.headers().etag});await page.locator('#refresh').click();await expect(page.locator('#status')).toHaveText('Up to date');await weekButton.click();const root=page.locator('#today-week-note-editor'),dialog=await edit(root,root.locator('li p'));
   await dialog.getByLabel('Client',{exact:true}).selectOption(client.id);await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toBeHidden();expect((await tasks(api))[0].clientId).toBe(client.id);await expect(root).toBeVisible();
-  await edit(root,root.locator('li p'));await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(root).toBeVisible();await expect(root.locator('.ProseMirror')).toBeFocused();await root.getByRole('button',{name:'Close',exact:true}).click();
+  await edit(root,root.locator('li p'));await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(root).toBeVisible();await expect(root.locator('.ProseMirror')).toBeFocused();
+  await chooseTodayDate(page,'2026-11-04');await expect(root).toBeHidden();await expect(page.locator('#today-note-editor')).toBeVisible();
 });
 
 test('read-only note viewers cannot open or materialize task details',async({page,request,browser})=>{

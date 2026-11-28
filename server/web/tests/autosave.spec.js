@@ -89,7 +89,7 @@ test('checking an unknown daily-note save retains edits made while its first wri
   }finally{release();await page.unrouteAll({behavior:'wait'});}
 });
 
-test('daily and weekly notes autosave on edits and close with Delete note below revisions',async({page,request})=>{
+test('daily and weekly notes autosave on edits and use the main actions',async({page,request})=>{
   const api=await setup(page,request);await dailyNote(page);let release,writes=0;const gate=new Promise(resolve=>release=resolve),path='**/api/v1/day-entries/2026-11-02';
   await page.route(path,async route=>{if(route.request().method()!=='POST'){await route.continue();return;}if(++writes===1)await gate;await route.continue();});
   try{
@@ -98,7 +98,7 @@ test('daily and weekly notes autosave on edits and close with Delete note below 
     const saved=await(await api('GET','/day-entries/2026-11-02')).json();expect(saved.body).toBe('# Daily :rocket:\n');expect(saved.text).toBe('Independent label');expect(writes).toBe(2);
   }finally{release();await page.unrouteAll({behavior:'wait'});}
   await page.locator('[data-week="2026-W45"]').click();const weekly=page.locator('#today-week-note-editor');await expect(weekly).toBeVisible();await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#weekly-journal-body').fill('# Weekly :smile:\n');await page.keyboard.press('Escape');await expect(weekly).toBeHidden();expect((await(await api('GET','/week-notes/2026-W45')).json()).body).toBe('# Weekly :smile:\n');
-  await page.locator('[data-week="2026-W45"]').click();await expect(weekly.locator('[data-emoji=smile]')).toBeVisible();const menu=await noteActions(page,weekly),labels=await menu.getByRole('menuitem').allTextContents();expect(labels.findIndex(value=>value.includes('Delete note'))).toBeGreaterThan(labels.findIndex(value=>value.includes('Note revisions')));await page.keyboard.press('Escape');
+  await page.locator('[data-week="2026-W45"]').click();await expect(weekly.locator('[data-emoji=smile]')).toBeVisible();const actions=page.locator('#today-main-actions');await expect(actions.getByRole('button',{name:'Note revisions',exact:true})).toBeEnabled();await expect(actions.getByRole('button',{name:'Delete note',exact:true})).toBeEnabled();
   page.once('dialog',dialog=>dialog.accept());await clickNoteAction(page,weekly,'Delete note');await expect(weekly).toBeHidden();expect((await(await api('GET','/week-notes/2026-W45')).json()).deleted).toBe(true);
 });
 
