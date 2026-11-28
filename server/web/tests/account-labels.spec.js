@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import {openLabelSettings,openAccountMenu} from './navigation.js';
+import {openLabelSettings,openAccountMenu,returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 const token=process.env.TIMEKEEPER_WEB_TOKEN;
 async function api(request,method,path,data,etag){const response=await request.fetch('/api/v1'+path,{method,data,headers:{Authorization:`Bearer ${token}`,...(etag?{'If-Match':etag}:{})}});expect(response.ok()).toBe(true);return response;}
@@ -11,7 +11,7 @@ async function save(page){await page.locator('#save').click();await expect(page.
 test('account labels support deep links, Activity labels, guarded edits and deletion without a workspace tab',async({page,request})=>{
   const name='Account label '+randomUUID().slice(0,8);let label,activity;
   try {
-    await login(page);await expect(page.locator('#workspace-navigation')).not.toBeVisible();await expect(page.locator('[data-tab=labels]')).toHaveCount(0);
+    await login(page);await expect(page.locator('#workspace-navigation')).toBeVisible();await expect(page.locator('[data-tab=labels]')).toHaveCount(0);
     await page.getByRole('button',{name:'New label',exact:true}).click();await page.getByLabel('Name',{exact:true}).fill(name);await page.locator('#fields [name=color]').fill('#6750a4');await save(page);
     label=(await(await api(request,'GET','/labels')).json()).items.find(value=>value.name===name);expect(label).toBeTruthy();
     await page.reload();await expect(page.locator('#labels-panel')).toBeVisible();await expect(page.locator('#labels tr').filter({hasText:name})).toHaveCount(1);
@@ -23,7 +23,7 @@ test('account labels support deep links, Activity labels, guarded edits and dele
     await page.locator('#save').click();await expect(page.locator('#editor-error')).toContainText(/changed|conflict/);await expect(page.getByLabel('Name',{exact:true})).toHaveValue(name+' draft');await page.locator('#cancel').click();
     await expect(page.locator('#labels tr').filter({hasText:name+' peer'})).toHaveCount(1);await page.locator('#labels tr').filter({hasText:name+' peer'}).getByRole('button',{name:'Edit',exact:true}).click();await page.getByLabel('Name',{exact:true}).fill(name+' renamed');await save(page);
     activity=await(await api(request,'POST','/activities',{taskId:null,projectId:null,summary:name+' activity',start:'2025-10-20T08:00:00Z',end:'2025-10-20T09:00:00Z',labelIds:[label.id]})).json();
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await page.locator('[data-tab=activities]').click();await page.locator('#week-date').fill('2025-10-20');
+    await returnToWorkspace(page);await page.locator('[data-tab=activities]').click();await page.locator('#week-date').fill('2025-10-20');
     const entry=page.locator('#activities tr[data-kind=activity]').filter({hasText:activity.summary});await expect(entry).toContainText(name+' renamed');await entry.getByRole('button',{name:'Edit',exact:true}).click();await expect(page.getByLabel(name+' renamed',{exact:true})).toBeChecked();await page.locator('#cancel').click();
     await openLabelSettings(page);await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);await captureScreenshot(page,{path:'test-results/account-labels-mobile.png',fullPage:true});
     await page.locator('#labels tr').filter({hasText:name+' renamed'}).getByRole('button',{name:'Delete',exact:true}).click();await page.locator('#save').click();await expect(page.locator('#editor-error')).toContainText(/conflict/);await page.locator('#cancel').click();

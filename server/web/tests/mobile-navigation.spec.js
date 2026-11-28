@@ -2,7 +2,7 @@ import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {openAccountMenu} from './navigation.js';
+import {openAccountMenu,returnToWorkspace} from './navigation.js';
 import {localDateTime} from '../src/model.js';
 import {randomUUID} from 'node:crypto';
 
@@ -38,7 +38,7 @@ test('saved account zone applies to new editors while hidden reports refresh',as
     });
     await page.getByLabel('Time zone',{exact:true}).fill('Europe/Oslo');await page.getByRole('button',{name:'Save time zone',exact:true}).click();
     await expect(page.locator('#account-content')).toContainText('Time zone saved.');await expect.poll(()=>waiting).toBe(true);
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+    await returnToWorkspace(page);
     await page.locator('#session-edit').click();
     await expect(page.getByLabel('Start (local time)',{exact:true})).toHaveValue(localDateTime(session.start,'Europe/Oslo').slice(0,19).replace(/:00$/, ''));
     await page.locator('#cancel').click();

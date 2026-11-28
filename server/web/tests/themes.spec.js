@@ -1,4 +1,4 @@
-import {navigateView} from './navigation.js';
+import {navigateView,returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 import {setTheme,openThemeSettings} from './navigation.js';
 import {test,expect} from '@playwright/test';
@@ -46,7 +46,7 @@ test('themes cover tracking, records, editors and account settings with accessib
       await navigateView(page,'projects');await page.getByRole('button',{name:'New project',exact:true}).click();await page.getByRole('radio',{name:'Code',exact:true}).check();await audit(page);await page.locator('#cancel').click();
       await navigateView(page,'clients');await audit(page);
       await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');await audit(page);await page.locator('#account-navigation').getByRole('link',{name:'Labels',exact:true}).click();await expect(page.locator('#labels-panel')).toBeVisible();await audit(page);
-      await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await navigateView(page,'track');
+      await returnToWorkspace(page);await navigateView(page,'track');
       await page.setViewportSize({width:390,height:844});await audit(page);await captureScreenshot(page,{path:`test-results/theme-${id}-mobile.png`,fullPage:false});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     }
