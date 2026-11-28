@@ -72,7 +72,7 @@ test('Calendar links saved ISO week notes across years and restores focus on clo
     await page.locator('#today-month-grid [data-week="2026-W53"]').click();
     const today=page.locator('#today-week-note-editor');
     await expect(today.getByRole('heading',{name:'Updated from Calendar'})).toBeVisible();
-    await today.getByRole('button',{name:'Close',exact:true}).click();
+    await chooseTodayDate(page,'2027-01-03');
     await page.locator('[data-tab=track]').click();
     await expect(month).toHaveValue('2027-01');
 

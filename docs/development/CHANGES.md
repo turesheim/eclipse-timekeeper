@@ -53,6 +53,8 @@ database baseline.
 
 - Showed events by day and tasks by deadline while editing a weekly note in
   Today, with the daily work-session list hidden (#738).
+- Aligned Today’s weekly note editor and main actions with daily notes and
+  added a custom banner image picker for weekly notes (#762).
 - Replaced time ranges in Today’s weekly event list with compact clock icons
   and kept the exact times available by tooltip and to screen readers (#769).
 - Matched Today’s spacing below the active tracking card to Calendar (#744).
