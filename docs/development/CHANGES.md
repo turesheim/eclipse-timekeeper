@@ -43,6 +43,8 @@ database baseline.
   search, sync status and the account menu in a bottom bar (#713).
 - Added ISO week numbers to the monthly Calendar, with direct access to saved
   weekly journal notes (#743).
+- Simplified the daily note popup with icon-only window controls and kept day
+  labels editable in Today (#768).
 
 - Showed events by day and tasks by deadline while editing a weekly note in
   Today, with the daily work-session list hidden (#738).
