@@ -119,7 +119,7 @@ test('Toggl worker and previous-account preview are cleared on sign-out and acco
   await login(page);let release;const blocked = new Promise(resolve=>{release=resolve;});let intercepted=false;
   await page.route('**/web/toggl-worker.js',async route=>{intercepted=true;await blocked;try{await route.continue();}catch{}});
   await page.getByLabel('Toggl CSV',{exact:true}).setInputFiles(fixture);await page.getByRole('button',{name:'Read CSV',exact:true}).click();
-  await expect.poll(()=>intercepted).toBe(true);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#account-content')).toBeEmpty();release();
+  await expect.poll(()=>intercepted).toBe(true);page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#account-content')).toBeEmpty();release();
   const other = randomBytes(32).toString('base64url'),owner = 'import-owner-'+randomUUID();
   const registryPath = process.env.TIMEKEEPER_WEB_REGISTRY,registry = JSON.parse(readFileSync(registryPath,'utf8'));
   registry.push({ownerId:owner,sha256:createHash('sha256').update(other).digest('hex'),permissions:['read','write']});writeFileSync(registryPath,JSON.stringify(registry));

@@ -10,7 +10,7 @@ import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
-import { canLeaveAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
+import { canDiscardAccountChanges, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
 import { icon, iconButton, projectIcon } from './icons.js';
 import { WeekCalendar } from './calendar.js';
@@ -270,7 +270,7 @@ navigationToggle.addEventListener('click',()=>{
 paintNavigation();
 
 const auth = authentication({
-  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canLeaveAccount(),
+  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canDiscardAccountChanges(),
   beforeNavigate:async()=>{++calendarNavigation;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents())return false;notePopup.close(true);calendarSearchPopup.close(true);return true;},
   renderFocus:view=>renderFocusSettings(view,()=>refresh().catch(()=>{})),
   renderCalendars:view=>calendar.subscriptions.mount(view),

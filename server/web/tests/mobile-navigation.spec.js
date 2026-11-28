@@ -51,9 +51,12 @@ test('saved account zone applies to new editors while hidden reports refresh',as
 });
 
 for(const administrator of [true,false])test(`account controls are directly reachable at 320 px for ${administrator?'administrators':'standard accounts'}`,async({page,request})=>{
-  const username='compact-toolbar-'+randomUUID().slice(0,8),password='Private toolbar fixture passphrase';
-  const create=await request.post('/api/v1/admin/users',{headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`},data:{username,password,displayName:'Sigrid Marie Åsen',email:username+'@example.invalid',administrator}});
-  expect(create.status()).toBe(201);
+  const username=administrator?'browser-admin':'compact-toolbar-'+randomUUID().slice(0,8);
+  const password=administrator?process.env.TIMEKEEPER_WEB_PASSWORD:'Private toolbar fixture passphrase';
+  if(!administrator){
+    const create=await request.post('/api/v1/admin/users',{headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`},data:{username,password,displayName:'Sigrid Marie Åsen',email:username+'@example.invalid',administrator:false}});
+    expect(create.status()).toBe(201);
+  }
   await page.setViewportSize({width:320,height:844});await page.goto('/web/');
   const account=page.getByRole('link',{name:'My Account',exact:true}),focus=page.getByRole('button',{name:/^Focus(?:,|$)/}),
     admin=page.getByRole('link',{name:'Administration',exact:true}),signOut=page.getByRole('button',{name:'Sign out',exact:true}),about=page.getByRole('button',{name:'About',exact:true});
@@ -61,7 +64,7 @@ for(const administrator of [true,false])test(`account controls are directly reac
   await page.locator('#auth-mode').selectOption('login');await page.locator('#username').fill(username);await page.locator('#password').fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
   await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveCount(0);
-  await expect(account.locator('#owner')).toHaveAttribute('data-initials','SÅ');
+  await expect(account.locator('#owner')).toHaveAttribute('data-initials',administrator?'B':'SÅ');
   for(const action of [account,focus,about,signOut,...(administrator?[admin]:[])]){
     await expect(action).toBeInViewport();
     const box=await action.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);

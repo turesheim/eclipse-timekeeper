@@ -7,9 +7,12 @@ let context = null,generation = 0,navigation = 0,view = null,acceptedHash = '';
 function disposeView() {for (const cleanup of view?.cleanup || []) cleanup();view = null;}
 function route() {return location.hash === '#main-content' ? acceptedHash : location.hash;}
 function writeRoute(hash) {if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);}
-export function canLeaveAccount() {
-  if (view?.busy) {$('account-error').textContent = i18nText("ui.wait_for_the_current_change_to_finish_before_navigating");return false;}
+export function canDiscardAccountChanges() {
   return !view?.dirty.size || window.confirm(i18nText("ui.discard_unsaved_account_changes"));
+}
+function canLeaveAccount() {
+  if (view?.busy) {$('account-error').textContent = i18nText("ui.wait_for_the_current_change_to_finish_before_navigating");return false;}
+  return canDiscardAccountChanges();
 }
 export function closeAccount() {
   ++generation;++navigation;context?.archiveDownloads.close();context = null;disposeView();acceptedHash = '';

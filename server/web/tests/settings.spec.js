@@ -19,8 +19,10 @@ async function login(page, user, hash = '') {
   await page.locator('#login-form').getByLabel('Username', {exact: true}).fill(user.username);
   await page.getByLabel('Password', {exact: true}).fill(user.password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
   await expect(page.locator('#status')).toHaveText(/^(Up to date|Administration ready\.|Administration unavailable\.)$/);
+  if(hash==='#users'){
+    await expect(page).toHaveURL(/\/admin\/#users$/);await expect(page.locator('#owner')).toHaveText(user.displayName||user.username);
+  } else await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
 }
 const key = user => Buffer.from(user.ownerId).toString('base64url');
 async function ready(page) {await expect(page.locator('#account-content')).toHaveAttribute('aria-busy', 'false');}
