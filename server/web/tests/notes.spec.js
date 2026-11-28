@@ -144,8 +144,9 @@ test('shared search prepares indexes before a query and presents normal-weight b
   const results=panel.locator('[data-search-note]');await expect(results).toHaveCount(2);await expect(results.first()).toHaveAttribute('data-search-note',entry.id);await expect(results.first().locator('.bi-journal-bookmark')).toBeVisible();
   await expect(results.first().locator('.notes-search-result-title')).toHaveCSS('font-weight','400');await expect(panel.getByRole('button',{name:'Retry search',exact:true})).toBeHidden();
   await expect(results.first().locator('.notes-search-excerpt')).toHaveCSS('font-weight','400');await expect(results.first().locator('mark')).toHaveCSS('font-weight','400');
-  const field=await page.locator('#titlebar-notes-query').boundingBox(),button=await page.locator('#titlebar-notes-search button').boundingBox(),account=await page.locator('#session').boundingBox();
-  expect(Math.abs(field.height-button.height)).toBeLessThanOrEqual(1);expect(account.x-button.x-button.width).toBeLessThanOrEqual(18);
+  const field=await page.locator('#titlebar-notes-query').boundingBox(),button=await page.locator('#titlebar-notes-search button').boundingBox();
+  expect(Math.abs(field.height-button.height)).toBeLessThanOrEqual(1);
+  expect(button.x-field.x-field.width).toBeGreaterThanOrEqual(0);expect(button.x-field.x-field.width).toBeLessThanOrEqual(8);
   for(const width of [1280,390]){
     await page.setViewportSize({width,height:844});await expect(panel).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -252,7 +253,9 @@ test('Notes shows saved creation and change times in the account zone, retaining
   await expect(page.locator('.notes-timestamps')).toBeHidden();await noteEntry(page.locator('#notes-navigation'),'Notes').click();await noteEntry(page.locator('#notes-navigation'),'Notes/Dates.md').click();
   await expect(page.locator('.notes-timestamps')).toContainText('Opprettet:');await expect(page.locator('.notes-timestamps')).toContainText('Sist endret:');await expect(times.nth(0)).toContainText('12:34:56');
   for(const width of [1440,320]){
-    await page.setViewportSize({width,height:900});await expect(times.nth(0)).toBeInViewport();await expect(times.nth(1)).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.setViewportSize({width,height:900});await expect(times.nth(0)).toBeInViewport();
+    if(width===320)await page.locator('.notes-timestamps').press('End');
+    await expect(times.nth(1)).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     for(const theme of ['timekeeper','timekeeper-dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);expect((await new AxeBuilder({page}).include('#notes-panel').analyze()).violations).toEqual([]);}
     await captureScreenshot(page,{path:`test-results/notes-saved-dates-${width}.png`});
   }

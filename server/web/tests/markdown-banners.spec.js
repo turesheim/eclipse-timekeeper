@@ -216,9 +216,13 @@ test('Obsidian banners stay outside prose and preserve YAML through mode changes
   for(const width of [1440,320])for(const theme of ['timekeeper','timekeeper-dark']){
     await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);
     await expectBanner(root);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await expect.poll(async()=>(await root.locator('.ProseMirror').boundingBox()).height).toBeGreaterThan(150);
+    await expect.poll(async()=>(await root.locator('.ProseMirror').boundingBox()).height,{message:`Formatted note at ${width} px in ${theme}`}).toBeGreaterThan(150);
     expect((await new AxeBuilder({page}).include('#notes-panel').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
     await captureScreenshot(page,{path:'test-results/obsidian-banner-'+theme+'-'+width+'.png',fullPage:true});
+    if(width===320){
+      const timestamps=root.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');
+      await timestamps.press('End');await expect.poll(()=>timestamps.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await timestamps.press('Home');
+    }
   }
   await root.getByRole('button',{name:'Markdown source',exact:true}).click();await expect(banner(root)).toBeHidden();expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
   await root.getByRole('button',{name:'Formatted',exact:true}).click();await expectBanner(root);await appendEditorText(root.locator('.ProseMirror > p').last(),' Reviewed.');await saveMarkdown(root);
