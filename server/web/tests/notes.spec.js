@@ -254,7 +254,7 @@ test('Notes shows saved creation and change times in the account zone, retaining
   await expect(page.locator('.notes-timestamps')).toContainText('Opprettet:');await expect(page.locator('.notes-timestamps')).toContainText('Sist endret:');await expect(times.nth(0)).toContainText('12:34:56');
   for(const width of [1440,320]){
     await page.setViewportSize({width,height:900});await expect(times.nth(0)).toBeInViewport();
-    if(width===320)await page.locator('.notes-timestamps').press('End');
+    if(width===320){const timestamps=page.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');await timestamps.press('End');}
     await expect(times.nth(1)).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     for(const theme of ['timekeeper','timekeeper-dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);expect((await new AxeBuilder({page}).include('#notes-panel').analyze()).violations).toEqual([]);}
     await captureScreenshot(page,{path:`test-results/notes-saved-dates-${width}.png`});
@@ -537,7 +537,12 @@ test('journal wikilinks resolve CVE filenames and show the target document path'
   await rename.getByLabel('Path from collection root',{exact:true}).fill(movedPath);await rename.getByRole('button',{name:'Save',exact:true}).click();
   await expect(storedPath).toHaveText(movedPath);
   for(const width of [1440,320]){
-    await page.setViewportSize({width,height:900});await expect(storedPath).toBeInViewport();
+    await page.setViewportSize({width,height:900});
+    if(width===320){
+      const timestamps=page.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');
+      await timestamps.press('End');await expect.poll(()=>timestamps.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
+    }
+    await expect(storedPath).toBeInViewport();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await captureScreenshot(page,{path:`test-results/notes-document-path-${width}.png`});
   }
