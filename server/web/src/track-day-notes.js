@@ -32,10 +32,20 @@ export class TrackDayNotes {
         try{return await operation();}finally{editor.bannerSaving=false;}
       }),bannerMatches:context=>context.etag===this.editor?.noteEtag,bannerCommitted:(context,text,reply)=>this.adoptBanner(context,text,reply),bannerFailed:error=>this.bannerFailed(error)})});
     this.reload=button(t('journal.reload'),'btn btn-outline-secondary');this.reload.addEventListener('click',()=>void this.reloadEditor());
-    const actions=node('div',undefined,'dialog-actions');this.cancel=button(t('ui.close'),'btn btn-outline-secondary');this.delete=button(t('journal.delete_note'),'btn btn-outline-secondary');this.delete.addEventListener('click',()=>void this.deleteNote());const documentTools=node('div');documentTools.append(this.delete);this.markdown.addActionsGroup(documentTools);this.retrySave=button(t('journal.retry_save'),'btn btn-outline-secondary');this.retrySave.hidden=true;this.retrySave.addEventListener('click',()=>void this.autosave.flush());actions.append(this.savedStatus,this.retrySave);
+    const actions=node('div',undefined,'dialog-actions');this.cancel=iconButton(button('','btn btn-outline-secondary'),'close',t('ui.close'));this.delete=button(t('journal.delete_note'),'btn btn-outline-secondary');this.delete.addEventListener('click',()=>void this.deleteNote());const documentTools=node('div');documentTools.append(this.delete);this.markdown.addActionsGroup(documentTools);this.retrySave=button(t('journal.retry_save'),'btn btn-outline-secondary');this.retrySave.hidden=true;this.retrySave.addEventListener('click',()=>void this.autosave.flush());actions.append(this.savedStatus,this.retrySave);
     this.recovery=node('div',undefined,'journal-recovery');this.recovery.append(this.reload);
-    this.content=node('div',undefined,'journal-content');const heading=node('div',undefined,'week-note-heading');heading.append(this.title);if(!this.inline){const windowTools=node('div',undefined,'btn-group');this.maximize=iconButton(button('','btn btn-outline-secondary'),'maximize',t('notes.maximize'));this.maximize.addEventListener('click',()=>{if(this.editor)this.dialog.dispatchEvent(new CustomEvent(dayNoteNavigation,{bubbles:true,cancelable:true,detail:{date:this.editor.date,guards:[],leave:[]}}));});windowTools.append(this.maximize,this.cancel);heading.append(windowTools);}this.content.append(heading);
-    if(this.labelRoot){this.text.setAttribute('form',this.form.id);this.text.disabled=true;label.classList.add('visually-hidden');const marker=icon('tag');marker.title=t('day_notes.text');this.labelRoot.append(label,this.text,marker);}else this.content.append(label,this.text);
+    this.content=node('div',undefined,'journal-content');
+    const heading=node('div',undefined,'week-note-heading');heading.append(this.title);
+    if(this.inline)this.content.append(heading);
+    else{
+      this.title.tabIndex=-1;this.title.autofocus=true;
+      const windowTools=node('div',undefined,'day-note-window-actions');
+      this.maximize=iconButton(button('','btn btn-outline-secondary'),'maximize',t('notes.maximize'));
+      this.maximize.addEventListener('click',()=>{if(this.editor)this.dialog.dispatchEvent(new CustomEvent(dayNoteNavigation,{bubbles:true,cancelable:true,detail:{date:this.editor.date,guards:[],leave:[]}}));});
+      windowTools.append(this.maximize,this.cancel);heading.append(windowTools);this.form.append(heading);
+    }
+    if(this.labelRoot){this.text.setAttribute('form',this.form.id);this.text.disabled=true;label.classList.add('visually-hidden');const marker=icon('tag');marker.title=t('day_notes.text');this.labelRoot.append(label,this.text,marker);}
+    else if(this.inline)this.content.append(label,this.text);
     this.content.append(this.error,markdown,this.recovery);this.form.append(this.markdown.banner.dom,this.content,actions);this.dialog.append(this.form);root.append(this.dialog);for(const target of [this.form,this.mainActions].filter(Boolean))target.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
     this.text.addEventListener('input',()=>this.changed());
     this.cancel.addEventListener('click',()=>this.requestClose());
@@ -228,7 +238,7 @@ export class TrackDayNotes {
       const reply=await editor.session.request('/day-entries/'+editor.date,{signal:editor.abort.signal});
       if(this.editor!==editor||editor.session!==this.session)return;
       this.text.value=reply.data.text;editor.noteId=reply.data.id;editor.frontmatter=reply.data.frontmatter??null;editor.originalText=reply.data.text;editor.originalBody=reply.data.body;editor.etag=reply.etag;editor.noteEtag=reply.data.noteEtag;editor.noteVersion=reply.data.version;editor.labelVersion=reply.data.labelVersion;editor.present=reply.data.version>0&&!reply.data.deleted;editor.loading=false;editor.failedRead=false;editor.stale=false;editor.uncertain=false;editor.saveFailed=false;
-      this.markdown.setValue(reply.data.body);this.error.textContent='';this.savedStatus.textContent=t(this.writable?'journal.saved':'journal.read_only');this.controls();this.content.scrollTop=0;if(!this.inline)this.text.focus({preventScroll:true});if(position)await this.markdown.restorePosition({...position,formatted});else if(formatted)void this.markdown.showFormatted(false);
+      this.markdown.setValue(reply.data.body);this.error.textContent='';this.savedStatus.textContent=t(this.writable?'journal.saved':'journal.read_only');this.controls();this.content.scrollTop=0;if(position)await this.markdown.restorePosition({...position,formatted});else if(formatted)void this.markdown.showFormatted(false);
     }catch(error){
       if(this.editor!==editor||editor.session!==this.session)return;
       editor.loading=false;editor.failedRead=true;this.error.textContent=error.message;this.savedStatus.textContent='';this.controls();this.error.scrollIntoView({block:'nearest'});if(error.status===401)this.callbacks.onUnauthorized(error);

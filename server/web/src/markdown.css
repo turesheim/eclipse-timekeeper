@@ -216,6 +216,8 @@ dialog.journal-document-dialog > .journal-document-content { min-height: min(12r
 .journal-document-dialog > .dialog-actions [role="status"] { margin-inline-end: auto; }
 .week-note-heading > .btn-group { flex: none; }
 .week-note-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.day-note-window-actions { display: flex; flex: none; }
+.day-note-window-actions .btn { color: var(--bs-body-color); border: 0; background: transparent; }
 
 .note-client-line {display:flex;justify-content:flex-end;min-width:0;}
 .has-note-bookmark > .note-client-line {padding-inline-end:calc(48px + .75rem);}
