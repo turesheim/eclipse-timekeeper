@@ -27,9 +27,9 @@ export function workSessionsTooltip({client,sessions,projects=[],zone,asOf,total
   }
   root.append(list);return root;
 }
-export function calendarEventTooltip(event,zone) {
+export function calendarEventTooltip(event,zone,when=calendarItemWhen(event,zone)) {
   const root=frame(event.title||t('calendar.untitled'),icon(calendarTodo(event)?'check2-square':'calendar-event'));
-  root.append(line(icon('clock'),calendarItemWhen(event,zone)));
+  root.append(line(icon('clock'),when));
   if(event.clientName)root.append(line(icon('buildings'),event.clientName));
   if(event.calendarName&&event.calendarName!==event.clientName)root.append(line(icon('calendar'),event.calendarName));
   const status=calendarItemStatus(event);if(status)root.append(line(icon('info-circle'),status));

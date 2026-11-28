@@ -376,6 +376,42 @@ test('subscribed calendar to-dos show due dates and completion in Week and Today
   }finally{await context.close();}
 });
 
+test('Today weekly events display clock ranges with exact accessible times',async({browser,request})=>{
+  const {context,page,client}=await setup(browser,request);
+  try{
+    const feed=await provider(request,[
+      'UID:weekly-regular\nDTSTART:20260504T110000Z\nDTEND:20260504T120000Z\nSUMMARY:Review',
+      'UID:weekly-point\nDTSTART:20260504T130500Z\nSUMMARY:Reminder',
+      'UID:weekly-full\nDTSTART:20260505T080000Z\nDTEND:20260505T200000Z\nSUMMARY:Conference',
+      'UID:weekly-wrap\nDTSTART:20260504T215000Z\nDTEND:20260504T222500Z\nSUMMARY:Overnight',
+      'UID:weekly-all-day\nDTSTART;VALUE=DATE:20260504\nSUMMARY:Holiday'
+    ]);
+    await page.setViewportSize({width:1440,height:900});
+    await subscribe(page,client,feed);
+    await page.locator('[data-tab=today]').click();await chooseTodayDate(page,'2026-05-04');
+    const events=page.locator('#today-events'),event=title=>events.getByRole('button',{name:new RegExp(title)}).first();
+    await expect(event('Review').locator('.calendar-summary-time')).toHaveText('13:00–14:00');
+    await page.locator('#today-month-grid [data-week="2026-W19"]').click();
+    await expect(event('Review').locator('.calendar-summary-time')).toHaveCount(0);
+    await expect(event('Review')).toHaveAccessibleName(/Review 13:00–14:00/);
+    await expect(event('Review').locator('svg path')).toHaveCount(1);
+    await expect(event('Overnight')).toHaveAccessibleName(/Overnight 23:50–00:25/);
+    await expect(event('Overnight').locator('svg path')).toHaveCount(1);
+    await expect(event('Reminder')).toHaveAccessibleName(/Reminder 15:05 Meeting client/);
+    await expect(event('Reminder').locator('svg circle')).toHaveCount(2);
+    await expect(event('Conference').locator('svg circle')).toHaveAttribute('fill','currentColor');
+    await expect(event('Holiday').locator('.bi-calendar3')).toBeVisible();
+    await expect(event('Holiday')).toHaveAccessibleName(/Holiday All day/);
+    for(const width of [1440,320]){
+      await page.setViewportSize({width,height:900});
+      await expect(event('Review')).toBeVisible();
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await events.screenshot({path:`test-results/today-week-event-times-${width}.png`});
+    }
+    await expect(await tooltipFor(event('Review'))).toContainText('13:00–14:00');
+  }finally{await context.close();}
+});
+
 test('Today keeps unchanged calendar cards and typing responsive during background synchronization',async({browser,request})=>{
   const {page,api,context,client}=await setup(browser,request,{fastCalendarPolls:true});
   let release;
