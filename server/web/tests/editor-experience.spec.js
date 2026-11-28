@@ -175,6 +175,30 @@ test('failed pasted files retain the draft and can be retried at the original in
   await page.evaluate(()=>globalThis.failUpload=false);await page.locator('#experience-field').getByRole('button',{name:'Retry',exact:true}).click();
   await expect(page.locator('#experience-formatted a')).toHaveText('example.txt');expect(await page.evaluate(()=>globalThis.field.value())).toContain('Keep this draft.');
 });
+test('image drops report a rejected upload and block files in read-only editors',async({page})=>{
+  await field(page,'Keep this draft.\n');
+  const host=page.locator('#experience-field'),rich=host.locator('.ProseMirror');
+  const drop=type=>rich.evaluate((node,type)=>{
+    const text=node.querySelector('p').firstChild,range=document.createRange();
+    range.setStart(text,0);range.collapse(true);
+    const point=range.getBoundingClientRect(),dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File(['bytes'],'drop.png',{type:'image/png'}));
+    return !node.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,
+      clientX:point.left+1,clientY:point.top+point.height/2}));
+  },type);
+  await page.evaluate(()=>{globalThis.failUpload=true;});
+  expect(await drop('drop')).toBe(true);
+  await expect(host.getByRole('status')).toHaveText('Upload failed');
+  expect(await page.evaluate(()=>globalThis.field.value())).toBe('Keep this draft.\n');
+  await page.evaluate(()=>{globalThis.failUpload=false;globalThis.field.setReadOnly(true);});
+  expect(await drop('dragover')).toBe(true);
+  await expect(host.locator('.markdown-drop-caret')).toBeHidden();
+  expect(await drop('drop')).toBe(true);
+  expect(await page.evaluate(()=>globalThis.uploaded??[])).toEqual([]);
+  await expect(rich.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(()=>globalThis.field.value())).toBe('Keep this draft.\n');
+});
+
 test('pending uploads preserve edits and insert at their bookmarked position without moving another caret',async({page})=>{
   await field(page,'One.\n\nTwo.\n');const rich=page.locator('#experience-formatted .ProseMirror');await appendEditorText(rich.locator('p').first(),'');
   await page.evaluate(()=>{globalThis.field.onUpload=()=>new Promise(resolve=>globalThis.finishUpload=resolve);globalThis.pendingUpload=globalThis.field.uploadFiles([new File(['bytes'],'waiting.txt',{type:'text/plain'})],globalThis.field.editor.bookmark());});

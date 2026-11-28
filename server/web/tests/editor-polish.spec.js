@@ -1,3 +1,4 @@
+import {returnToWorkspace} from './navigation.js';
 import {saveMarkdown} from './editor-interactions.js';
 import {clickNoteAction,noteActions} from './editor-interactions.js';
 import {noteEntry} from './note-entry.js';
@@ -63,7 +64,7 @@ test('coloured revision hunks are literal, and deleting a selected revision pres
 });
 
 test('cursor preferences preserve drafts and ordinary Backspace in source and formatted modes',async({page,request})=>{
- const api=await setup(page,request);await upload(api,'Notes/Cursor.md','# Saved\n');await page.evaluate(()=>location.hash='#account/notes');const settings=page.locator('#account-content section').filter({has:page.getByRole('heading',{name:'Notes settings',exact:true})});await settings.getByLabel('Editor cursor',{exact:true}).selectOption('solid');await settings.getByRole('button',{name:'Save',exact:true}).click();await expect(settings).toContainText('Notes settings saved.');await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await open(page,'Notes/Cursor.md');
+ const api=await setup(page,request);await upload(api,'Notes/Cursor.md','# Saved\n');await page.evaluate(()=>location.hash='#account/notes');const settings=page.locator('#account-content section').filter({has:page.getByRole('heading',{name:'Notes settings',exact:true})});await settings.getByLabel('Editor cursor',{exact:true}).selectOption('solid');await settings.getByRole('button',{name:'Save',exact:true}).click();await expect(settings).toContainText('Notes settings saved.');await returnToWorkspace(page);await open(page,'Notes/Cursor.md');
  const panel=page.locator('#notes-panel');await panel.getByRole('button',{name:'Markdown source',exact:true}).click();const source=page.locator('#notes-body'),draft='Draft one\n\nDraft two across several words.';await source.fill(draft);
  const change=async shape=>{const reply=await api('GET','/notes/settings');await api('PUT','/notes/settings',{editorCursor:shape},{'If-Match':reply.headers().etag});await page.evaluate(()=>document.dispatchEvent(new Event('timekeeper:notes-changed')));await expect(page.locator('html')).toHaveAttribute('data-editor-cursor',shape);};
  for(const shape of ['default','line','underscore','solid']){

@@ -10,7 +10,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
+import {openAccountMenu,returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 async function setup(page,request){
@@ -116,7 +116,7 @@ test('Obsidian imports use filenames across navigation, recent notes and search 
     await choose(page,card,root);await expect(card).toContainText('2 new files ready to import');await card.getByRole('button',{name:'Import new files',exact:true}).click();await expect(card).toContainText('Imported 2 files.');
     const entry=await(await resolve(client,path)).json();expect(entry.title).toBe('Security review');expect(entry.heading).toBe('Må avklares');
     expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await page.locator('[data-tab=notes]').click();await noteEntry(page.locator('#notes-navigation'),'Notes').click();
+    await returnToWorkspace(page);await page.locator('[data-tab=notes]').click();await noteEntry(page.locator('#notes-navigation'),'Notes').click();
     const item=noteEntry(page.locator('#notes-navigation'),path);await expect(item).toHaveText('Security review');await expect(item).toHaveAccessibleName(path);await item.click();
     await expect(page.locator('#notes-document-title')).toHaveText('Security review');await expect(page.locator('#notes-formatted .markdown-callout input')).toHaveValue('Viktig!');await expect(page.locator('#notes-formatted h2')).toHaveText('Må avklares');await expect(page.locator('#notes-formatted').getByRole('checkbox')).toHaveCount(1);await expect(page.locator('#notes-formatted iframe')).toHaveCount(0);
     await expect(page.locator('#notes-recent-notes [data-recent-note="'+entry.id+'"]')).toContainText('Security review');

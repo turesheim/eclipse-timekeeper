@@ -2,7 +2,7 @@ import {chooseTodayDate} from './today-calendar.js';
 import {appendEditorText,clickNoteAction} from './editor-interactions.js';
 import {saveMarkdown} from './editor-interactions.js';
 import {captureScreenshot} from './screenshots.js';
-import {setTheme} from './navigation.js';
+import {setTheme,returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -53,7 +53,7 @@ async function manage(page){
   if(!page.url().endsWith('#account/calendars')){if(await page.locator('#account-menu').getAttribute('open')===null)await page.locator('#account-menu > summary').click();await page.locator('#account').click();await page.locator('#account-navigation a[href="#account/calendars"]').click();}
   await expect(page.locator('#account-content .calendar-subscriptions')).toBeVisible();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
 }
-async function tracking(page){await page.locator('a[href="#tracking"]').click();await expect(page.locator('#workspace')).toBeVisible();}
+async function tracking(page){await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();}
 async function expectClientIndicator(page,item){
   const expected=await page.evaluate(()=>{
     const reference=document.createElement('div');reference.className='calendar-summary-card track-client-day';reference.style.setProperty('--client-color','#176653');document.body.append(reference);
@@ -382,6 +382,42 @@ test('subscribed calendar to-dos show due dates and completion in Week and Today
     await edit.getByLabel('Calendar events',{exact:true}).check();await edit.getByRole('button',{name:'Save',exact:true}).click();await expect(edit).toBeHidden();await tracking(page);
     await expect(events.locator('[data-today-event]')).toHaveCount(1);await expect(events).toContainText('Selected meeting');
     await manage(page);await page.locator(`[data-calendar-action="edit:${subscription.id}"]`).click();await edit.getByText('Advanced feed options',{exact:true}).click();await edit.getByLabel('Tasks supplied by a specialized task feed',{exact:true}).check();await edit.getByRole('button',{name:'Save',exact:true}).click();await expect(edit).toBeHidden();await tracking(page);await expect(events.locator('[data-today-event]')).toHaveCount(4);
+  }finally{await context.close();}
+});
+
+test('Today weekly events display clock ranges with exact accessible times',async({browser,request})=>{
+  const {context,page,client}=await setup(browser,request);
+  try{
+    const feed=await provider(request,[
+      'UID:weekly-regular\nDTSTART:20260504T110000Z\nDTEND:20260504T120000Z\nSUMMARY:Review',
+      'UID:weekly-point\nDTSTART:20260504T130500Z\nSUMMARY:Reminder',
+      'UID:weekly-full\nDTSTART:20260505T080000Z\nDTEND:20260505T200000Z\nSUMMARY:Conference',
+      'UID:weekly-wrap\nDTSTART:20260504T215000Z\nDTEND:20260504T222500Z\nSUMMARY:Overnight',
+      'UID:weekly-all-day\nDTSTART;VALUE=DATE:20260504\nSUMMARY:Holiday'
+    ]);
+    await page.setViewportSize({width:1440,height:900});
+    await subscribe(page,client,feed);
+    await page.locator('[data-tab=today]').click();await chooseTodayDate(page,'2026-05-04');
+    const events=page.locator('#today-events'),event=title=>events.getByRole('button',{name:new RegExp(title)}).first();
+    await expect(event('Review').locator('.calendar-summary-time')).toHaveText('13:00–14:00');
+    await page.locator('#today-month-grid [data-week="2026-W19"]').click();
+    await expect(event('Review').locator('.calendar-summary-time')).toHaveCount(0);
+    await expect(event('Review')).toHaveAccessibleName(/Review 13:00–14:00/);
+    await expect(event('Review').locator('svg path')).toHaveCount(1);
+    await expect(event('Overnight')).toHaveAccessibleName(/Overnight 23:50–00:25/);
+    await expect(event('Overnight').locator('svg path')).toHaveCount(1);
+    await expect(event('Reminder')).toHaveAccessibleName(/Reminder 15:05 Meeting client/);
+    await expect(event('Reminder').locator('svg circle')).toHaveCount(2);
+    await expect(event('Conference').locator('svg circle')).toHaveAttribute('fill','currentColor');
+    await expect(event('Holiday').locator('.bi-calendar3')).toBeVisible();
+    await expect(event('Holiday')).toHaveAccessibleName(/Holiday All day/);
+    for(const width of [1440,320]){
+      await page.setViewportSize({width,height:900});
+      await expect(event('Review')).toBeVisible();
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await events.screenshot({path:`test-results/today-week-event-times-${width}.png`});
+    }
+    await expect(await tooltipFor(event('Review'))).toContainText('13:00–14:00');
   }finally{await context.close();}
 });
 

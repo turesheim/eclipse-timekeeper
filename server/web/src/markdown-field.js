@@ -9,6 +9,7 @@ import {MarkdownInsert} from './markdown-insert.js';
 import {t} from './i18n.js';
 import {splitMarkdown} from './markdown-document.js';
 import {MarkdownBanner} from './markdown-banner.js';
+import {bindMarkdownFileDrop} from './markdown-file-drop.js';
 import {calloutIcons,toolbarCalloutTypes} from './markdown-callouts.js';
 import {dailyBannerTools} from './daily-banner-tools.js';
 import {icon,iconButton} from './icons.js';
@@ -129,10 +130,10 @@ export class MarkdownField {
     }));
     this.source.addEventListener('click',()=>void this.showSource());this.formatted.addEventListener('click',()=>void this.showFormatted());
     this.text.addEventListener('keydown',event=>{if(this.expandSourceSnippet(event))return;if(event.key==='Escape'){this.escapeTab=true;return;}if(event.key==='Tab'&&this.escapeTab){this.escapeTab=false;return;}this.escapeTab=false;if(event.key==='Tab'&&!this.readOnly){event.preventDefault();this.text.setRangeText('  ',this.text.selectionStart,this.text.selectionEnd,'end');this.text.dispatchEvent(new Event('input'));}});
-    for(const name of ['paste','drop'])this.text.addEventListener(name,event=>{const files=[...(event.clipboardData?.files||event.dataTransfer?.files||[])];if(files.length&&!this.readOnly&&this.onUpload){event.preventDefault();void this.uploadFiles(files);}});
+    this.text.addEventListener('paste',event=>{const files=[...(event.clipboardData?.files||[])];if(files.length&&!this.readOnly&&this.onUpload){event.preventDefault();void this.uploadFiles(files);}});
     if(resources?.bookmark)this.bookmark=new NoteBookmark(root,resources.bookmark);
     this.insertControl=new MarkdownInsert(this);
-    buildExperience(this);dailyBannerTools(this);if(resources?.noteClient)this.client=new NoteClient(this,resources.noteClient);this.caret=new MarkdownCaret(this);if(resources?.readAsset)this.drawio=new DrawioTools(this);if(resources?.readTaskSource)this.taskControls=new NoteTaskControls(this);
+    buildExperience(this);dailyBannerTools(this);if(resources?.noteClient)this.client=new NoteClient(this,resources.noteClient);this.caret=new MarkdownCaret(this);this.clearFileDrop=bindMarkdownFileDrop(this);if(resources?.readAsset)this.drawio=new DrawioTools(this);if(resources?.readTaskSource)this.taskControls=new NoteTaskControls(this);
     this.text.addEventListener('input',()=>{this.unterminated=false;this.status.textContent='';this.onChange();});this.clear();
   }
   closeSourceTyping(){
@@ -302,6 +303,7 @@ export class MarkdownField {
     this.formatted.disabled=this.loading;this.source.disabled=this.loading;this.onState?.();
   }
   mode(formatted){
+    this.clearFileDrop?.();
     if(formatted)this.banner.update(this.frontmatter,this.resources);else this.banner.clear({keepMetadata:true});
     this.resetCompletions?.();
     if(!formatted){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();}

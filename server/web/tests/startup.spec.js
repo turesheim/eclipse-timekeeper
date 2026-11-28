@@ -1,3 +1,4 @@
+import {returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {browserRequest} from './browser-request.js';
@@ -97,7 +98,7 @@ test('restoring and navigating a valid session never paints the sign-in screen',
     release();await expect(page.locator('#status')).toHaveText('Up to date');await page.unroute('**/api/v1/auth/session');
     for(let iteration=0;iteration<3;iteration++) {
       await page.locator('#account-menu summary').click();await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');await expect(page.locator('#account-page')).toBeVisible();
-      await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await expect(page.locator('#workspace')).toBeVisible();
+      await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();
       expect(await page.evaluate(()=>window.loginPaints)).toBe(0);
     }
     await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');expect(await page.evaluate(()=>window.loginPaints)).toBe(0);

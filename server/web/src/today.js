@@ -8,6 +8,7 @@ import {workSessionsTooltip,calendarEventTooltip} from './tooltip-content.js';
 import {dailyNoteDateFromSearch,dailyNoteHref} from './journal-links.js';
 import {focusIncludes} from './focus-model.js';
 import {calendarTodo,calendarItemStatus,calendarItemWhen} from './calendar-item.js';
+import {weeklyEventTimeIcon} from './event-time-icon.js';
 import {EventNoteEditor,eventNoteButton,eventNoteIndicator} from './event-note-editor.js';
 import {dateTimeFormat} from './formatters.js';
 import {getLocale,t} from './i18n.js';
@@ -166,7 +167,7 @@ export class TodayView {
   }
   sizeEditor(){
     if(!this.visible||!this.root.offsetParent)return;
-    const workspace=byId('workspace'),dock=workspace.dataset.navigation==='side'?document.querySelector('.app-header'):byId('workspace-navigation');
+    const shell=byId('workspace-shell'),dock=shell.dataset.navigation==='side'?document.querySelector('.app-header'):byId('workspace-navigation');
     const top=this.journalRoot.getBoundingClientRect().top+scrollY,navHeight=dock.getBoundingClientRect().height;
     this.root.style.setProperty('--today-editor-height',Math.max(0,innerHeight-top-navHeight)+'px');
     const sidebarTop=this.root.querySelector('.today-sidebar').getBoundingClientRect().top+scrollY;
@@ -343,9 +344,12 @@ export class TodayView {
     let hasEvents=false;
     const days=monthCalendar(first.slice(0,7),zone).days.filter(day=>day.date>=first&&day.date<end);
     for(const day of days){
-      const events=ordered.filter(value=>value.allDay?value.firstDate<=day.date&&day.date<value.endDate:
-        day.from<day.to&&instantNanos(value.start)<day.to&&
-        (!week||value.start===value.end?instantNanos(value.end)>=day.from:instantNanos(value.end)>day.from));
+      const events=ordered.filter(value=>{
+        if(value.allDay)return value.firstDate<=day.date&&day.date<value.endDate;
+        const end=value.end||value.start;
+        return day.from<day.to&&instantNanos(value.start)<day.to&&
+          (!week||value.start===end?instantNanos(end)>=day.from:instantNanos(end)>day.from);
+      });
       if(!events.length)continue;
       hasEvents=true;
       const list=node('ul',undefined,'today-list');
@@ -354,11 +358,16 @@ export class TodayView {
         const item=node('li',undefined,'today-plan'),action=node('button',undefined,'calendar-summary-card today-event-action');
         action.type='button';action.dataset.todayEvent=event.key;action.dataset.todayEventInstance=JSON.stringify([day.date,event.subscriptionId,event.key]);
         const client=this.data.clients.find(value=>value.id===event.clientId);action.style.setProperty('--client-color',clientColors(client?.color||event.color).background);
-        const title=node('strong',event.title||t('calendar.untitled')),marker=eventNoteIndicator(event);if(marker)title.append(' ',marker);action.append(title);
-        action.append(node('span',calendarItemWhen(event,zone,true),'calendar-summary-time'));
+        const title=node('strong',event.title||t('calendar.untitled')),marker=eventNoteIndicator(event);if(marker)title.append(' ',marker);
+        const when=calendarItemWhen(event,zone,true);
+        if(week){
+          const heading=node('span',undefined,'today-week-event-heading');
+          const time=node('span',undefined,'today-week-event-time');time.append(weeklyEventTimeIcon(event,zone));
+          heading.append(time,title);action.append(heading,node('span',when,'visually-hidden'));
+        }else action.append(title,node('span',when,'calendar-summary-time'));
         if(calendarTodo(event))action.append(node('span',calendarItemStatus(event)));
         action.append(node('span',client?.name||event.clientName));
-        richTooltip(action,()=>calendarEventTooltip(event,zone));
+        richTooltip(action,()=>calendarEventTooltip(event,zone,week?when:undefined));
         action.addEventListener('click',()=>this.openEvent(event,action));item.append(action);list.append(item);
       }
       root.append(list);

@@ -3,7 +3,7 @@ import {tooltipFor} from './tooltips.js';
 import {clickNoteAction} from './editor-interactions.js';
 import {resolvedLength} from './style-metrics.js';
 import {captureScreenshot} from './screenshots.js';
-import {openAccountMenu} from './navigation.js';
+import {openAccountMenu,returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -236,7 +236,7 @@ test('Track updates running session hours without stealing focus and reconciles 
       new MutationObserver(()=>window.hiddenTimerPaints++).observe(document.querySelector('#track-total'),{childList:true,subtree:true,characterData:true});
     });
     const paused=await total.textContent();await page.clock.runFor(10000);expect(await page.evaluate(()=>window.hiddenTimerPaints)).toBe(0);
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await page.clock.runFor(1000);await expect(total).not.toHaveText(paused);
+    await returnToWorkspace(page);await page.clock.runFor(1000);await expect(total).not.toHaveText(paused);
     const latest=await api(request,'GET','/work-sessions/'+session.id);
     await api(request,'POST','/work-sessions/'+session.id+'/stop',undefined,{'If-Match':latest.headers().etag,'Idempotency-Key':randomUUID()});
     await expect(page.locator('#work-session-state')).toHaveText('Stopped');await expect(card).not.toContainText('Running');

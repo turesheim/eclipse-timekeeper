@@ -437,6 +437,13 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
       context:()=>({text:view.state.selection.$from.parent.textContent,table:Array.from({length:view.state.selection.$from.depth},(_,index)=>view.state.selection.$from.node(index+1).type.spec.tableRole).includes('cell')||Array.from({length:view.state.selection.$from.depth},(_,index)=>view.state.selection.$from.node(index+1).type.spec.tableRole).includes('header_cell'),block:view.state.selection.$from.parent.type.name}),
       selectedText:()=>view.state.doc.textBetween(view.state.selection.from,view.state.selection.to,'\n'),
       selectionRect:()=>{try{return view.coordsAtPos(view.state.selection.to);}catch{return null;}},
+      fileDropTarget:(left,top)=>{
+        const hit=view.posAtCoords({left,top});
+        if(!hit)return null;
+        const position=TextSelection.near(view.state.doc.resolve(hit.pos)).from;
+        const rect=view.coordsAtPos(position);
+        return {position,left:rect.left,top:rect.top,height:rect.bottom-rect.top};
+      },
       active:name=>{const type=view.state.schema.marks[{bold:'strong',italic:'emphasis',strike:'strike_through',inline_code:'inlineCode',link:'link'}[name]||name];return !!type&&!!type.isInSet(view.state.storedMarks||view.state.selection.$from.marks());},
       outline:()=>{const values=[];view.state.doc.descendants((node,pos)=>{if(node.type.name==='heading')values.push({text:node.textContent,level:node.attrs.level,pos,anchor:headingAnchor(node.textContent)});});return values;},
       scrollTo:(position)=>{view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(Math.min(position+1,view.state.doc.content.size)))).scrollIntoView());view.focus();},

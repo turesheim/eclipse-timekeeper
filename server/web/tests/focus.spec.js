@@ -1,5 +1,5 @@
 import {chooseTodayDate} from './today-calendar.js';
-import {navigateView} from './navigation.js';
+import {navigateView,returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -50,7 +50,7 @@ test('focus areas filter every client view, totals and separately loaded calenda
   await page.setViewportSize({width:1440,height:1000});await captureScreenshot(page,{path:'test-results/focus-settings-compact.png',fullPage:true});
   for(const width of [1440,390]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();}
   const accessibility=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(accessibility.violations.map(value=>value.id)).toEqual([]);
-  await page.setViewportSize({width:1440,height:1000});await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await page.setViewportSize({width:1440,height:1000});await returnToWorkspace(page);
   await chooseTodayDate(page,'2025-05-17');await selectFocus(page,'Work');
   await expect(page.locator('#today-sessions')).toContainText(clients[0].name);await expect(page.locator('#today-sessions')).not.toContainText(clients[1].name);
   await expect(page.locator('#today-events')).toContainText(clients[0].name+' meeting');await expect(page.locator('#today-events')).not.toContainText(clients[1].name);
@@ -58,7 +58,7 @@ test('focus areas filter every client view, totals and separately loaded calenda
   await test.step('Opening catalog settings preserves the focused activity report',async()=>{
     await navigateView(page,'activities');await page.getByLabel('Week containing',{exact:true}).fill('2025-05-17');
     await expect(page.locator('#week-total')).toHaveText('1h 0m');await expect(page.locator('#activities')).toContainText(tasks[0].summary);await expect(page.locator('#activities')).not.toContainText(tasks[1].summary);
-    await navigateView(page,'clients');await page.locator('#account-page a[href="#tracking"]').click();
+    await navigateView(page,'clients');await returnToWorkspace(page);
     await expect(page.locator('#activities-panel')).toBeVisible();await expect(page.locator('#week-total')).toHaveText('1h 0m');
     await expect(page.locator('#activities')).toContainText(tasks[0].summary);await expect(page.locator('#activities')).not.toContainText(tasks[1].summary);
   });

@@ -32,6 +32,30 @@ export class MarkdownCaret {
     if(position<source.value.length&&!/[\r\n]/.test(source.value[position])){range.setEnd(this.mirror.firstChild,position+String.fromCodePoint(source.value.codePointAt(position)).length);const next=range.getBoundingClientRect();if(next.width>0&&Math.abs(next.top-caret.top)<2){width=next.width;left=next.left;}}
     return {left:box.left+source.clientLeft+left-source.scrollLeft,top:box.top+source.clientTop+caret.top-source.scrollTop,height:caret.height,width,color:style.color,box};
   }
+  sourceDropOffset(source,left,top){
+    const hit=document.caretPositionFromPoint?.(left,top);
+    if(hit?.offsetNode===source)return hit.offset;
+    if(!document.caretRangeFromPoint)return null;
+    const end=this.sourceRect(source,source.value.length);
+    if(!end)return null;
+    if(top>=end.top+end.height)return source.value.length;
+    // Older browsers expose a DOM range, but hide the textarea's native text.
+    // Hit-test the same font and wrapping in a temporary transparent mirror.
+    const mirror=this.mirror,box=end.box;
+    mirror.inert=false;
+    Object.assign(mirror.style,{
+      left:box.left+source.clientLeft-source.scrollLeft+'px',
+      top:box.top+source.clientTop-source.scrollTop+'px',
+      visibility:'visible',pointerEvents:'auto',userSelect:'text',opacity:'0',zIndex:'4'
+    });
+    try{
+      const range=document.caretRangeFromPoint(left,top);
+      return range?.startContainer===mirror.firstChild?Math.min(range.startOffset,source.value.length):null;
+    }finally{
+      mirror.inert=true;
+      for(const name of ['left','top','visibility','pointer-events','user-select','opacity','z-index'])mirror.style.removeProperty(name);
+    }
+  }
   richRect(){
     const f=this.field,selection=document.getSelection();if(!selection?.isCollapsed||!f.rich.contains(selection.anchorNode))return null;
     const rect=f.editor?.selectionRect();if(!rect||rect.bottom<=rect.top)return null;
