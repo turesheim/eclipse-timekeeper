@@ -11,7 +11,8 @@ for(const method of ['login','token-login'])test(`a new ${method} session reload
     });
     expect(created.status()).toBe(201);
   }
-  await page.goto('/web/?day=2026-11-12');
+  const accountRoute=method==='token-login'?'#account/profile':'';
+  await page.goto('/web/?day=2026-11-12'+accountRoute);
   await page.evaluate(()=>{localStorage.setItem('refresh-test-preference','saved');sessionStorage.setItem('refresh-test-tab','saved');});
   const form=page.locator('#login-form');
   await form.locator('#auth-mode').selectOption(method==='login'?'login':'token');
@@ -28,13 +29,17 @@ for(const method of ['login','token-login'])test(`a new ${method} session reload
     await loading;
     const dialog=page.getByRole('dialog',{name:'Refreshing Dagsverk'});
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('loading your data');
+    await expect(dialog).toContainText('loading your data. Please wait…');
     await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
     await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','true');
   }finally{release();}
   await expect(page.locator('#status')).toHaveText('Up to date');
   await expect(page.locator('#sign-in-refresh')).toBeHidden();
-  await expect(page).toHaveURL(/\?day=2026-11-12$/);
+  await expect(page).toHaveURL(new URL('/web/?day=2026-11-12'+accountRoute, page.url()).href);
+  if(accountRoute){
+    await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
+    await expect(page.getByRole('heading',{name:'My Account',exact:true})).toBeFocused();
+  }
   await expect(page.locator('#today-title')).toHaveAttribute('data-date','2026-11-12');
   expect(documents).toHaveLength(1);
   expect(await page.evaluate(()=>[localStorage.getItem('refresh-test-preference'),sessionStorage.getItem('refresh-test-tab')])).toEqual(['saved','saved']);

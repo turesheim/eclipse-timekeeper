@@ -2,7 +2,7 @@ import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.j
 import { savedToken, forgetToken, isSecureOrigin } from './credentials.js';
 import { connectAccount, closeAccount } from './account-page.js';
 import { emailRecovery } from './email-recovery.js';
-import { refreshAfterSignIn } from './sign-in-refresh.js';
+import { refreshAfterSignIn, finishSignInRefresh } from './sign-in-refresh.js';
 import { PasskeyCeremony, passkeysSupported, canceledPasskey } from './webauthn.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,7 +59,11 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
     const session = new Api(null, undefined, data);active = session;window.timekeeperTypography?.connect(data.ownerId);forgetToken();
     $('login-form').reset();mode();$('login-error').textContent = '';
     if ((await connect(session, data)) === false) return;
-    if (current === generation && active === session) await connectAccount(session, data, reset, updateAccount, refreshProfile, renderCalendars, renderLabels, renderFocus, renderCatalog, beforeNavigate, body => changePassword(session,data,body));
+    if (current !== generation || active !== session) return;
+    // The workspace is loaded. Release the modal before applying any route
+    // so the account router can open the page and focus its heading.
+    finishSignInRefresh();
+    await connectAccount(session, data, reset, updateAccount, refreshProfile, renderCalendars, renderLabels, renderFocus, renderCatalog, beforeNavigate, body => changePassword(session,data,body));
   }
   function reset(message = '', retry = null, {restoring = false} = {}) {
     loginPasskey.cancel();passkeyState(false);
