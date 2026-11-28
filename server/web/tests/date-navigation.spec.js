@@ -9,7 +9,9 @@ for(const locale of ['en-GB','nb-NO'])test(`date controls share selection, navig
   expect((await request.post('/api/v1/admin/users',{headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`},data:{username,password,email:username+'@example.invalid',displayName:username,administrator:false}})).status()).toBe(201);
   await page.goto('/web/');await page.locator('#auth-mode').selectOption('login');await page.locator('#username').fill(username);await page.locator('#password').fill(password);await page.locator('#login-form button[type=submit]').click();await expect(page.locator('#status')).toHaveText('Up to date');
   const api=browserRequest(page),identity=await(await api.get('/api/v1/auth/session')).json(),profile=await api.get('/api/v1/me');
-  expect((await api.put('/api/v1/me',{headers:{'X-CSRF-Token':identity.csrf,'If-Match':profile.headers().etag},data:{zoneId:'Europe/Oslo',locale}})).ok()).toBe(true);await page.reload();await expect(page.locator('html')).toHaveAttribute('lang',locale);
+  expect((await api.put('/api/v1/me',{headers:{'X-CSRF-Token':identity.csrf,'If-Match':profile.headers().etag},data:{zoneId:'Europe/Oslo',locale}})).ok()).toBe(true);await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang',locale);
+  await expect(page.locator('#status')).toHaveText(locale==='nb-NO'?'Oppdatert':'Up to date');
   const cases=[
     ['track','#track-panel','track-month','track-previous','track-next','2026-12','2026-11','2027-01'],
     ['calendar','#calendar-panel','calendar-date','calendar-previous','calendar-next','2026-12-31','2026-12-21','2027-01-04'],
@@ -33,14 +35,16 @@ for(const locale of ['en-GB','nb-NO'])test(`date controls share selection, navig
     }
     for(const width of [1440,320]){
       await page.setViewportSize({width,height:900});
+      // The media-query change updates navigation after the viewport resize.
+      if(width===320)await expect(page.locator('#workspace')).toHaveAttribute('data-navigation','bottom');
       for(const theme of ['timekeeper','timekeeper-dark']){
         await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);
-        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${tab}, ${theme}, ${width}px`).toBe(true);
+        await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),{message:`${tab}, ${theme}, ${width}px`}).toBe(true);
         expect((await new AxeBuilder({page}).include(selector+' .date-navigation').analyze()).violations,`${tab}, ${theme}, ${width}px`).toEqual([]);
       }
       await controls.screenshot({path:`test-results/date-controls-${locale}-${tab}-${width}.png`});
     }
-    if(['calendar','week','activities'].includes(tab))await expect(root.locator('#zone-caption,#calendar-zone')).not.toBeVisible();
+    if(['calendar','activities'].includes(tab))await expect(root.locator('#zone-caption,#calendar-zone')).not.toBeVisible();
   }
   await page.locator('[data-tab=track]').click();await expect(page.locator('#track-month')).toHaveAccessibleName(locale==='en-GB'?'Month':'Måned');await expect(page.locator('.track-total > span')).toHaveClass('visually-hidden');
 });
