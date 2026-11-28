@@ -4,7 +4,7 @@ import {captureScreenshot} from './screenshots.js';
 import {openTaskHistory,clearTaskHistory} from './task-history.js';
 import {editWeekSession,deleteEditedSession} from './session-actions.js';
 import {browserRequest} from './browser-request.js';
-import {openLabelSettings,openAccountMenu, openAbout, setTimeZone, setDurationFormat, expandProjectClient} from './navigation.js';
+import {openLabelSettings,openAbout,setTimeZone,setDurationFormat,expandProjectClient} from './navigation.js';
 import {localDateTime} from '../src/model.js';
 import {test, expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
@@ -127,8 +127,8 @@ test('server build and deployment details describe the actual packaged server af
   await page.reload();
   await expect(page.locator('#server-info')).not.toBeVisible();await openAbout(page);
   await expect(page.locator('#server-build')).toContainText(information.commit.slice(0,8));
-  await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Account menu',exact:true})).toBeFocused();
-  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out',exact:true}).click();
+  await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'About',exact:true})).toBeFocused();
+  await page.getByRole('button', {name:'Sign out',exact:true}).click();
   await expect(page.locator('#server-info')).not.toBeVisible();
 });
 test('core browser workflow manages records, tracks time, and preserves exact reports', async ({page, request}) => {
@@ -222,8 +222,8 @@ test('live peer changes preserve a draft and a stale save cannot overwrite them'
 });
 test('read-only catalog actions are disabled and account validation preserves the draft', async ({page}) => {
   await signIn(page, readToken);await navigateView(page,'projects');await expect(page.getByRole('button',{name:'New project',exact:true})).toBeDisabled();
- await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#login')).toBeVisible(); await signIn(page);
-  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('textbox', {name:'Time zone', exact:true}).fill('Invalid/Zone');await page.getByRole('button',{name:'Save time zone',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Enter a valid time zone'); await expect(page.getByRole('textbox', {name:'Time zone', exact:true})).toHaveValue('Invalid/Zone');
+ await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#login')).toBeVisible(); await signIn(page);
+  await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('textbox', {name:'Time zone', exact:true}).fill('Invalid/Zone');await page.getByRole('button',{name:'Save time zone',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Enter a valid time zone'); await expect(page.getByRole('textbox', {name:'Time zone', exact:true})).toHaveValue('Invalid/Zone');
   page.once('dialog',dialog=>dialog.accept());await returnToWorkspace(page);
 });
 test('lost start/stop replies retry the exact durable command only once', async ({page, request}) => {
@@ -270,7 +270,7 @@ test('reload restores the HttpOnly session and sign-out removes it', async ({pag
   expect(await page.evaluate(() => ({keys:Object.keys(localStorage), session:sessionStorage.length}))).toEqual({keys:[], session:0});
   await page.reload(); await expect(page.locator('#workspace')).toBeVisible(); await expect(page.locator('#status')).toHaveText('Up to date');
   await expect(page.locator('#login')).not.toBeVisible(); expect(await page.locator('#token').inputValue()).toBe('');
-  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click();
+  await page.getByRole('button', {name:'Sign out', exact:true}).click();
   await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#activities')).toBeEmpty();
   expect(await page.evaluate(() => localStorage.getItem('timekeeper.access-token'))).toBeNull();
   await page.reload(); await expect(page.locator('#login')).toBeVisible(); await expect(page.locator('#workspace')).not.toBeVisible();
@@ -285,7 +285,7 @@ test('an invalid remembered token is forgotten and a valid replacement can sign 
 test('blocked legacy storage still allows cookie sign-in and reload', async ({page}) => {
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {get() {throw new DOMException('Blocked', 'SecurityError');}}));
   await signIn(page);await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');
-  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#login')).toBeVisible();await page.reload();await expect(page.locator('#workspace')).not.toBeVisible();
+  await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#login')).toBeVisible();await page.reload();await expect(page.locator('#workspace')).not.toBeVisible();
 });
 test('future starts are rejected without losing browser drafts or changing recorded time', async ({page, request}) => {
   const task = await createTask(request, 'Future boundary ' + randomUUID());

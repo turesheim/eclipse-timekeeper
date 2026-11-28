@@ -1,7 +1,6 @@
 import {navigateView,returnToWorkspace} from './navigation.js';
 import {tooltipFor} from './tooltips.js';
 import {captureScreenshot} from './screenshots.js';
-import {openAccountMenu} from './navigation.js';
 import {test, expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
@@ -91,7 +90,7 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
         await iconTargets(page);
         await captureScreenshot(page,{path:`test-results/design-${tab}-${name}.png`,fullPage:true});
       }
-      await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();
+      await page.getByRole('link',{name:'My Account',exact:true}).click();
       await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
       await accessible(page); await captureScreenshot(page,{path:`test-results/design-account-${name}.png`,fullPage:true});
       await returnToWorkspace(page);
@@ -109,7 +108,7 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
 
 test('narrow-screen editors support keyboard focus, validation and visible errors',async({page,browserName})=>{
   await page.setViewportSize({width:390,height:844}); await signIn(page);
-  await openAccountMenu(page);await page.locator('#account').focus();await page.keyboard.press('Enter');
+  await page.locator('#account').focus();await page.keyboard.press('Enter');
   const clients=page.locator('#account-navigation a[href="#account/clients"]');await clients.focus();await page.keyboard.press('Enter');
   const create=page.getByRole('button',{name:'New client',exact:true});await create.focus();await page.keyboard.press('Enter');
   const name=page.getByLabel('Name',{exact:true});await expect(name).toBeFocused();

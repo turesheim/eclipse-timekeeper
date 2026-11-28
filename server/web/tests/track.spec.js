@@ -3,7 +3,7 @@ import {tooltipFor} from './tooltips.js';
 import {clickNoteAction} from './editor-interactions.js';
 import {resolvedLength} from './style-metrics.js';
 import {captureScreenshot} from './screenshots.js';
-import {openAccountMenu,returnToWorkspace} from './navigation.js';
+import {returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -165,7 +165,7 @@ test('Track shows exact client session hours, local dates and independent activi
     await expect(day.locator(`[data-track-daily-client="${a.id}"] .track-client-day-time-short`)).toHaveText('26h');await expect(day.locator(`[data-track-daily-client="${a.id}"]`)).toHaveAccessibleName(new RegExp('26h 0m'));await expect(day.locator('.track-client-day-time-short').first()).toBeVisible();
     const mobile=await new AxeBuilder({page}).include('#workspace').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();expect(mobile.violations).toEqual([]);
     await expect(page.locator('.track-month thead th')).toHaveCount(8);await page.locator('#track-panel .track-toolbar').evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));await captureScreenshot(page,{path:'test-results/track-mobile.png',fullPage:true});
-    await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#track-clients')).toBeEmpty();await expect(page.locator('#track-total')).toBeEmpty();
+    await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#track-clients')).toBeEmpty();await expect(page.locator('#track-total')).toBeEmpty();
     await signIn(page,process.env.TIMEKEEPER_WEB_READ_TOKEN);await page.locator('[data-tab=track]').click();await page.getByLabel('Month',{exact:true}).fill('2025-10');
     await expect(page.locator('#track-calendar button[data-track-daily-client]')).toHaveCount(0);await expect(page.locator(`[data-track-date="2025-10-01"] [data-track-daily-client="${a.id}"]`)).toContainText('1h 0m');
     await expect(await tooltipFor(page.locator(`[data-track-date="2025-10-01"] [data-track-daily-client="${a.id}"]`))).toContainText(/Edited boundary\n\nPreserved notes/);
@@ -208,7 +208,7 @@ test('Track month picker supports year selection, keyboard dismissal and a cente
     await page.locator('[data-tab=calendar]').click();await expect(popup).not.toBeVisible();await page.locator('[data-tab=track]').click();await expect(month).toHaveValue('2024-02');
     await choose.click();await popup.getByRole('button',{name:'desember',exact:true}).click();await page.getByRole('button',{name:'Neste måned',exact:true}).click();await expect(month).toHaveValue('2025-01');
     await page.getByRole('button',{name:'Gjeldende måned',exact:true}).click();await expect(month).not.toHaveValue('2025-01');
-    await choose.click();await page.locator('#account-menu > summary').click();await page.getByRole('button',{name:'Logg ut',exact:true}).click();await expect(popup).not.toBeVisible();
+    await choose.click();await page.getByRole('button',{name:'Logg ut',exact:true}).click();await expect(popup).not.toBeVisible();
   } finally {await context.close();const current=await api(request,'GET','/me');await api(request,'PUT','/me',{zoneId:original.zoneId,locale:original.locale},{'If-Match':current.headers().etag});}
 });
 test('Track updates running session hours without stealing focus and reconciles peer edits',async({page,request})=> {
@@ -230,7 +230,7 @@ test('Track updates running session hours without stealing focus and reconciles 
     const clientVersion=await api(request,'GET','/clients/'+client.id);await api(request,'PUT','/clients/'+client.id,{name:'Updated monthly client',color:'#176653'},{'If-Match':clientVersion.headers().etag});await expect(card).toContainText('Updated monthly client');await expect(card).not.toContainText('Updated live month');await expect(focus).toBeFocused();
     await page.clock.install();const allocated=await page.evaluate(()=>window.createdDateFormats);
     await page.clock.runFor(60000);expect(await page.evaluate(()=>window.createdDateFormats)-allocated).toBeLessThanOrEqual(2);
-    await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(page.locator('#account-content #duration-format')).toBeVisible();
+    await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(page.locator('#account-content #duration-format')).toBeVisible();
     await page.evaluate(()=>{
       window.hiddenTimerPaints=0;
       new MutationObserver(()=>window.hiddenTimerPaints++).observe(document.querySelector('#track-total'),{childList:true,subtree:true,characterData:true});

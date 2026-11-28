@@ -2,7 +2,6 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 const places=[{name:'Trondheim, Trøndelag, Norge',latitude:63.4304,longitude:10.3952},{name:'Trondheim S, Norge',latitude:63.4366,longitude:10.4}];
@@ -20,7 +19,7 @@ async function fresh(page,request){
   await page.route('**/api/v1/daily-banners/*/preview',route=>route.fulfill({headers:{'X-Timekeeper-Owner':owner},json:{version:1,date:new URL(route.request().url()).pathname.split('/').at(-2),zoneId:'UTC',season:'late-autumn',weather:'cloudy',forecast:[]}}));
   return {api,owner};
 }
-async function profile(page){await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(page.getByRole('form',{name:'Search for a weather location',exact:true})).toBeVisible();}
+async function profile(page){await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(page.getByRole('form',{name:'Search for a weather location',exact:true})).toBeVisible();}
 const card=page=>page.locator('.account-card').filter({has:page.getByRole('heading',{name:'Weather location',exact:true})});
 const search=page=>page.getByRole('form',{name:'Search for a weather location',exact:true});
 async function lookup(page,query='Trondheim'){await search(page).getByLabel('Place name',{exact:true}).fill(query);await search(page).getByRole('button',{name:'Search places',exact:true}).click();}

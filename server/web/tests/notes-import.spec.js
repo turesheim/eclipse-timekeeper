@@ -10,7 +10,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu,returnToWorkspace} from './navigation.js';
+import {returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 async function setup(page,request){
@@ -75,7 +75,7 @@ test('prepared ZIP download reimports exact notes, assets, empty folders and nan
     const link=downloads.getByRole('link',{name:'Download archive',exact:true});await expect(link).toBeVisible();await expect(link).toHaveAttribute('href',/^blob:/);
     const pending=page.waitForEvent('download');await link.click();const download=await pending;expect(download.suggestedFilename()).toMatch(/^timekeeper-notes-.*\.zip$/);const archive=join(root,'notes.zip');await download.saveAs(archive);
     const vault=join(root,'vault');await mkdir(vault);await promisify(execFile)('python3',['-c','import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])',archive,vault]);
-    await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();const second=await setup(page,request);
+    await page.getByRole('button',{name:'Sign out',exact:true}).click();const second=await setup(page,request);
     const label=await second.api('GET','/day-labels/2026-11-04');await second.api('PUT','/day-labels/2026-11-04',{text:'Target label'},{'If-Match':label.headers().etag});
     await choose(page,second.card,vault);await expect(second.card).toContainText('5 new files ready to import');await second.card.getByRole('button',{name:'Import new files',exact:true}).click();await expect(second.card).toContainText('Imported 5 files.');
     for(const [path,body]of files){const entry=await(await second.api('GET','/notes/resolve?'+new URLSearchParams({path}))).json();expect(entry.createdAt).toBe(dates.createdAt);expect(entry.modifiedAt).toBe(dates.modifiedAt);expect(Buffer.from(await(await second.api('GET','/notes/entries/'+entry.id+'/content')).body()).equals(body)).toBe(true);}

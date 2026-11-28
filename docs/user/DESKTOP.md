@@ -4,6 +4,11 @@ Open your Dagsverk server's `/web/` address in a browser and sign in.
 
 ## Browser workspace
 
+Select your initials at the top of the left toolbar to open **My Account**.
+Use the **Focus** button below it to select a focus area or clear it with
+**No focus**. **Administration**, **About** and **Sign out** are at the bottom
+of the toolbar. Administration is available to administrators.
+
 - **Today** opens your daily journal. Use the mini calendar to browse months,
   open a daily or weekly journal, or return to the current day with **Today**.
   The day overview lists work sessions, calendar events and scheduled tasks.

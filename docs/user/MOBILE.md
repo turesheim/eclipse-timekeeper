@@ -14,8 +14,9 @@ tasks, calendar and notes.
   on touch screens.
 - In **Calendar**, press and hold a day to add or edit its day note. Tap an
   day’s note indicator to open it. Edit day labels in **Today**.
-- Use the account menu in the header to open **My Account** or sign out. In
-  Safari, **Add to Home Screen** creates a shortcut to the web client.
+- Tap your initials in the header to open **My Account**. The same row offers
+  **Focus**, **About**, **Sign out**, and **Administration** when available.
+  In Safari, **Add to Home Screen** creates a shortcut to the web client.
 
 See the [browser workspace overview](DESKTOP.md#browser-workspace) for what
 each view does and the [account and data guides](README.md#account-and-data)
