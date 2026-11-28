@@ -94,4 +94,7 @@ test('focus areas filter every client view, totals and separately loaded calenda
   await expect(page.locator('#work-session-title')).toHaveText('Work outside this focus');await expect(page.locator('#session-start')).toBeHidden();
   await page.locator('#session-stop').click();await expect(page.locator('#session-start')).toBeVisible();
   expect((await(await api('GET','/work-sessions/'+running.id)).json()).end).toBeTruthy();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();
+  await expect(page.locator('#workspace-focus summary')).toHaveAttribute('aria-label','Focus');
+  await expect(page.locator('#focus-selection')).toBeEmpty();
 });

@@ -148,7 +148,7 @@ editors and the calendar clipboard. Other browser sessions and Eclipse tokens
 remain valid. Expired/revoked sessions and owner changes clear the local account
 view before another account can sign in.
 
-Open **Account menu → Administration** (`/admin/`) for service settings and
+Open **Administration** (`/admin/`) from the workspace toolbar for service settings and
 **Users**. This page is available only to administrators with write
 access. It lists independent accounts with their username, role and access
 state. **Add user** and each row's **Edit** action open a full details page;

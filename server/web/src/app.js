@@ -316,6 +316,7 @@ const auth = authentication({
     refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
     focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
+    focusButton.setAttribute('aria-label',i18nText('focus.control'));focusButton.title=i18nText('focus.control');
     $('server-info').close();
     ++calendarNavigation;closeDesktopGuide();calendar.reset();track.reset();today.reset();notes.reset();recentNotes.reset();noteSearch.reset();notePopup.reset();calendarSearchPopup.reset();calendarSearchWorkspace.reset();tasks.reset();collapsed.clear();expandedClients.clear();legacyRenderKeys.clear();showRetiredClients.checked=false;canWrite = false;
     $('period-announcement').textContent = '';
