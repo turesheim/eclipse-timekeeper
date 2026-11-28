@@ -14,9 +14,10 @@ for(const view of ['today','track','week'])for(const mode of ['Formatted','Markd
  else{await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2026-05');await expect(page.locator('[data-track-note-date="'+date+'"]')).toBeEnabled();await page.locator('[data-track-note-date="'+date+'"]').click();}
  const editor=page.locator('#'+view+'-note-editor'),field=page.locator('#'+view+'-note-text');await expect(field).toHaveValue(label);
  await editor.getByRole('button',{name:mode,exact:true}).click();
+ const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/day-entries/'+date)&&r.postDataJSON()?.body==='');
  const body=mode==='Formatted'?editor.locator('.ProseMirror'):editor.locator('textarea');await expect(body).toBeVisible();await body.click();await page.keyboard.press('ControlOrMeta+A');await page.keyboard.press('Backspace');
  await expect(field).toHaveValue(label);
- const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/day-entries/'+date));await saveMarkdown(editor,{close:view!=='today'});const input=(await sent).postDataJSON();expect(input).not.toHaveProperty('text');expect(input).not.toHaveProperty('labelVersion');expect(input).toHaveProperty('noteVersion');expect(input.body).toBe('');
+ await saveMarkdown(editor,{close:view!=='today'});const input=(await sent).postDataJSON();expect(input).not.toHaveProperty('text');expect(input).not.toHaveProperty('labelVersion');expect(input).toHaveProperty('noteVersion');expect(input.body).toBe('');
  await expect.poll(async()=>{const response=await read();return(await response.json()).body;}).toBe('');
  current=await read();const note=await current.json();expect(note.deleted).toBe(false);expect(note.body).toBe('');
  const list=await request.get('/api/v1/day-notes?fromDate='+date+'&toDate='+date,{headers});expect((await list.json()).items[0].text).toBe(label);
