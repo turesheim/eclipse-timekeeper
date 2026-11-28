@@ -1,7 +1,7 @@
 import {navigateView,returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu,openAbout} from './navigation.js';
+import {openAbout} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 const password=process.env.TIMEKEEPER_WEB_PASSWORD;
@@ -55,7 +55,7 @@ test('first administrator claims the explicit existing owner once and uses a sec
   await page.locator('#login-form').getByLabel('Username',{exact:true}).fill('browser-admin');await page.getByLabel('Password',{exact:true}).fill(password);await page.getByLabel('Confirm password',{exact:true}).fill(password+' different');await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page.locator('#login-error')).toHaveText('Passwords do not match.');expect((await (await request.get('/api/v1/auth/status')).json()).setupRequired).toBe(true);
   await page.getByLabel('Confirm password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-  await expect(page.locator('#owner')).toHaveText('browser-admin');
+  await expect(page.locator('#owner')).toHaveAttribute('data-initials','B');
   const cookie=(await page.context().cookies()).find(value=>value.name==='__Host-timekeeper-session');expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Lax');expect(cookie.expires).toBe(-1);
   expect(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,cookies:document.cookie}))).toEqual({local:0,session:0,cookies:''});
   const account=await (await call(request,'GET','/auth/account')).json();expect(account.ownerId).toBe('web-owner');expect(account.username).toBe('browser-admin');
@@ -65,8 +65,8 @@ test('first administrator claims the explicit existing owner once and uses a sec
   await expect(page.locator('#server-spk')).toHaveText('1.99.0-146');
   await captureScreenshot(page,{path:'test-results/account-signed-in.png',fullPage:true});
   await page.locator('#about-close').click();
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();
-  await login(page);await expect(page.locator('#owner')).toHaveText('browser-admin');
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();
+  await login(page);await expect(page.locator('#owner')).toHaveAttribute('data-initials','B');
 });
 test('incorrect credentials explain the login failure without reporting an expired session',async({page})=>{
   await page.goto('/web/');await page.locator('#auth-mode').selectOption('login');
@@ -77,20 +77,20 @@ test('incorrect credentials explain the login failure without reporting an expir
 });
 test('account UI creates an isolated user and named Eclipse token shown once',async({page,request,browser})=>{
   const suffix=randomUUID().slice(0,8),username='user-'+suffix,display='Private user '+suffix,otherPassword='private passphrase '+suffix;
-  await login(page);await openAccountMenu(page);await page.locator('#users-link').click();await page.getByRole('link',{name:'Users',exact:true}).click();await page.getByRole('link',{name:'Add user',exact:true}).click();
+  await login(page);await page.locator('#users-link').click();await page.getByRole('link',{name:'Users',exact:true}).click();await page.getByRole('link',{name:'Add user',exact:true}).click();
   await page.getByLabel('New user username',{exact:true}).fill(username);await page.getByLabel('New user recovery email',{exact:true}).fill(username+'@example.org');await page.getByLabel('Display name (optional)',{exact:true}).fill(display);await page.getByLabel('Temporary password',{exact:true}).fill(otherPassword);await page.getByLabel('Confirm temporary password',{exact:true}).fill(otherPassword);await page.getByRole('button',{name:'Create user',exact:true}).click();await expect(page.locator('#account-content tr').filter({hasText:display})).toBeVisible();
   const peer=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL}),other=await peer.newPage();
   try {
-    await login(other,username,otherPassword);await expect(other.locator('#owner')).toHaveText(display);
+    await login(other,username,otherPassword);await expect(other.locator('#owner')).toHaveAttribute('data-initials','P'+suffix[0].toUpperCase());
     await navigateView(other,'clients');await other.getByRole('button',{name:'New client',exact:true}).click();await other.getByLabel('Name',{exact:true}).fill('Private client '+suffix);await other.getByLabel('Color',{exact:true}).fill('#112233');await other.locator('#save').click();await expect(other.locator('#editor')).not.toBeVisible();
-    await openAccountMenu(other);await other.getByRole('link',{name:'My Account',exact:true}).click();await other.getByRole('link',{name:'API tokens',exact:true}).click();await expect(other.getByRole('heading',{name:'User accounts',exact:true})).not.toBeVisible();
+    await other.getByRole('link',{name:'My Account',exact:true}).click();await other.getByRole('link',{name:'API tokens',exact:true}).click();await expect(other.getByRole('heading',{name:'User accounts',exact:true})).not.toBeVisible();
     await other.getByLabel('Token name',{exact:true}).fill('Eclipse '+suffix);await other.getByRole('button',{name:'Create token',exact:true}).click();const raw=await other.getByLabel('New API token',{exact:true}).inputValue();expect(raw).toMatch(/^tkp_/);
     const own=await request.get('/api/v1/clients',{headers:{Authorization:`Bearer ${raw}`}});expect(own.status()).toBe(200);const id=(await own.json()).items.find(value=>value.name==='Private client '+suffix).id;
     expect((await call(request,'GET','/clients/'+id)).status()).toBe(404);
     const exported=await (await call(request,'GET','/data/export')).json();expect(JSON.stringify(exported)).not.toContain('Private client '+suffix);
-    await returnToWorkspace(other);await openAccountMenu(other);await other.getByRole('link',{name:'My Account',exact:true}).click();await other.getByRole('link',{name:'API tokens',exact:true}).click();await expect(other.getByLabel('New API token',{exact:true})).not.toBeVisible();
+    await returnToWorkspace(other);await other.getByRole('link',{name:'My Account',exact:true}).click();await other.getByRole('link',{name:'API tokens',exact:true}).click();await expect(other.getByLabel('New API token',{exact:true})).not.toBeVisible();
     await other.getByRole('button',{name:'Revoke',exact:true}).click();await other.getByRole('button',{name:'Revoke token',exact:true}).click();await expect(other.locator('#account-content')).toContainText('Revoked');expect((await request.get('/api/v1/me',{headers:{Authorization:`Bearer ${raw}`}})).status()).toBe(401);
-    await returnToWorkspace(other);await openAccountMenu(other);await other.getByRole('button',{name:'Sign out',exact:true}).click();await expect(other.locator('#login')).toBeVisible();await expect(other.locator('#clients')).toBeEmpty();
+    await returnToWorkspace(other);await other.getByRole('button',{name:'Sign out',exact:true}).click();await expect(other.locator('#login')).toBeVisible();await expect(other.locator('#clients')).toBeEmpty();
     await login(other);await navigateView(other,'clients');await expect(other.locator('#clients')).not.toContainText('Private client '+suffix);
   } finally {await peer.close();}
   await captureScreenshot(page,{path:'test-results/account-administration.png',fullPage:true});
@@ -98,7 +98,7 @@ test('account UI creates an isolated user and named Eclipse token shown once',as
 test('remember me persists a cookie while local storage holds no password or bearer token',async({page})=>{
   await page.goto('/web/');await page.locator('#auth-mode').selectOption('login');await page.locator('#login-form').getByLabel('Username',{exact:true}).fill('browser-admin');await page.getByLabel('Password',{exact:true}).fill(password);await page.getByLabel('Remember me on this browser').check();await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
   const cookie=(await page.context().cookies()).find(value=>value.name==='__Host-timekeeper-session');expect(cookie.expires).toBeGreaterThan(Date.now()/1000+28*86400);expect(await page.evaluate(()=>localStorage.length)).toBe(0);
-  await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();expect((await page.context().cookies()).some(value=>value.name==='__Host-timekeeper-session')).toBe(false);
+  await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();expect((await page.context().cookies()).some(value=>value.name==='__Host-timekeeper-session')).toBe(false);
 });
 test('another tab changing the cookie clears the old account and rejects a late refresh',async({page,request})=>{
   const username='switched-'+randomUUID().slice(0,8),secret='separate account passphrase';
@@ -111,11 +111,11 @@ test('another tab changing the cookie clears the old account and rejects a late 
   try {
     await peer.goto('/web/');await expect(peer.locator('#status')).toHaveText('Up to date');
     expect(await peer.evaluate(async body=>(await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).status,{username,password:secret,remember:false})).toBe(200);
-    await peer.reload();await expect(peer.locator('#owner')).toHaveText('Other tab user');release();
+    await peer.reload();await expect(peer.locator('#owner')).toHaveAttribute('data-initials','OU');release();
     await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#workspace')).not.toBeVisible();await expect(page.locator('#clients')).toBeEmpty();await expect(page.locator('#fields')).toBeEmpty();
-    await page.unroute('**/api/v1/clients?*');await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await expect(page.locator('#owner')).toHaveText('Other tab user');
+    await page.unroute('**/api/v1/clients?*');await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await expect(page.locator('#owner')).toHaveAttribute('data-initials','OU');
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));await expect(page.locator('#workspace')).not.toBeVisible();await expect(page.locator('#clients')).toBeEmpty();
-    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await expect(page.locator('#owner')).toHaveText('Other tab user');await expect(page.locator('#status')).toHaveText('Up to date');
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await expect(page.locator('#owner')).toHaveAttribute('data-initials','OU');await expect(page.locator('#status')).toHaveText('Up to date');
   } finally {release();await peer.close();}
 });
 test('API token expiry uses the account time zone even when the browser uses another zone',async({browser,request})=>{
@@ -124,7 +124,7 @@ test('API token expiry uses the account time zone even when the browser uses ano
   const context=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,timezoneId:'America/Los_Angeles',locale:'en-GB'}),page=await context.newPage();
   try {
     expect((await call(request,'PUT','/me',{zoneId:'Europe/Oslo'},{'If-Match':profile.headers().etag})).status()).toBe(200);
-    await login(page);await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'API tokens',exact:true}).click();
+    await login(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'API tokens',exact:true}).click();
     await expect(page.locator('#account-content')).toContainText('Expiry times use Europe/Oslo');
     await page.getByLabel('Token name',{exact:true}).fill(name);await page.getByLabel('Token expiry (local time, optional)',{exact:true}).fill(wall);await page.getByRole('button',{name:'Create token',exact:true}).click();await expect(page.getByLabel('New API token',{exact:true})).toBeVisible();
     const list=await (await call(request,'GET','/auth/tokens')).json(),token=list.items.find(value=>value.name===name);expect(token.expiresAt).toBe(`${year}-01-15T11:34:00Z`);

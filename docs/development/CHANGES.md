@@ -11,6 +11,9 @@ database baseline.
 - Prefilled new calendar event notes with the event’s date, time, location and
   attendees, and inherited the associated client and project when available (#764).
 
+- Moved My Account, Focus, Administration, About and Sign out to the main
+  toolbar, with account initials and a visible active Focus (#766).
+
 - Consolidated date navigation in Today’s mini calendar, with a Today button
   and access to daily and weekly journals on desktop and phones (#753).
 
@@ -46,6 +49,8 @@ database baseline.
   2026-09 and Java 21.
 - Moved the main navigation to a collapsible left sidebar on desktop, with
   search, sync status and the account menu in a bottom bar (#713).
+- Bundled the embedded desktop guide and its screenshot in the Dagsverk
+  container image (#761).
 - Added ISO week numbers to the monthly Calendar, with direct access to saved
   weekly journal notes (#743).
 - Simplified the daily note popup with icon-only window controls and kept day

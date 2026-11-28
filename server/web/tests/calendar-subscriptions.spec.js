@@ -25,7 +25,7 @@ async function fresh(request){
   const username='calendar-'+randomUUID().slice(0,8),password='Independent calendar subscription password';
   const result=await request.post('/api/v1/admin/users',{headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`},data:{username,password,displayName:username,email:username+'@example.invalid',administrator:false}});expect(result.status()).toBe(201);return {username,password};
 }
-async function ready(page){await expect(page.locator('#session')).toBeVisible();await expect(page.locator('#status')).toHaveText((await page.locator('html').getAttribute('lang'))==='nb-NO'?'Oppdatert':'Up to date');}
+async function ready(page){await expect(page.locator('#account')).toBeVisible();await expect(page.locator('#status')).toHaveText((await page.locator('html').getAttribute('lang'))==='nb-NO'?'Oppdatert':'Up to date');}
 async function login(page,user,navigate=true){if(navigate)await page.goto('/web/');await expect(page.locator('#login-form button[type=submit]')).toBeEnabled();await page.locator('#auth-mode').selectOption('login');await page.locator('#username').fill(user.username);await page.locator('#password').fill(user.password);await page.locator('#login-form button[type=submit]').click();await ready(page);}
 async function apiFor(page){
   const request=browserRequest(page),identity=await(await request.get('/api/v1/auth/session')).json();
@@ -50,7 +50,7 @@ async function subscribe(page,client,feed,name='Team planning',types={}){
 }
 const planned=(page,subscription)=>page.locator(`.calendar-planned[data-calendar-subscription-id="${subscription.id}"]`);
 async function manage(page){
-  if(!page.url().endsWith('#account/calendars')){if(await page.locator('#account-menu').getAttribute('open')===null)await page.locator('#account-menu > summary').click();await page.locator('#account').click();await page.locator('#account-navigation a[href="#account/calendars"]').click();}
+  if(!page.url().endsWith('#account/calendars')){await page.locator('#account').click();await page.locator('#account-navigation a[href="#account/calendars"]').click();}
   await expect(page.locator('#account-content .calendar-subscriptions')).toBeVisible();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
 }
 async function tracking(page){await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();}
@@ -282,8 +282,8 @@ test('calendar responses from a previous account cannot reopen dialogs or sign o
     await calendar(page);const feed=await provider(request),subscription=await subscribe(page,client,feed);await expect(planned(page,subscription)).toHaveCount(1);await manage(page);const next=await fresh(request);
     let requested;const arrived=new Promise(resolve=>{requested=resolve;}),gate=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/calendar-subscriptions/'+subscription.id,async route=>{requested();await gate;try{await route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({code:'UNAUTHENTICATED'})});}catch{/* The retired API context may already have aborted this request. */}});
-    await page.locator(`[data-calendar-action="edit:${subscription.id}"]`).click();await arrived;await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();await login(page,next,false);release();await page.unrouteAll({behavior:'wait'});
-    await expect(page.locator('#owner')).toHaveText(next.username);await expect(page.locator('#calendar-subscription-editor')).toBeHidden();await expect(page.locator('#calendar-subscription-editor input')).toHaveCount(0);await manage(page);await expect(page.locator('#calendar-subscription-list')).toContainText('Create a client');await tracking(page);await page.locator('[data-tab=calendar]').click();await expect(page.locator('.calendar-planned')).toHaveCount(0);
+    await page.locator(`[data-calendar-action="edit:${subscription.id}"]`).click();await arrived;await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();await login(page,next,false);release();await page.unrouteAll({behavior:'wait'});
+    await expect(page.locator('#owner')).toHaveAttribute('data-initials','C');await expect(page.locator('#calendar-subscription-editor')).toBeHidden();await expect(page.locator('#calendar-subscription-editor input')).toHaveCount(0);await manage(page);await expect(page.locator('#calendar-subscription-list')).toContainText('Create a client');await tracking(page);await page.locator('[data-tab=calendar]').click();await expect(page.locator('.calendar-planned')).toHaveCount(0);
   }finally{release();await context.close();}
 });
 

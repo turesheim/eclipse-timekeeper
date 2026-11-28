@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
 import {clickNoteAction,notesSource} from './editor-interactions.js';
 import {noteEntry} from './note-entry.js';
-import {openAccountMenu} from './navigation.js';
+import {openFocusSelector} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 test.beforeAll(async({request})=>{
@@ -51,7 +51,7 @@ test('No client clears a selected project and its inherited client',async({page,
 
 test('client choice includes clients outside the focus filter and preserves note bytes, dates and a failed body draft',async({page,request})=>{
   const {api,alpha,beta,entry,source}=await setup(page,request),focusId=randomUUID();const focus=await api('GET','/focus-areas');await api('PUT','/focus-areas',{areas:[{id:focusId,name:'Only Alpha',clientIds:[alpha.id]}]},{'If-Match':focus.headers().etag});
-  await page.locator('#refresh').click();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');await openAccountMenu(page);await page.locator('#focus-select').selectOption(focusId);await page.getByRole('button',{name:'Account menu',exact:true}).click();await openNote(page);
+  await page.locator('#refresh').click();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');await openFocusSelector(page);await page.locator('#focus-select').selectOption(focusId);await openNote(page);
   const scope=page.locator('#notes-panel'),before=await api('GET','/notes/entries/'+entry.id),metadata=await before.json();
   await choose(page,scope,beta.id);await expect(scope.locator('.note-client-label')).toHaveText(beta.name);await expect(scope.locator('.note-client-swatch')).toHaveCSS('background-color','rgb(176, 48, 96)');
   const after=await api('GET','/notes/entries/'+entry.id),saved=await after.json();expect(after.headers().etag).toBe(before.headers().etag);expect(saved.createdAt).toBe(metadata.createdAt);expect(saved.modifiedAt).toBe(metadata.modifiedAt);expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
@@ -128,7 +128,7 @@ test('a failed metadata read can be retried and the loading selector remains can
 
 test('signing out clears client labels and the private chooser contents',async({page,request})=>{
   const {alpha}=await setup(page,request);await openNote(page);await choose(page,page.locator('#notes-panel'),alpha.id);await expect(page.locator('#notes-panel .note-client-label')).toHaveText(alpha.name);
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
   expect(await page.locator('.note-client-label').allTextContents()).not.toContain(alpha.name);await expect(page.locator('.note-client-dialog option')).toHaveCount(0);
 });
 

@@ -114,8 +114,9 @@ token for each client and review synchronization conflicts before overwriting fi
 
 ## Account and appearance
 
-The account menu provides Profile, Labels, Internet accounts, Notes, API tokens
-and appearance settings. English and Norwegian Bokmål are available. The browser
+Select your initials on the workspace toolbar to open **My Account** for Profile,
+Labels, Internet accounts, Notes, API tokens and appearance settings. English
+and Norwegian Bokmål are available. The browser
 language is the default; an explicit account choice takes effect after reload.
 Themes and typography settings change presentation, not stored Markdown or work data.
 

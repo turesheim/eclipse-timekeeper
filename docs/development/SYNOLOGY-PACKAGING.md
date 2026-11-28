@@ -19,8 +19,9 @@ python3 server/scripts/package_synology.py --commit "$COMMIT" --image "ghcr.io/t
 Preview SPKs use `1.99.0-<revision>` so the eventual stable `2.0.0` package sorts
 higher in DSM. CI takes the revision from the matching **Build** workflow run,
 including when packaging is executed by the independent **Server containers**
-workflow. Both identify the actual server build under **About** in the web client's account menu. Preloading
-the tested image avoids unpublished PR tags and moving registry aliases.
+workflow. Open **About** on the workspace toolbar to identify the running server
+build. Preloading the tested image avoids unpublished PR tags and moving registry
+aliases.
 
 ## Repository discovery
 

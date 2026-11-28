@@ -113,7 +113,7 @@ test('public holiday highlights stay subtle and consistent in Track and Calendar
     await page.locator('#calendar-date').fill('2026-05-17');await expect(column).toHaveClass(/public-holiday/);
     await page.locator('#calendar-date').fill('2025-12-29');await expect(page.locator('.calendar-heading[data-date="2026-01-01"]')).toContainText('Første nyttårsdag');
     expect((await(await api('GET','/work-sessions/'+record.id)).json())).toEqual(record);
-    await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();
+    await page.locator('#sign-out').click();
     await expect(page.locator('#calendar-grid')).toBeEmpty();await expect(page.locator('.calendar-day.public-holiday')).toHaveCount(0);
   } finally {await session.close();}
 });
@@ -221,12 +221,12 @@ test('public holiday details fit narrow screens in every theme and delayed data 
     }
     await setTheme(page,'timekeeper');
     await captureScreenshot(page,{path:'test-results/public-holidays-mobile.png',fullPage:true});await holiday(page,'2026-05-17').click();await captureScreenshot(page,{path:'test-results/public-holidays-details-mobile.png',fullPage:false});await page.keyboard.press('Escape');
-    await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();
+    await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();
     let release;const ready=new Promise(resolve=>{release=resolve;});
     await page.route('**/assets/date-holidays/engine.js*',async route=>{await ready;await route.continue();});
     try {
       await signIn(page,user);await page.locator('#track-month').fill('2026-05');await expect(page.locator('.track-holiday-status')).toContainText('Laster helligdager');
-      await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();release();
+      await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();release();
       await page.evaluate(async()=>{await import('/web/assets/date-holidays/engine.js');await new Promise(resolve=>requestAnimationFrame(resolve));});
       await expect(page.locator('.track-holiday-status')).toBeHidden();await expect(page.locator('.track-holiday-status span').first()).toHaveText('');await expect(page.locator('#track-calendar')).toBeEmpty();
     } finally {release();}
@@ -235,7 +235,7 @@ test('public holiday details fit narrow screens in every theme and delayed data 
 
 test('the independent holiday setting persists across languages and devices and can hide holidays',async({browser,request})=>{
   const user=await fresh(request),first=await context(browser,'en-US'),second=await context(browser,'nb-NO');
-  async function account(page) {await page.locator('#account-menu summary').click();await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');}
+  async function account(page) {await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');}
   async function choose(page,value) {await page.getByLabel('Holiday country',{exact:true}).selectOption(value);await page.getByRole('button',{name:'Save holidays',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Holiday settings saved.');}
   async function track(page,month) {await returnToWorkspace(page);await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill(month);await trackingReady(page);}
   try {

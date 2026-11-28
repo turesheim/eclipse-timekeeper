@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import {openLabelSettings,openAccountMenu,returnToWorkspace} from './navigation.js';
+import {openLabelSettings,returnToWorkspace} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 const token=process.env.TIMEKEEPER_WEB_TOKEN;
 async function api(request,method,path,data,etag){const response=await request.fetch('/api/v1'+path,{method,data,headers:{Authorization:`Bearer ${token}`,...(etag?{'If-Match':etag}:{})}});expect(response.ok()).toBe(true);return response;}
@@ -38,6 +38,6 @@ test('account labels support deep links, Activity labels, guarded edits and dele
 test('account labels stay read-only for a read-only session and clear on sign-out',async({page})=>{
   await login(page,process.env.TIMEKEEPER_WEB_READ_TOKEN);await expect(page.getByRole('button',{name:'New label',exact:true})).toBeDisabled();
   for(const button of await page.locator('#labels button').all())await expect(button).toBeDisabled();
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#labels-panel')).not.toBeVisible();await expect(page.locator('#labels tr')).toHaveCount(0);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#labels-panel')).not.toBeVisible();await expect(page.locator('#labels tr')).toHaveCount(0);
   await login(page);await expect(page.locator('#labels-panel')).toHaveCount(1);await expect(page.getByRole('button',{name:'New label',exact:true})).toBeEnabled();
 });

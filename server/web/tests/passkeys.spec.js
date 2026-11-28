@@ -1,7 +1,7 @@
 import {captureScreenshot} from './screenshots.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-import {openAccountMenu,openThemeSettings} from './navigation.js';
+import {openThemeSettings} from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
 
@@ -14,8 +14,8 @@ async function login(page,user) {
   expect(await page.locator('#login-form').evaluate(form=>({valid:form.checkValidity(),invalid:[...form.elements].filter(field=>field.willValidate && !field.validity.valid).map(field=>field.id)}))).toEqual({valid:true,invalid:[]});
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
 }
-async function account(page) {await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Passkeys',exact:true}).click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');}
-async function signOut(page) {await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();}
+async function account(page) {await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Passkeys',exact:true}).click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');}
+async function signOut(page) {await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();}
 const addForm=page=>page.getByRole('heading',{name:'Add passkey',exact:true}).locator('..');
 async function fresh(request, administrator=false) {
   const username='key-'+randomUUID().slice(0,8);
@@ -58,15 +58,15 @@ test('passkeys: add with password and fresh passkey proof, rename, Remember me a
   await page.getByRole('button',{name:'Rename Laptop key',exact:true}).click();
   const rename=page.getByRole('heading',{name:'Rename “Laptop key”',exact:true}).locator('..');expect(await rename.getByLabel('Passkey name',{exact:true}).evaluate(input=>input.form.querySelectorAll('input[type=password]').length)).toBe(0);await rename.getByLabel('Passkey name',{exact:true}).fill('Personal passkey');await rename.getByRole('button',{name:'Save name',exact:true}).click();
   await expect(page.locator('#account-content')).toContainText('Passkey renamed.');await expect(page.locator('#account-content tr').filter({hasText:'Personal passkey'})).toHaveCount(1);
-  await signOut(page);await page.getByLabel('Remember me on this browser').check();await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveText(user.username);
+  await signOut(page);await page.getByLabel('Remember me on this browser').check();await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');
   const cookie=(await page.context().cookies()).find(value=>value.name==='__Host-timekeeper-session');expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.expires).toBeGreaterThan(Date.now()/1000+28*86400);
-  await page.reload();await expect(page.locator('#owner')).toHaveText(user.username);await account(page);
+  await page.reload();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');await account(page);
   await first.cdp.send('WebAuthn.setAutomaticPresenceSimulation',{authenticatorId:second,enabled:false});await first.presence(true);
   await page.getByRole('button',{name:'Remove Security key',exact:true}).click();const remove=page.getByRole('heading',{name:'Remove “Security key”?',exact:true}).locator('..');
   await remove.getByLabel('Confirm with',{exact:true}).selectOption('passkey');await remove.getByRole('button',{name:'Remove passkey',exact:true}).click();
   await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#login-error')).toContainText('Its sessions were signed out');
   expect((await page.context().cookies()).some(value=>value.name==='__Host-timekeeper-session')).toBe(false);
-  await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveText(user.username);await account(page);
+  await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');await account(page);
   await page.getByRole('button',{name:'Remove Personal passkey',exact:true}).click();const last=page.getByRole('heading',{name:'Remove “Personal passkey”?',exact:true}).locator('..');await last.getByLabel('Current password',{exact:true}).fill(password);await last.getByRole('button',{name:'Remove passkey',exact:true}).click();
   await expect(page.locator('#login')).toBeVisible();
   expect((await first.cdp.send('WebAuthn.getCredentials',{authenticatorId:first.id})).credentials).toHaveLength(1);
@@ -101,7 +101,7 @@ test('passkeys: wrong fresh proof keeps the session, cancellation is normal and 
   await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await page.waitForFunction(()=>window.passkeyPromptStarted===true);
   const canceled=page.waitForResponse(response=>response.url().endsWith('/auth/passkeys/cancel'));await page.locator('#passkey-cancel').click();expect((await canceled).status()).toBe(204);
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled();await expect(page.locator('#login-error')).toContainText('canceled');
-  await key.presence(true);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveText(user.username);
+  await key.presence(true);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');
 });
 
 test('passkeys: a late assertion cannot replace another account signed in by a second tab',async({page,request})=>{
@@ -114,8 +114,8 @@ test('passkeys: a late assertion cannot replace another account signed in by a s
   const peer=await page.context().newPage();
   try {
     await login(peer,bob);release();await expect(page.locator('#login-error')).toContainText('could not be verified');
-    await expect(peer.locator('#owner')).toHaveText(bob.username);expect((await (await browserRequest(peer).get('/api/v1/auth/session')).json()).ownerId).toBe(bob.ownerId);
-    await page.reload();await expect(page.locator('#owner')).toHaveText(bob.username);await account(page);await expect(page.locator('#account-content')).toContainText('No passkeys added.');
+    await expect(peer.locator('#owner')).toHaveAttribute('data-initials','K');expect((await (await browserRequest(peer).get('/api/v1/auth/session')).json()).ownerId).toBe(bob.ownerId);
+    await page.reload();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');await account(page);await expect(page.locator('#account-content')).toContainText('No passkeys added.');
   } finally {release();await page.unroute('**/api/v1/auth/passkeys/login/finish');await peer.close();}
 });
 
@@ -137,7 +137,7 @@ test('passkeys: an administrator can replace a forgotten password after fresh pa
   await login(page,user);await account(page);
   const add=addForm(page);await add.getByLabel('Passkey name',{exact:true}).fill('Administrator recovery key');
   await add.getByLabel('Current password',{exact:true}).fill(password);await add.getByRole('button',{name:'Add passkey',exact:true}).click();await expect(add).toContainText('Passkey added.');
-  await signOut(page);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveText(user.username);
+  await signOut(page);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');
   await account(page);await page.getByRole('link',{name:'Password',exact:true}).click();
   const editor=page.getByRole('heading',{name:'Change password',exact:true}).locator('..');
   await expect(editor).toContainText('without knowing your current password');
@@ -161,8 +161,8 @@ test('passkeys: an administrator can replace a forgotten password after fresh pa
   const payload=(await changed).postDataJSON();expect(payload).not.toHaveProperty('currentPassword');expect(payload.proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
   await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#login-error')).toContainText('Password changed.');
   expect((await page.context().cookies()).some(value=>value.name==='__Host-timekeeper-session')).toBe(false);
-  await login(page,{...user,password:replacement});await openAccountMenu(page);await expect(page.getByRole('link',{name:'Administration',exact:true})).toBeVisible();
-  await signOut(page);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveText(user.username);
+  await login(page,{...user,password:replacement});await expect(page.getByRole('link',{name:'Administration',exact:true})).toBeVisible();
+  await signOut(page);await page.getByRole('button',{name:'Sign in with a passkey',exact:true}).click();await expect(page.locator('#owner')).toHaveAttribute('data-initials','K');
   expect(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,cookies:document.cookie}))).toEqual({local:0,session:0,cookies:''});
 });
 

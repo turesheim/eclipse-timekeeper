@@ -6,7 +6,6 @@ import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
 import {noteEntry} from './note-entry.js';
 import {appendEditorText,saveMarkdown} from './editor-interactions.js';
-import {openAccountMenu} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 import {monthCalendar} from '../src/month-model.js';
 
@@ -115,7 +114,7 @@ for(const destination of ['linked note','another day','another account'])test('a
       lookups++;if(lookups!==1)return route.continue();const response=await route.fetch();lookupStarted=true;await lookupGate;await route.fulfill({response}).catch(()=>{});
     });
     await link.click();await link.dispatchEvent('mouseleave');await link.evaluate(node=>node.blur());await expect.poll(()=>lookupStarted).toBe(true);releaseMetadata();await expect(banner(root).locator('img')).toHaveAttribute('src',/^blob:/);
-    if(destination==='another day')await chooseTodayDate(page,'2026-11-17');else if(destination==='another account'){await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,date);}releaseLookup();
+    if(destination==='another day')await chooseTodayDate(page,'2026-11-17');else if(destination==='another account'){await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,date);}releaseLookup();
     if(destination==='linked note'){await expect(page.locator('#notes-document-title')).toHaveText(target);await expect(page.locator('#notes-formatted')).toContainText('Resolved after metadata capture.');expect(lookups).toBeGreaterThan(1);}
     else{await expect(selectedJournal(page)).toHaveAttribute('data-date',destination==='another account'?date:'2026-11-17');await expect(page.locator('#today-journal-formatted .ProseMirror')).toHaveText('');expect(lookups).toBe(1);await expect(page.locator('#notes-panel')).toBeHidden();}
   }finally{releaseWeather();releaseMetadata();releaseLookup();await page.unrouteAll({behavior:'wait'});}
@@ -206,7 +205,7 @@ for(const destination of ['another day','another account'])test('late automatic 
   const profile=await api('GET','/me');await api('PUT','/me',{zoneId:'Europe/Oslo',weatherLocation:{latitude:63.43,longitude:10.39}},{'If-Match':profile.headers().etag});
   try{
     await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await chooseTodayDate(page,date);await started;
-    if(destination==='another day')await chooseTodayDate(page,'2026-12-01');else{await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,'2026-12-01');}
+    if(destination==='another day')await chooseTodayDate(page,'2026-12-01');else{await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,'2026-12-01');}
     release();const root=page.locator('#today-note-editor');await expect(banner(root).locator('img')).toHaveAttribute('src','/web/assets/seasonal/v2/winter-snow.png');await expect(root.locator('.banner-forecast li')).toHaveCount(0);expect((await(await api('GET','/day-entries/'+date)).json()).version).toBe(0);
   }finally{release();}
 });
@@ -217,9 +216,13 @@ test('Obsidian banners stay outside prose and preserve YAML through mode changes
   for(const width of [1440,320])for(const theme of ['timekeeper','timekeeper-dark']){
     await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);
     await expectBanner(root);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await expect.poll(async()=>(await root.locator('.ProseMirror').boundingBox()).height).toBeGreaterThan(150);
+    await expect.poll(async()=>(await root.locator('.ProseMirror').boundingBox()).height,{message:`Formatted note at ${width} px in ${theme}`}).toBeGreaterThan(150);
     expect((await new AxeBuilder({page}).include('#notes-panel').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
     await captureScreenshot(page,{path:'test-results/obsidian-banner-'+theme+'-'+width+'.png',fullPage:true});
+    if(width===320){
+      const timestamps=root.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');
+      await timestamps.press('End');await expect.poll(()=>timestamps.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await timestamps.press('Home');
+    }
   }
   await root.getByRole('button',{name:'Markdown source',exact:true}).click();await expect(banner(root)).toBeHidden();expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
   await root.getByRole('button',{name:'Formatted',exact:true}).click();await expectBanner(root);await appendEditorText(root.locator('.ProseMirror > p').last(),' Reviewed.');await saveMarkdown(root);
@@ -258,7 +261,7 @@ for(const destination of ['another note','another account'])test('a late banner 
     await openNote(page,'Notes/A.md');await started;await expect(banner(page.locator('#notes-panel'))).toBeHidden();
     if(destination==='another note')await openNote(page,'Notes/B.md');
     else{
-      await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
+      await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
       const second=await fresh(page,request);await second.put('Notes/B.md','# Second account\n');await openNote(page,'Notes/B.md');
     }
     release();await done;await expect(page.locator('#notes-formatted')).toContainText(destination==='another note'?'Another note':'Second account');await expect(banner(page.locator('#notes-panel'))).toBeHidden();await expect(banner(page.locator('#notes-panel')).locator('img')).toHaveCount(0);

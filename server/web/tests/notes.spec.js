@@ -9,7 +9,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {captureScreenshot} from './screenshots.js';
-import {setTheme,openAccountMenu,openThemeSettings} from './navigation.js';
+import {setTheme,openThemeSettings} from './navigation.js';
 import {browserRequest} from './browser-request.js';
 import {appendEditorText} from './editor-interactions.js';
 
@@ -144,8 +144,9 @@ test('shared search prepares indexes before a query and presents normal-weight b
   const results=panel.locator('[data-search-note]');await expect(results).toHaveCount(2);await expect(results.first()).toHaveAttribute('data-search-note',entry.id);await expect(results.first().locator('.bi-journal-bookmark')).toBeVisible();
   await expect(results.first().locator('.notes-search-result-title')).toHaveCSS('font-weight','400');await expect(panel.getByRole('button',{name:'Retry search',exact:true})).toBeHidden();
   await expect(results.first().locator('.notes-search-excerpt')).toHaveCSS('font-weight','400');await expect(results.first().locator('mark')).toHaveCSS('font-weight','400');
-  const field=await page.locator('#titlebar-notes-query').boundingBox(),button=await page.locator('#titlebar-notes-search button').boundingBox(),account=await page.locator('#session').boundingBox();
-  expect(Math.abs(field.height-button.height)).toBeLessThanOrEqual(1);expect(account.x-button.x-button.width).toBeLessThanOrEqual(18);
+  const field=await page.locator('#titlebar-notes-query').boundingBox(),button=await page.locator('#titlebar-notes-search button').boundingBox();
+  expect(Math.abs(field.height-button.height)).toBeLessThanOrEqual(1);
+  expect(button.x-field.x-field.width).toBeGreaterThanOrEqual(0);expect(button.x-field.x-field.width).toBeLessThanOrEqual(8);
   for(const width of [1280,390]){
     await page.setViewportSize({width,height:844});await expect(panel).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -252,7 +253,9 @@ test('Notes shows saved creation and change times in the account zone, retaining
   await expect(page.locator('.notes-timestamps')).toBeHidden();await noteEntry(page.locator('#notes-navigation'),'Notes').click();await noteEntry(page.locator('#notes-navigation'),'Notes/Dates.md').click();
   await expect(page.locator('.notes-timestamps')).toContainText('Opprettet:');await expect(page.locator('.notes-timestamps')).toContainText('Sist endret:');await expect(times.nth(0)).toContainText('12:34:56');
   for(const width of [1440,320]){
-    await page.setViewportSize({width,height:900});await expect(times.nth(0)).toBeInViewport();await expect(times.nth(1)).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.setViewportSize({width,height:900});await expect(times.nth(0)).toBeInViewport();
+    if(width===320){const timestamps=page.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');await timestamps.press('End');}
+    await expect(times.nth(1)).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     for(const theme of ['timekeeper','timekeeper-dark']){await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);expect((await new AxeBuilder({page}).include('#notes-panel').analyze()).violations).toEqual([]);}
     await captureScreenshot(page,{path:`test-results/notes-saved-dates-${width}.png`});
   }
@@ -534,11 +537,16 @@ test('journal wikilinks resolve CVE filenames and show the target document path'
   await rename.getByLabel('Path from collection root',{exact:true}).fill(movedPath);await rename.getByRole('button',{name:'Save',exact:true}).click();
   await expect(storedPath).toHaveText(movedPath);
   for(const width of [1440,320]){
-    await page.setViewportSize({width,height:900});await expect(storedPath).toBeInViewport();
+    await page.setViewportSize({width,height:900});
+    if(width===320){
+      const timestamps=page.locator('.notes-timestamps');await expect(timestamps).toHaveAttribute('tabindex','0');
+      await timestamps.press('End');await expect.poll(()=>timestamps.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
+    }
+    await expect(storedPath).toBeInViewport();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await captureScreenshot(page,{path:`test-results/notes-document-path-${width}.png`});
   }
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('.notes-footer .notes-document-path')).toBeEmpty();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('.notes-footer .notes-document-path')).toBeEmpty();
 });
 
 test('journal wikilinks retain legacy heading aliases while displaying filename titles',async({page,request})=>{
@@ -704,7 +712,7 @@ test('event search finds calendar details without creating a note and keeps the 
   let release,arrive,completed=false;const held=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{arrive=resolve;});
   await page.route('**/api/v1/notes/search/calendar/*',async route=>{const response=await route.fetch();arrive();await held;try{await route.fulfill({response});}catch{}finally{completed=true;}});
   try{
-    await result.click();await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(()=>completed).toBe(true);await expect(page.locator('#calendar-search-popup-editor')).toBeHidden();await expect(page.locator('#workspace')).not.toContainText(location);
+    await result.click();await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(()=>completed).toBe(true);await expect(page.locator('#calendar-search-popup-editor')).toBeHidden();await expect(page.locator('#workspace')).not.toContainText(location);
   }finally{release();await page.unrouteAll({behavior:'wait'});}
 });
 
@@ -712,7 +720,7 @@ test('a delayed search cannot display the signed-out account in a new session',a
   const api=await setup(page,request),entry=await(await api('PUT','/notes/files?path=Notes%2FPrivate.md',Buffer.from('Private owner result.'),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   let release,arrive;const held=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{arrive=resolve;});
   await page.route('**/api/v1/notes/search?*',async route=>{if(new URL(route.request().url()).searchParams.get('q')!=='private')return route.continue();arrive();await held;try{await route.fulfill({headers:{'X-Timekeeper-Owner':Buffer.from(entry.ownerId).toString('base64url')},json:{snapshot:'old',items:[{entry,excerpt:{text:'Private owner result.',highlights:[]}}]}});}catch{}});
-  try{const panel=await searchNotes(page,'private');await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(async()=>{const reply=await browserRequest(page).get('/api/v1/notes/search?q=different');return reply.status();},{timeout:30000}).toBe(200);await searchNotes(page,'different');await expect(panel).toContainText('No matching notes.');await expect(panel).not.toContainText('Private owner result.');await expect(page.locator('#owner')).toBeVisible();}
+  try{const panel=await searchNotes(page,'private');await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(async()=>{const reply=await browserRequest(page).get('/api/v1/notes/search?q=different');return reply.status();},{timeout:30000}).toBe(200);await searchNotes(page,'different');await expect(panel).toContainText('No matching notes.');await expect(panel).not.toContainText('Private owner result.');await expect(page.locator('#owner')).toBeVisible();}
   finally{release();await page.unrouteAll({behavior:'wait'});}
 });
 

@@ -79,7 +79,7 @@ PostgreSQL service. VMM on the same NAS does not remove these shared failure poi
 
    Before the initial Container Manager deployment, run `sh set-deployment-time.sh`
    over SSH in the deployment directory. It records `DAGSVERK_DEPLOYED_AT` in
-   `.env`, which both servers use. Open **About** in the web client's account menu
+   `.env`, which both servers use. Open **About** on the workspace toolbar
    for the running version, commit, deployment time, build time and process-start time.
    Keep this timestamp on ordinary restarts. `update.sh` records a new timestamp
    only after both replacement replicas are healthy, and preserves the earlier

@@ -17,7 +17,7 @@ async function login(page,user) {
   await page.locator('#login-form button[type=submit]').click();await expect(page.locator('#workspace')).toBeVisible();
 }
 async function account(page) {
-  await page.locator('#account-menu > summary').click();await page.locator('#account').click();
+  await page.locator('#account').click();
   await expect(page.locator('#account-page')).toBeVisible();
   await expect(page.getByLabel((await page.locator('html').getAttribute('lang'))==='nb-NO'?'Språk og region':'Language and region',{exact:true})).toBeVisible();
   await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');

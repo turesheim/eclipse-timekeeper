@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu,setTheme} from './navigation.js';
+import {openFocusSelector,setTheme} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 async function setup(page,request){
@@ -58,26 +58,18 @@ test('note popup content and close controls stay reachable beneath long headings
   expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(body);
 });
 
-test('account popup and ordinary dialogs scroll to their last action and follow viewport and header resizing',async({page,request,browserName})=>{
-  test.setTimeout(90000);await setup(page,request);
-  const menu=page.locator('.account-menu-items'),toggle=page.getByRole('button',{name:'Account menu',exact:true});
+test('Focus and About stay reachable when the account toolbar or viewport resizes',async({page,request})=>{
+  await setup(page,request);
+  const panel=page.locator('#workspace-focus-panel'),focus=page.getByRole('button',{name:/^Focus(?:,|$)/}),about=page.getByRole('button',{name:'About',exact:true});
   for(const theme of ['timekeeper','timekeeper-dark']){
-    await page.setViewportSize({width:1440,height:900});await setTheme(page,theme);await openAccountMenu(page);
-    for(const viewport of [{width:390,height:240},{width:1440,height:180}]){
-      await page.setViewportSize(viewport);await fits(page,menu);await menu.evaluate(node=>{node.scrollTop=0;});
-      const background=await page.evaluate(()=>scrollY);await wheel(page,menu,250);await expect.poll(()=>menu.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
-      const last=menu.getByRole('button',{name:'About',exact:true});await expect(last).toBeInViewport();
-      expect(await last.evaluate(node=>{const box=node.getBoundingClientRect();return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));})).toBe(true);
-      await wheel(page,menu,250);expect(await page.evaluate(()=>scrollY)).toBe(background);
-      await expect.poll(()=>last.evaluate(node=>{const box=node.getBoundingClientRect();return node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));})).toBe(true);
-      await captureScreenshot(page,{path:`test-results/popup-account-${theme}-${viewport.width}.png`,fullPage:false});
+    await page.setViewportSize({width:1440,height:900});await setTheme(page,theme);await openFocusSelector(page);
+    for(const viewport of [{width:390,height:240},{width:1440,height:420}]){
+      await page.setViewportSize(viewport);await fits(page,panel);
+      await expect(panel.getByRole('combobox',{name:'Focus area',exact:true})).toBeInViewport();
     }
-    await page.setViewportSize({width:390,height:320});await expect.poll(()=>menu.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(1);
-    await page.locator('.app-header').evaluate(node=>{node.style.paddingBlock='6rem';});await fits(page,menu);
-    await expect.poll(()=>menu.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeGreaterThan(1);
-    await menu.getByRole('button',{name:'Sign out',exact:true}).focus();await page.keyboard.press(browserName==='webkit'&&process.platform==='darwin'?'Alt+Tab':'Tab');const about=menu.getByRole('button',{name:'About',exact:true});await expect(about).toBeFocused();await expect(about).toBeInViewport();
-    await about.press('Enter');const dialog=page.locator('#server-info');await expect(dialog).toBeVisible();await fits(page,dialog);await wheel(page,dialog,10000);await expect(page.locator('#about-close')).toBeInViewport();
-    await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(toggle).toBeFocused();await page.locator('.app-header').evaluate(node=>{node.style.paddingBlock='';});
-    await openAccountMenu(page);await expect.poll(()=>menu.evaluate(node=>node.scrollTop)).toBe(0);await page.keyboard.press('Escape');await expect(menu).toBeHidden();await expect(toggle).toBeFocused();
+    await page.keyboard.press('Escape');await expect(panel).toBeHidden();await expect(focus).toBeFocused();
+    await page.setViewportSize({width:390,height:240});await about.press('Enter');
+    const dialog=page.locator('#server-info');await expect(dialog).toBeVisible();await fits(page,dialog);await wheel(page,dialog,10000);await expect(page.locator('#about-close')).toBeInViewport();
+    await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(about).toBeFocused();
   }
 });

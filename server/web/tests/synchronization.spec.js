@@ -48,8 +48,7 @@ test('an expired cursor during session restore keeps account settings accessible
   await page.reload();
   await expect(page.locator('#status')).toHaveText('Records are changing too quickly to load a consistent view. Try Refresh.');
   await expect(page.locator('#login')).toBeHidden();
-  await page.locator('#account-menu summary').click();
-  await page.locator('#account-menu a[href^="#account"]').first().click();
+  await page.getByRole('link',{name:'My Account',exact:true}).click();
   await page.locator('#account-navigation a[href="#account/task-providers"]').click();
   await expect(page.getByRole('heading',{name:'Internet accounts'})).toBeVisible();
 

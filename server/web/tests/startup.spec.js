@@ -71,14 +71,14 @@ test('cached modules restore a browser session after reload and opening another 
   for(let iteration=0;iteration<12;iteration++) {
     if(iteration===0) await page.goto('/web/');else await page.reload();
     await expect(page.locator('#status'),JSON.stringify({iteration,diagnostics})).toHaveText('Up to date');
-    await expect(page.locator('#owner')).toHaveText(username);
+    await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
     expect(await page.evaluate(()=>window.timekeeperStartupErrors),JSON.stringify(diagnostics)).toEqual([]);
     expect(diagnostics.filter(event=>event.error && event.type==='script'),JSON.stringify(diagnostics)).toEqual([]);
   }
   const second=await page.context().newPage();observe(second);
   try {
     await second.goto('/web/');await expect(second.locator('#status'),JSON.stringify(diagnostics)).toHaveText('Up to date');
-    await expect(second.locator('#owner')).toHaveText(username);
+    await expect(second.locator('#owner')).toHaveAttribute('data-initials','S');
   } finally {await second.close();}
 });
 
@@ -97,14 +97,14 @@ test('restoring and navigating a valid session never paints the sign-in screen',
     await page.goto('/web/',{waitUntil:'commit'});await blocked;await expect(page.locator('#startup')).toBeVisible();await expect(page.locator('#login')).toBeHidden();
     release();await expect(page.locator('#status')).toHaveText('Up to date');await page.unroute('**/api/v1/auth/session');
     for(let iteration=0;iteration<3;iteration++) {
-      await page.locator('#account-menu summary').click();await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');await expect(page.locator('#account-page')).toBeVisible();
+      await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');await expect(page.locator('#account-page')).toBeVisible();
       await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();
       expect(await page.evaluate(()=>window.loginPaints)).toBe(0);
     }
     await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');expect(await page.evaluate(()=>window.loginPaints)).toBe(0);
     await page.route('**/navigation-destination',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Navigation destination</title><p>Destination</p>'}));
     await page.goto('/navigation-destination');await page.goBack();await expect(page.locator('#status')).toHaveText('Up to date');expect(await page.evaluate(()=>window.loginPaints)).toBe(0);
-    await page.locator('#account-menu summary').click();await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#startup')).toBeHidden();await expect(page.locator('#workspace')).toBeHidden();
+    await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#startup')).toBeHidden();await expect(page.locator('#workspace')).toBeHidden();
   } finally {release();}
 });
 

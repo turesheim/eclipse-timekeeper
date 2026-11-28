@@ -7,9 +7,12 @@ let context = null,generation = 0,navigation = 0,view = null,acceptedHash = '';
 function disposeView() {for (const cleanup of view?.cleanup || []) cleanup();view = null;}
 function route() {return location.hash === '#main-content' ? acceptedHash : location.hash;}
 function writeRoute(hash) {if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);}
-function canLeave() {
-  if (view?.busy) {$('account-error').textContent = i18nText("ui.wait_for_the_current_change_to_finish_before_navigating");return false;}
+export function canDiscardAccountChanges() {
   return !view?.dirty.size || window.confirm(i18nText("ui.discard_unsaved_account_changes"));
+}
+function canLeaveAccount() {
+  if (view?.busy) {$('account-error').textContent = i18nText("ui.wait_for_the_current_change_to_finish_before_navigating");return false;}
+  return canDiscardAccountChanges();
 }
 export function closeAccount() {
   ++generation;++navigation;context?.archiveDownloads.close();context = null;disposeView();acceptedHash = '';
@@ -39,7 +42,7 @@ export async function returnToWorkspace(button) {
 async function show(hash, ask = true, focus = $('workspace-navigation')) {
   if (!context) return false;
   const requested = ++navigation;
-  if (ask && !canLeave()) {writeRoute(acceptedHash);return false;}
+  if (ask && !canLeaveAccount()) {writeRoute(acceptedHash);return false;}
   const allowed = !ask || !context.beforeNavigate || await context.beforeNavigate();
   if (requested !== navigation) return false;
   if (!allowed || document.querySelector('dialog[open]')) {writeRoute(acceptedHash);return false;}
@@ -60,7 +63,7 @@ async function show(hash, ask = true, focus = $('workspace-navigation')) {
   $('account-identity').textContent = i18nText("ui.signed_in_as_your_work_data_is_private_to_your_account", { value0: scope.account.username || scope.account.displayName });
   $('account-heading').focus();
   view = settingsView({ root: $('account-content'), session: scope.session, account: scope.account, valid, feedback: $('account-error'),
-    changed(account) {scope.account = { ...scope.account, ...account };scope.updateAccount(account);$('owner').textContent = account.displayName;$('account-identity').textContent = i18nText("ui.signed_in_as_your_work_data_is_private_to_your_account", { value0: account.username || account.displayName });},
+    changed(account) {scope.account = { ...scope.account, ...account };scope.updateAccount(scope.account);$('account-identity').textContent = i18nText("ui.signed_in_as_your_work_data_is_private_to_your_account", { value0: scope.account.username || scope.account.displayName });},
     signOut: scope.signOut, refreshProfile: scope.refreshProfile, navigate: (next) => {location.hash = next;},
     reload: () => void show(acceptedHash)
   });

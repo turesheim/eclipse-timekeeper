@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
+import {openAdministrationMenu} from './navigation.js';
 const token=process.env.TIMEKEEPER_WEB_TOKEN,password=process.env.TIMEKEEPER_WEB_PASSWORD;
 const origin=()=>new URL(process.env.TIMEKEEPER_WEB_URL).origin;
 const key=user=>Buffer.from(user.ownerId).toString('base64url');
@@ -31,7 +31,7 @@ test('administration has its own protected API namespace and sign-in return page
   expect((await browserRequest(page).get('/api/v1/auth/users')).status()).toBe(404);
 });
 test('administration settings and user management share accessible desktop and narrow layouts',async({page})=>{
-  await login(page);await openAccountMenu(page);await page.getByRole('link',{name:'Administration',exact:true}).click();
+  await login(page);await page.getByRole('link',{name:'Administration',exact:true}).click();
   await expect(page.getByRole('heading',{name:'General settings',exact:true})).toBeVisible();await expect(page.locator('#account-content')).toContainText('Saved settings are active.');
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
@@ -50,7 +50,7 @@ test('administration settings and user management share accessible desktop and n
 test('ordinary and read-only accounts cannot obtain administration settings or user data',async({page,request,browser})=>{
   const username='admin-denied-'+randomUUID().slice(0,8),secret='Independent restricted account password';
   expect((await api(request,'POST','/admin/users',{username,password:secret,email:username+'@example.org',displayName:username,administrator:false})).status()).toBe(201);
-  await login(page,username,secret);await openAccountMenu(page);await expect(page.getByRole('link',{name:'Administration',exact:true})).toBeHidden();
+  await login(page,username,secret);await expect(page.getByRole('link',{name:'Administration',exact:true})).toBeHidden();
   await page.goto('/admin/#users');await expect(page.locator('#account-content')).toContainText('Administrator access is required');await expect(page.getByRole('link',{name:'Add user',exact:true})).toHaveCount(0);
   for(const path of ['/admin/settings','/admin/users','/admin/internet-accounts']) expect((await browserRequest(page).get('/api/v1'+path)).status()).toBe(403);
   const peer=await browser.newContext(),other=await peer.newPage();
@@ -73,7 +73,7 @@ test('a late administration response cannot repopulate the page after sign-out',
   await login(page);await page.goto('/admin/');await expect(page.getByRole('heading',{name:'General settings',exact:true})).toBeVisible();
   await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(args[0]==='/api/v1/admin/users') {window.adminReplyCaptured=true;await new Promise(resolve=>{window.releaseAdminReply=resolve;});}return response;};});
   await page.getByRole('link',{name:'Users',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.adminReplyCaptured)).toBe(true);
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('link',{name:'Sign in to administration',exact:true})).toBeVisible();
+  await openAdministrationMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('link',{name:'Sign in to administration',exact:true})).toBeVisible();
   await page.evaluate(()=>window.releaseAdminReply());await expect(page.getByRole('heading',{name:'Independent accounts',exact:true})).toHaveCount(0);await expect(page.locator('#account-navigation')).toBeHidden();
 });
 

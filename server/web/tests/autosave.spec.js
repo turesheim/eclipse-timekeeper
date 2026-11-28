@@ -45,7 +45,7 @@ test('Notes saves periodically and before document, tab, account and sign-out na
   await body.fill('Saved on document navigation');await noteEntry(page.locator('#notes-navigation'),second.path).click();await expect(page.locator('#notes-document-title')).toHaveText(second.path.split('/').at(-1).replace(/\.md$/i,''));expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe('Saved on document navigation');
   await notesSource(page);await body.fill('Saved on tab navigation');await page.locator('[data-tab=today]').click();await expect(page.locator('#today-panel')).toBeVisible();expect(await(await api('GET','/notes/entries/'+second.id+'/content')).text()).toBe('Saved on tab navigation');
   await page.locator('[data-tab=notes]').click();await body.fill('Saved before account settings');await page.evaluate(()=>location.hash='#account/profile');await expect(page.locator('#account-page')).toBeVisible();expect(await(await api('GET','/notes/entries/'+second.id+'/content')).text()).toBe('Saved before account settings');
-  await returnToWorkspace(page);await body.fill('Saved before logout');await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();
+  await returnToWorkspace(page);await body.fill('Saved before logout');await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();
 });
 
 test('typing during a slow autosave remains editable and navigation waits for the newest draft',async({page,request})=>{
@@ -97,7 +97,9 @@ test('daily and weekly notes autosave on edits and use the main actions',async({
     await calendarDay(page,'2026-11-03').click();await expect(selectedJournal(page)).toHaveAttribute('data-date','2026-11-02');release();await expect(selectedJournal(page)).toHaveAttribute('data-date','2026-11-03');
     const saved=await(await api('GET','/day-entries/2026-11-02')).json();expect(saved.body).toBe('# Daily :rocket:\n');expect(saved.text).toBe('Independent label');expect(writes).toBe(2);
   }finally{release();await page.unrouteAll({behavior:'wait'});}
-  await page.locator('[data-week="2026-W45"]').click();const weekly=page.locator('#today-week-note-editor');await expect(weekly).toBeVisible();await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#weekly-journal-body').fill('# Weekly :smile:\n');await page.keyboard.press('Escape');await expect(weekly).toBeHidden();expect((await(await api('GET','/week-notes/2026-W45')).json()).body).toBe('# Weekly :smile:\n');
+  await page.locator('[data-week="2026-W45"]').click();const weekly=page.locator('#today-week-note-editor');
+  await expect(weekly.locator('.ProseMirror')).toHaveAttribute('contenteditable','true');
+  await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#weekly-journal-body').fill('# Weekly :smile:\n');await page.keyboard.press('Escape');await expect(weekly).toBeHidden();expect((await(await api('GET','/week-notes/2026-W45')).json()).body).toBe('# Weekly :smile:\n');
   await page.locator('[data-week="2026-W45"]').click();await expect(weekly.locator('[data-emoji=smile]')).toBeVisible();const actions=page.locator('#today-main-actions');await expect(actions.getByRole('button',{name:'Note revisions',exact:true})).toBeEnabled();await expect(actions.getByRole('button',{name:'Delete note',exact:true})).toBeEnabled();
   page.once('dialog',dialog=>dialog.accept());await clickNoteAction(page,weekly,'Delete note');await expect(weekly).toBeHidden();expect((await(await api('GET','/week-notes/2026-W45')).json()).deleted).toBe(true);
 });

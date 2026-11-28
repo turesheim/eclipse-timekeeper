@@ -314,7 +314,7 @@ test('cancelled or malformed callback grants are cleared without creating a conn
 test('late connection responses cannot paint account data after sign-out',async({page,request})=>{
   const owner=await signIn(page,request);let release,started;const waiting=new Promise(resolve=>{release=resolve;}),observed=new Promise(resolve=>{started=resolve;});
   await page.route('**/api/v1/task-providers',async route=>{started();await waiting;await route.fulfill({status:200,headers:{'Content-Type':'application/json','X-Timekeeper-Owner':Buffer.from(owner).toString('base64url')},body:JSON.stringify({items:[connection(owner,{name:'Private provider account title'})],providers:{google:true,microsoft:true},refreshMinutes:15})}).catch(()=>{});});
-  await page.goto('/web/#account/task-providers',{waitUntil:'domcontentloaded'});await observed;await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#login-form')).toBeVisible();release();
+  await page.goto('/web/#account/task-providers',{waitUntil:'domcontentloaded'});await observed;await page.locator('#sign-out').click();await expect(page.locator('#login-form')).toBeVisible();release();
   await expect(page.getByText('Private provider account title',{exact:false})).toHaveCount(0);await expect(page.locator('#account-content')).toBeEmpty();
 });
 

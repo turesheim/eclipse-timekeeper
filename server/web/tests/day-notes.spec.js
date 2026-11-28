@@ -374,7 +374,7 @@ test('day notes from a delayed month or a previous sign-in cannot replace the cu
     const user=await fresh(request);await signIn(page,user);const api=await apiFor(page);await put(api,'2026-05-17','Private day note');await month(page);await expect(note(page)).toHaveText('Private day note');
     let seen=false;const waiting=new Promise(resolve=>{release=resolve;});await page.route('**/api/v1/day-notes?*',async route=>{const reply=await route.fetch();seen=true;await waiting;await route.fulfill({response:reply}).catch(()=>{});});
     await page.locator('#track-month').fill('2026-06');await expect.poll(()=>seen).toBe(true);
-    await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();release();await page.unroute('**/api/v1/day-notes?*');
+    await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();release();await page.unroute('**/api/v1/day-notes?*');
     await signIn(page,await fresh(request));await month(page);await expect(note(page)).toHaveClass(/is-empty/);await expect(page.locator('#track-panel')).not.toContainText('Private day note');
   }finally{release();await owner.close();}
 });
