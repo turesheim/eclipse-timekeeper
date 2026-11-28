@@ -39,6 +39,7 @@ import {renderMarkdown} from './assets/milkdown/markdown-preview.js';
 
 const $ = (id) => document.getElementById(id);
 const focusMenu=$('workspace-focus');
+const focusButton=focusMenu.querySelector('summary');
 accountMenu(focusMenu);
 const accountInitials=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 function paintAccount(account){
@@ -507,7 +508,10 @@ function paintFocus(){
   selector.value=focusId;
   const name=selector.selectedOptions[0]?.textContent||i18nText('focus.none');
   $('focus-selection').textContent=name;
-  focusMenu.querySelector('summary').setAttribute('aria-label',i18nText('focus.control_selection',{selection:name}));
+  const label=i18nText('focus.control_selection',{selection:name});
+  if(focusButton.getAttribute('aria-label')!==label){
+    focusButton.setAttribute('aria-label',label);focusButton.title=label;
+  }
   focusMenu.dataset.active=String(!!focusId);
 }
 const showRetiredClients=element('input');showRetiredClients.id='show-retired-clients';showRetiredClients.type='checkbox';showRetiredClients.className='form-check-input me-2';
