@@ -334,6 +334,11 @@ properties `banner`, `banner_x` and `banner_y`. The default image height is
 access as note attachments. Unsupported, missing or ambiguous images leave the
 note usable. Remote image URLs are never fetched.
 
+In a weekly note, choose **Note tools → Add banner image** to upload a picture
+or choose one from the vault and set its crop. Use **Change banner image** to
+replace it or adjust the crop. Weekly notes show custom banners without a
+seasonal illustration or weather forecast.
+
 Daily notes show wide panoramic seasonal artwork automatically in formatted view,
 filling the note width at 120 px high. Narrow screens show the central part of
 the landscape. Custom images retain their saved crop. The locally bundled image appears while weather and private image

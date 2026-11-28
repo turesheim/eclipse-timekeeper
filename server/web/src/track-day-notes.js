@@ -17,17 +17,19 @@ const button=(text,className)=>{const value=node('button',text,className);value.
 /** Optional web metadata has its own read state and never changes timed work. */
 export class TrackDayNotes {
   constructor(root,grid,monthInput,callbacks,options={}){
-    Object.assign(this,{prefix:'track',headingSelector:'.track-date-row',alwaysShow:false,compact:false,inline:false},options,{root,grid,monthInput,callbacks,positions:new Map(),notes:new Map(),bodyDates:new Set(),bookmarkedDates:new Set(),generation:0});
+    Object.assign(this,{prefix:'track',headingSelector:'.track-date-row',alwaysShow:false,compact:false,inline:false,weekly:false},options,{root,grid,monthInput,callbacks,positions:new Map(),notes:new Map(),bodyDates:new Set(),bookmarkedDates:new Set(),generation:0});
     this.noteAttr='data-'+this.prefix+'-note-date';this.cellAttr='data-'+this.prefix+'-date';
-    this.status=node('p',undefined,'hint '+this.prefix+'-note-status');this.status.setAttribute('role','status');this.message=node('span');
-    this.retry=button(t('ui.retry'),'btn btn-link btn-sm');this.retry.hidden=true;this.retry.addEventListener('click',()=>{this.key=null;this.load();});this.status.append(this.message,' ',this.retry);if(this.statusAnchor)this.statusAnchor.before(this.status);else grid.after(this.status);this.status.hidden=true;
+    if(!this.weekly){
+      this.status=node('p',undefined,'hint '+this.prefix+'-note-status');this.status.setAttribute('role','status');this.message=node('span');
+      this.retry=button(t('ui.retry'),'btn btn-link btn-sm');this.retry.hidden=true;this.retry.addEventListener('click',()=>{this.key=null;this.load();});this.status.append(this.message,' ',this.retry);if(this.statusAnchor)this.statusAnchor.before(this.status);else grid.after(this.status);this.status.hidden=true;
+    }
     this.dialog=node(this.inline?'section':'dialog',undefined,this.inline?'card journal-inline':'app-dialog journal-dialog shadow-lg');this.dialog.id=this.prefix+'-note-editor';this.dialog.setAttribute('aria-labelledby',this.prefix+'-note-title');
     this.form=node('form');this.form.id=this.prefix+'-note-form';this.title=node('h2');this.title.id=this.prefix+'-note-title';if(this.inline)this.title.classList.add('visually-hidden');
     const label=node('label',t('day_notes.text'),'form-label');label.id=this.prefix+'-note-text-label';label.htmlFor=this.prefix+'-note-text';this.text=node('input',undefined,'form-control journal-note-label');this.text.id=this.prefix+'-note-text';this.text.maxLength=80;this.text.autocomplete='off';
     this.error=node('p','','alert alert-danger');this.error.setAttribute('role','alert');
     this.savedStatus=node('p','','hint');this.savedStatus.setAttribute('role','status');
     const markdown=node('div');this.markdown=new MarkdownField(markdown,()=>this.changed(),()=>this.controls(),
-      this.prefix==='track'?'journal':this.prefix+'-journal',(file,image)=>this.uploadAsset(file,image),{noteClient:{current:()=>this.editor?.etag?{session:this.editor.session,sourceType:'DAY_NOTE',sourceKey:this.editor.date,writable:this.writable&&!this.editor.busy}:null,error:error=>{this.error.textContent=error.message;if(error.status===401)this.callbacks.onUnauthorized(error);}},bookmark:{current:()=>this.editor?.etag?{session:this.editor.session,sourceType:'DAY_NOTE',sourceKey:this.editor.date,writable:this.writable&&!this.editor.busy}:null,error:error=>{this.error.textContent=error.message;if(error.status===401)this.callbacks.onUnauthorized(error);},changed:value=>{if(value.bookmarked)this.bookmarkedDates.add(value.sourceKey);else this.bookmarkedDates.delete(value.sourceKey);this.paint();document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'));this.callbacks.onChanged?.();}},...noteRevisionResources(()=>this.editor?.session,()=>({sourceType:'DAY_NOTE',sourceId:this.editor?.noteId}),{bodyOnly:true,latest:async()=>{const reply=await this.editor.session.request('/day-entries/'+this.editor.date);return {text:reply.data.body,etag:reply.etag};}}),...journalImageResources(()=>this.editor?.session),...vaultEditorResources(()=>this.editor?.session,()=>({sourceType:'DAY_NOTE',sourceKey:this.editor?.date}),undefined,{canCreate:()=>this.writable&&!!this.editor&&!this.editor.busy&&!this.editor.stale,beforeCreate:()=>this.canLeaveInline(),hasBannerSource:()=>!!this.editor?.present,bannerFrontmatter:()=>this.editor?.frontmatter??null,dailyBannerContext:()=>this.editor&&!this.editor.loading?{date:this.editor.date,zoneId:this.profile?.zoneId||'UTC',weatherLocation:this.profile?.weatherLocation??null,present:this.editor.present}:null,afterBannerChange:()=>this.reloadEditor(),serializeBanner:operation=>this.autosave.exclusive(async()=>{
+      this.weekly?'weekly-journal':this.prefix==='track'?'journal':this.prefix+'-journal',(file,image)=>this.uploadAsset(file,image),{noteClient:{current:()=>this.editor?.etag?{session:this.editor.session,...this.source(),writable:this.writable&&!this.editor.busy}:null,error:error=>{this.error.textContent=error.message;if(error.status===401)this.callbacks.onUnauthorized(error);}},bookmark:{current:()=>this.editor?.etag?{session:this.editor.session,...this.source(),writable:this.writable&&!this.editor.busy}:null,error:error=>{this.error.textContent=error.message;if(error.status===401)this.callbacks.onUnauthorized(error);},changed:value=>{if(value.bookmarked)this.bookmarkedDates.add(value.sourceKey);else this.bookmarkedDates.delete(value.sourceKey);this.paint();document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'));this.callbacks.onChanged?.();}},...noteRevisionResources(()=>this.editor?.session,()=>({sourceType:this.source().sourceType,sourceId:this.editor?.noteId}),{bodyOnly:true,latest:async()=>{const reply=await this.readEntry(this.editor);return {text:reply.data.body,etag:reply.etag};}}),...journalImageResources(()=>this.editor?.session),...vaultEditorResources(()=>this.editor?.session,()=>this.source(),undefined,{canCreate:()=>this.writable&&!!this.editor&&!this.editor.busy&&!this.editor.stale,beforeCreate:()=>this.canLeaveInline(),hasBannerSource:()=>!!this.editor?.present,bannerFrontmatter:()=>this.editor?.frontmatter??null,dailyBannerContext:()=>!this.weekly&&this.editor&&!this.editor.loading?{date:this.editor.key,zoneId:this.profile?.zoneId||'UTC',weatherLocation:this.profile?.weatherLocation??null,present:this.editor.present}:null,afterBannerChange:()=>this.reloadEditor(),serializeBanner:operation=>this.autosave.exclusive(async()=>{
         const editor=this.editor;if(!editor)return false;editor.bannerSaving=true;
         try{return await operation();}finally{editor.bannerSaving=false;}
       }),bannerMatches:context=>context.etag===this.editor?.noteEtag,bannerCommitted:(context,text,reply)=>this.adoptBanner(context,text,reply),bannerFailed:error=>this.bannerFailed(error)})});
@@ -41,11 +43,11 @@ export class TrackDayNotes {
       this.title.tabIndex=-1;this.title.autofocus=true;
       const windowTools=node('div',undefined,'day-note-window-actions');
       this.maximize=iconButton(button('','btn btn-outline-secondary'),'maximize',t('notes.maximize'));
-      this.maximize.addEventListener('click',()=>{if(this.editor)this.dialog.dispatchEvent(new CustomEvent(dayNoteNavigation,{bubbles:true,cancelable:true,detail:{date:this.editor.date,guards:[],leave:[]}}));});
+      this.maximize.addEventListener('click',()=>{if(this.editor)this.dialog.dispatchEvent(new CustomEvent(dayNoteNavigation,{bubbles:true,cancelable:true,detail:{date:this.editor.key,guards:[],leave:[]}}));});
       windowTools.append(this.maximize,this.cancel);heading.append(windowTools);this.form.append(heading);
     }
     if(this.labelRoot){this.text.setAttribute('form',this.form.id);this.text.disabled=true;label.classList.add('visually-hidden');const marker=icon('tag');marker.title=t('day_notes.text');this.labelRoot.append(label,this.text,marker);}
-    else if(this.inline)this.content.append(label,this.text);
+    else if(this.inline&&!this.weekly)this.content.append(label,this.text);
     this.content.append(this.error,markdown,this.recovery);this.form.append(this.markdown.banner.dom,this.content,actions);this.dialog.append(this.form);root.append(this.dialog);for(const target of [this.form,this.mainActions].filter(Boolean))target.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
     this.text.addEventListener('input',()=>this.changed());
     this.cancel.addEventListener('click',()=>this.requestClose());
@@ -87,7 +89,7 @@ export class TrackDayNotes {
   closeEditor(){if(!this.inline)this.dialog.close();this.finishEditor();}
   finishEditor(){
     if(!this.inline&&this.dialog.open)return;
-    this.autosave?.reset();this.editor?.abort?.abort();const date=this.editor?.date,uncertain=this.editor?.uncertain;if(date&&this.editor?.etag&&!this.editor.loading)this.positions.set(date,this.markdown.position());this.editor=null;this.text.value='';if(this.labelRoot)this.text.disabled=true;this.error.textContent='';this.savedStatus.textContent='';this.markdown.clear();
+    this.autosave?.reset();this.editor?.abort?.abort();const date=this.editor?.key,uncertain=this.editor?.uncertain;if(date&&this.editor?.etag&&!this.editor.loading)this.positions.set(date,this.markdown.position());this.editor=null;this.text.value='';if(this.labelRoot)this.text.disabled=true;this.error.textContent='';this.savedStatus.textContent='';this.markdown.clear();
     if(date)this.focusDate(date);
     if(uncertain&&this.session){this.key=null;this.load();}
   }
@@ -150,9 +152,9 @@ export class TrackDayNotes {
     if(!this.inline)return;
     if(session!==this.session){this.reset();this.session=session;}
     this.profile=profile;this.writable=writable;this.draftable=draftable;
-    if(this.editor?.date===date){this.controls();return;}
+    if(this.editor?.key===date){this.controls();return;}
     if(this.editor)this.closeEditor();
-    void this.open(date);
+    return this.open(date);
   }
   update(calendar,cells,session,revision,writable,focused,profile){
     if(session!==this.session){this.reset();this.session=session;}
@@ -188,7 +190,7 @@ export class TrackDayNotes {
   }
   reset(){
     this.editor?.abort?.abort();this.cancelHold();this.closeMenu();++this.generation;this.session=null;this.profile=null;this.writable=false;this.draftable=false;this.key=null;this.range=null;this.loaded=false;this.positions.clear();this.notes.clear();this.bodyDates.clear();this.bookmarkedDates.clear();this.loadingFocus=null;this.cells=null;this.calendar=null;this.editor=null;
-    this.closeEditor();this.text.value='';this.error.textContent='';this.status.hidden=true;this.message.textContent='';this.retry.hidden=true;
+    this.closeEditor();this.text.value='';this.error.textContent='';if(this.status){this.status.hidden=true;this.message.textContent='';this.retry.hidden=true;}
   }
   hide(){this.cancelHold();this.closeMenu();if(!this.editor?.busy)this.closeEditor();}
   load(){
@@ -224,18 +226,28 @@ export class TrackDayNotes {
   }
   async open(date){
     if(!this.session||this.editor||!this.inline&&!this.cells?.has(date))return;
-    const editor={date,session:this.session,loading:true,busy:false,uncertain:false};this.editor=editor;this.error.textContent='';this.text.value=this.notes.get(date)||'';
-    this.title.textContent=this.inline?t('day_notes.count'):t('day_notes.title',{date:this.dateLabel(date)});this.controls();if(!this.inline)this.dialog.showModal();this.content.scrollTop=0;
+    const editor={key:date,session:this.session,loading:true,busy:false,uncertain:false};this.editor=editor;this.error.textContent='';this.text.value=this.notes.get(date)||'';
+    this.title.textContent=this.weekly?t('today.week_note',{week:date}):this.inline?t('day_notes.count'):t('day_notes.title',{date:this.dateLabel(date)});this.controls();if(!this.inline)this.dialog.showModal();this.content.scrollTop=0;
     await this.loadEditor(editor);
   }
+  source(){
+    return {sourceType:this.weekly?'WEEK_NOTE':'DAY_NOTE',sourceKey:this.editor?.key};
+  }
+  entryPath(editor){return (this.weekly?'/week-notes/':'/day-entries/')+editor.key;}
+  entryReply(reply){
+    if(!this.weekly)return reply;
+    // Week notes have just one validator and no independent label.
+    return {...reply,data:{...reply.data,text:'',labelVersion:0,noteEtag:reply.etag}};
+  }
+  async readEntry(editor,options){return this.entryReply(await editor.session.request(this.entryPath(editor),options));}
   async refreshClean(){
     const editor=this.editor;if(!editor||editor.loading||editor.busy||editor.saving||editor.bannerSaving||editor.uncertain||editor.stale||editor.failedRead||this.markdown.loading||this.dirty())return;
     const position=this.markdown.position();return this.loadEditor(editor,{position,formatted:position.formatted});
   }
-  async loadEditor(editor,{position=this.positions.get(editor.date),formatted=true}={}){
+  async loadEditor(editor,{position=this.positions.get(editor.key),formatted=true}={}){
     editor.abort?.abort();editor.abort=new AbortController();editor.loading=true;this.controls();this.savedStatus.textContent=t('day_notes.loading');
     try{
-      const reply=await editor.session.request('/day-entries/'+editor.date,{signal:editor.abort.signal});
+      const reply=await this.readEntry(editor,{signal:editor.abort.signal});
       if(this.editor!==editor||editor.session!==this.session)return;
       this.text.value=reply.data.text;editor.noteId=reply.data.id;editor.frontmatter=reply.data.frontmatter??null;editor.originalText=reply.data.text;editor.originalBody=reply.data.body;editor.etag=reply.etag;editor.noteEtag=reply.data.noteEtag;editor.noteVersion=reply.data.version;editor.labelVersion=reply.data.labelVersion;editor.present=reply.data.version>0&&!reply.data.deleted;editor.loading=false;editor.failedRead=false;editor.stale=false;editor.uncertain=false;editor.saveFailed=false;
       this.markdown.setValue(reply.data.body);this.error.textContent='';this.savedStatus.textContent=t(this.writable?'journal.saved':'journal.read_only');this.controls();this.content.scrollTop=0;if(position)await this.markdown.restorePosition({...position,formatted});else if(formatted)void this.markdown.showFormatted(false);
@@ -246,7 +258,7 @@ export class TrackDayNotes {
   }
   async adoptBanner(context,text,written){
     const editor=this.editor;if(!editor||editor.session!==context.session)return;
-    const reply=await editor.session.request('/day-entries/'+editor.date),body=splitMarkdown(text).body;
+    const reply=await this.readEntry(editor),body=splitMarkdown(text).body;
     if(this.editor!==editor||editor.session!==this.session)return;
     if(reply.data.noteEtag!==written.etag||reply.data.body!==body)throw Object.assign(new Error(t('notes.stale')),{status:412});
     this.markdown.adoptMetadata(context.text,text,{bodyOnly:true,originalBody:editor.originalBody});
@@ -262,7 +274,7 @@ export class TrackDayNotes {
     if(editor.uncertain){
       editor.loading=true;this.controls();
       try{
-        const reply=await editor.session.request('/day-entries/'+editor.date);if(this.editor!==editor||editor.session!==this.session)return;
+        const reply=await this.readEntry(editor);if(this.editor!==editor||editor.session!==this.session)return;
         if(editor.sent?.delete?reply.data.deleted:(!Object.hasOwn(editor.sent,'text')||reply.data.text===editor.sent.text)&&(!Object.hasOwn(editor.sent,'body')||reply.data.body===editor.sent.body)){this.acceptSaved(reply,editor,{preserveLabelDraft:!!editor.sent?.delete,autosaved:!editor.sent?.delete});return;}
         editor.uncertain=false;if(!editor.sent?.delete&&reply.data.version===editor.noteVersion&&reply.data.labelVersion===editor.labelVersion){editor.saveFailed=false;this.error.textContent='';this.autosave.changed();}else{editor.stale=true;this.error.textContent=t('journal.review_saved');}
       }catch(error){if(this.editor===editor){this.error.textContent=error.message;if(error.status===401)this.callbacks.onUnauthorized(error);}}
@@ -278,8 +290,8 @@ export class TrackDayNotes {
     const bodyDuring=autosaved&&!this.markdown.matches(Object.hasOwn(sent,'body')?sent.body:previous.body);
     const draft=preserveLabelDraft&&this.text.value.trim()!==previous.text?{value:this.text.value,version:previous.labelVersion,original:previous.text}:null;
     editor.uncertain=false;editor.stale=false;editor.saveFailed=false;++this.generation;this.key=null;
-    if(reply.data.hasBody)this.bodyDates.add(editor.date);else this.bodyDates.delete(editor.date);
-    if(reply.data.text||reply.data.hasBody)this.notes.set(editor.date,reply.data.text);else this.notes.delete(editor.date);
+    if(reply.data.hasBody)this.bodyDates.add(editor.key);else this.bodyDates.delete(editor.key);
+    if(reply.data.text||reply.data.hasBody)this.notes.set(editor.key,reply.data.text);else this.notes.delete(editor.key);
     this.paint();
     if(this.inline||draft||autosaved){
       const previousFrontmatter=editor.frontmatter;editor.frontmatter=reply.data.frontmatter??null;
@@ -292,18 +304,23 @@ export class TrackDayNotes {
       this.controls();
     }else this.closeEditor();
     this.callbacks.onChanged();
+    if(this.weekly&&reply.data.deleted&&sent.delete)this.callbacks.onDeleted();
   }
   async commit({keepalive=false}={}){
     const editor=this.editor;if(!editor||editor.busy||editor.saving||editor.loading||editor.failedRead||editor.uncertain||editor.stale||!editor.etag||!this.writable||editor.session!==this.session)return false;
     if(this.markdown.loading)return false;if(!this.dirty())return true;
     const body=this.markdown.value();if(new TextEncoder().encode(body).length>200000){this.error.textContent=t('journal.too_large');this.error.scrollIntoView({block:'nearest'});return false;}
     const text=this.text.value.trim();editor.sent={};
-    if(text!==editor.originalText)Object.assign(editor.sent,{text,labelVersion:editor.labelVersion});
+    if(!this.weekly&&text!==editor.originalText)Object.assign(editor.sent,{text,labelVersion:editor.labelVersion});
     if(body!==editor.originalBody)Object.assign(editor.sent,{body,noteVersion:editor.noteVersion});
     if(!Object.keys(editor.sent).length){this.savedStatus.textContent=t('journal.saved');return true;}
     editor.saving=true;this.error.textContent='';this.savedStatus.textContent=t('journal.saving');this.controls();
     try{
-      const reply=await editor.session.request('/day-entries/'+editor.date,{method:'POST',body:editor.sent,keepalive:keepalive&&new TextEncoder().encode(JSON.stringify(editor.sent)).length<60000});
+      const payload=this.weekly?{body:editor.sent.body}:editor.sent;
+      const reply=this.entryReply(await editor.session.request(this.entryPath(editor),{
+        method:this.weekly?'PUT':'POST',...(this.weekly?{etag:editor.etag}:{}),body:payload,
+        keepalive:keepalive&&new TextEncoder().encode(JSON.stringify(payload)).length<60000
+      }));
       if(this.editor!==editor||editor.session!==this.session)return;
       editor.saveFailed=false;this.acceptSaved(reply,editor,{autosaved:true});return true;
     }catch(error){
@@ -316,12 +333,12 @@ export class TrackDayNotes {
   async deleteNote(){
     const editor=this.editor;if(!editor||editor.busy||editor.loading||editor.failedRead||editor.uncertain||editor.stale||!editor.present||!editor.etag||!this.writable||editor.session!==this.session)return;
     if(!await this.autosave.flush())return;
-    if(!confirm(t('journal.delete_confirm',{date:this.dateLabel(editor.date)})))return;
+    if(!confirm(this.weekly?t('week_notes.delete_confirm',{week:editor.key}):t('journal.delete_confirm',{date:this.dateLabel(editor.key)})))return;
     editor.sent={delete:true};editor.busy=true;this.error.textContent='';this.savedStatus.textContent=t('journal.deleting');this.controls();
     try{
-      await editor.session.request('/day-notes/'+editor.date+'/content',{method:'DELETE',etag:editor.noteEtag});
+      await editor.session.request(this.weekly?this.entryPath(editor):'/day-notes/'+editor.key+'/content',{method:'DELETE',etag:editor.noteEtag});
       if(this.editor!==editor||editor.session!==this.session)return;
-      const reply=await editor.session.request('/day-entries/'+editor.date);
+      const reply=await this.readEntry(editor);
       if(this.editor!==editor||editor.session!==this.session)return;
       this.acceptSaved(reply,editor,{preserveLabelDraft:true});
     }catch(error){

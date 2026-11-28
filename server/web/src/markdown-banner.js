@@ -81,7 +81,7 @@ export class MarkdownBanner{
   }
   show(frontmatter,resources){
     this.metadataReady=true;
-    this.frontmatter=frontmatter;this.snapshot=dailyBannerSnapshot(frontmatter);
+    this.frontmatter=frontmatter;this.snapshot=resources?.manualWeekBanner?.()?null:dailyBannerSnapshot(frontmatter);
     const context=resources?.dailyBannerContext?.(),metadata=bannerMetadata(frontmatter);
     const proposal=this.proposal?.date===context?.date?this.proposal:dailyBannerProposal(context);
     const savedArtwork=this.snapshot&&seasonalCatalog.find(art=>art.id===this.snapshot.seasonal.id&&art.version===this.snapshot.seasonal.version);

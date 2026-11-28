@@ -16,20 +16,22 @@ export function dailyBannerTools(f){
   automaticDailyBanner(f);
   const group=node('div'),add=button('add'),change=button('change'),restore=button('restore'),retry=button('retry_forecast');group.append(add,change,restore,retry);f.addActionsGroup(group);
   f.syncDailyBanner=()=>{
-    group.hidden=!resources.dailyBannerContext?.()||f.readOnly;
+    const daily=resources.dailyBannerContext?.(),weekly=resources.manualWeekBanner?.();
+    group.hidden=(!daily&&!weekly)||f.readOnly;
     const saved=f.banner.snapshot||dailyBannerSnapshot(f.frontmatter);
-    add.hidden=!!saved;restore.hidden=!saved;retry.hidden=!saved||saved.forecast.length===3||!resources.dailyBannerContext?.()?.weatherLocation;
+    add.hidden=!daily||!!saved;restore.hidden=!daily||!saved;retry.hidden=!daily||!saved||saved.forecast.length===3||!daily.weatherLocation;
+    change.textContent=t(weekly&&!bannerMetadata(f.frontmatter)?'daily_banner.add_image':'daily_banner.change');
     for(const action of group.children)action.disabled=f.loading||f.readOnly;
     f.syncAutomaticBanner();
   };
   f.banner.dom.addEventListener('timekeeper:banner-metadata',()=>{f.syncDailyBanner();f.syncActions();});
   retry.addEventListener('click',()=>{f.clearAutomaticBanner();f.syncAutomaticBanner();});
-  const run=async operation=>{
-    if(f.readOnly||f.loading||!resources.dailyBannerContext?.())return;
+  const run=async(operation,{picture=false}={})=>{
+    if(f.readOnly||f.loading||(!resources.dailyBannerContext?.()&&!(picture&&resources.manualWeekBanner?.())))return;
     const generation=f.generation,active=()=>generation===f.generation&&!f.readOnly;let saved=false;
     try{
       // Flush before locking: autosave refuses to save a loading editor.
-      const context=await resources.readBanner();if(!active())return;
+      const context=await resources.readBanner({requireDate:!picture});if(!active())return;
       f.loading=true;f.bannerBusy=true;f.controls();f.status.textContent='';
       const result=await operation(context,active);if(!result||!active())return;
       await resources.writeBanner(context,result);saved=true;
@@ -56,7 +58,7 @@ export function dailyBannerTools(f){
     let reference=value.reference;
     if(value.file){const bytes=new Uint8Array(await value.file.arrayBuffer());if(!rasterType(bytes))throw new Error(t('daily_banner.invalid_image'));reference=await resources.uploadBanner(context,bytes,value.extension);}
     if(!active())return;return replaceBanner(context.text,{reference,x:value.x,y:value.y});
-  }));
+  },{picture:true}));
 }
 
 function chooseImage(f,context,active){

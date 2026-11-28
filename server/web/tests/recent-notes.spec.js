@@ -287,7 +287,7 @@ test('Recent note popup remains accessible in all themes and narrow screens',asy
   await popup.getByRole('button',{name:'Close',exact:true}).click();
 });
 
-test('journal popups retain custom asset paths and maximize saved daily and weekly edits',async({page,request})=>{
+test('journal popups retain custom asset paths and maximize saved daily and weekly popup edits',async({page,request})=>{
   const api=await setup(page,request);await api('GET','/notes');const settings=await api('GET','/notes/settings');await api('PUT','/notes/settings',{assetsFolder:'Images'},{'If-Match':settings.headers().etag});
   await api('PUT','/journal-assets/pixel.png',{data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9o9u4AAAAASUVORK5CYII='},{'If-None-Match':'*'});
   const day='2020-01-02',week='2020-W01',body='![Legacy](assets/pixel.png)\n\nOriginal day.\n';
@@ -296,7 +296,9 @@ test('journal popups retain custom asset paths and maximize saved daily and week
   await page.reload();await page.locator(`#today-recent-notes [data-recent-note="${daily.id}"]`).click();const popup=page.locator('#note-popup-editor');await expect.poll(()=>popup.locator('img[alt="Legacy"]').evaluate(node=>node.naturalWidth)).toBe(1);
   await popup.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#note-popup-body').fill(body+'Changed from recent popup.\n');await popup.getByRole('button',{name:'Open in workspace',exact:true}).click();
   await expect(selectedJournal(page)).toHaveAttribute('data-date',day);await expect(page.locator('#today-journal-formatted')).toContainText('Changed from recent popup.');
-  await page.locator(`#today-panel [data-week="${week}"]`).click();const weekly=page.locator('#today-week-note-editor');await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#weekly-journal-body').fill('# Weekly\n\nChanged from weekly popup.\n');await weekly.getByRole('button',{name:'Open in workspace',exact:true}).click();
+  await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2020-01');
+  await page.locator(`[data-track-week-note="${week}"]`).click();const weekly=page.locator('#track-week-note-editor');
+  await expect(weekly.locator('.ProseMirror')).toContainText('Weekly');await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#track-weekly-journal-body').fill('# Weekly\n\nChanged from weekly popup.\n');await weekly.getByRole('button',{name:'Open in workspace',exact:true}).click();
   await expect(weekly).not.toBeVisible();await expect(page.locator('#notes-panel')).toBeVisible();await expect(page.locator('#notes-formatted')).toContainText('Changed from weekly popup.');expect((await(await api('GET','/week-notes/'+week)).json()).body).toContain('Changed from weekly popup.');
   await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2020-01');await page.locator(`[data-track-note-date="${day}"]`).click();const nativeDay=page.locator('#track-note-editor');await nativeDay.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#journal-body').fill(body+'Changed from daily popup.\n');await nativeDay.getByRole('button',{name:'Open in workspace',exact:true}).click();
   await expect(nativeDay).not.toBeVisible();await expect(selectedJournal(page)).toHaveAttribute('data-date',day);await expect(page.locator('#today-journal-formatted')).toContainText('Changed from daily popup.');

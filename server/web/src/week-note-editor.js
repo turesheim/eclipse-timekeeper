@@ -1,6 +1,6 @@
 import {addDays,monday} from './model.js';
 import {t} from './i18n.js';
-import {buildCompactActions} from './markdown-actions.js';
+import {TrackDayNotes} from './track-day-notes.js';
 import {JournalNoteEditor} from './journal-note-editor.js';
 
 /** ISO week-based year and week number, including weeks crossing calendar years. */
@@ -23,16 +23,39 @@ export async function savedWeeks(session,first,last){
 }
 
 export class WeekNoteEditor extends JournalNoteEditor {
-  constructor(root,callbacks,{phone,actions,inline=true}={}){
-    const prefix=inline?'today':'track';
-    super(root,callbacks,prefix+'-week-note',inline?'weekly-journal':'track-weekly-journal',{inline,journalCard:inline,mainActions:actions});
-    if(!inline)return;
-    this.title.classList.add('visually-hidden');
-    buildCompactActions(this.markdown,phone,actions);
+  constructor(root,callbacks){
+    super(root,callbacks,'track-week-note','track-weekly-journal');
+  }
+  open(week,session,writable){
+    return super.open({week,originSelector:`[data-track-week-note="${week}"]`,path:'/week-notes/'+week,title:t('today.week_note',{week}),deleteConfirm:t('week_notes.delete_confirm',{week})},session,writable);
+  }
+}
+
+/** Today uses the daily editor with the week-note API and no day label. */
+export class WeekJournal extends TrackDayNotes {
+  constructor(root,grid,title,callbacks,{phone,actions}){
+    super(root,grid,title,{...callbacks,onDeleted:()=>void this.close(true)},
+      {inline:true,weekly:true,prefix:'today-week',mainActions:actions,compactTools:phone});
+    this.dialog.hidden=true;
     this.dialog.addEventListener('keydown',event=>{
       if(event.key!=='Escape'||event.defaultPrevented||event.target.closest('dialog'))return;
       event.preventDefault();void this.close();
     });
   }
-  open(week,session,writable){return super.open({week,originSelector:this.inline?`[data-week="${week}"]`:`[data-track-week-note="${week}"]`,path:'/week-notes/'+week,title:t('today.week_note',{week}),deleteConfirm:t('week_notes.delete_confirm',{week})},session,writable);}
+  get opened(){return !!this.editor&&!this.dialog.hidden;}
+  canLeave(){return this.canLeaveInline();}
+  openWeek(week,session,writable,draftable){
+    const result=this.showInline(week,session,writable,draftable);
+    this.dialog.hidden=!this.editor;
+    return result;
+  }
+  async close(force=false){
+    const editor=this.editor;
+    if(!editor)return;
+    if(!force&&(!await this.canLeave()||this.editor!==editor))return;
+    this.dialog.hidden=true;
+    this.closeEditor();
+    this.callbacks.onClosed(editor.key,!force);
+  }
+  reset(){super.reset();this.dialog.hidden=true;}
 }

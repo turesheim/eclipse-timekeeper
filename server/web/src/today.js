@@ -19,7 +19,7 @@ import {monthCalendar,monthSessions,shiftMonth} from './month-model.js';
 import {iconButton,isProjectIcon,projectIcon} from './icons.js';
 import {TrackDayNotes} from './track-day-notes.js';
 import {TodayJournalViewport} from './today-journal-viewport.js';
-import {WeekNoteEditor,isoWeek,isoWeekStart,savedWeeks} from './week-note-editor.js';
+import {WeekJournal,isoWeek,isoWeekStart,savedWeeks} from './week-note-editor.js';
 import {workSummaryCard} from './work-summary-card.js';
 import {taskMomentDate} from './tasks-model.js';
 
@@ -50,12 +50,14 @@ export class TodayView {
       left:{panel:this.sidebar,separator:this.sidebarResize,expandedInFixedLayout:true},
       right:{panel:byId('today-contents'),separator:this.contentsResize,collapseOnNarrow:true}
     },()=>this.sizeEditor(),{fixedLayout:phone,focusFallback:()=>this.title});
-    this.weekEditor=new WeekNoteEditor(this.journalRoot,{...callbacks,
+    this.weekEditor=new WeekJournal(this.journalRoot,this.grid,this.title,{
+      onUnauthorized:callbacks.onUnauthorized,
+      onChanged:callbacks.onNotesChanged,
       onContentState:()=>this.contents.update(),
-      onClosed:restoreFocus=>{
+      onClosed:(week,restoreFocus)=>{
         this.syncJournal();
         if(!restoreFocus||!this.visible)return;
-        const week=this.weekEditor.context.week,origin=this.grid.querySelector(`[data-week="${week}"]`);
+        const origin=this.grid.querySelector(`[data-week="${week}"]`);
         (origin?.getClientRects().length?origin:this.title).focus({preventScroll:!this.stacked.matches});
       },
     },{phone,actions:this.weekActions});
@@ -93,9 +95,9 @@ export class TodayView {
   initialize(date){this.date=date;this.month=date.slice(0,7);}
   reset(){clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;delete byId('today-planned-tasks').dataset.groups;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.plannedRows?.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events','today-planned-tasks'])byId(id).replaceChildren();}
   pollEvents(){if(!this.eventTimer&&this.scope&&this.visible)this.eventTimer=setInterval(()=>void this.loadEvents(true),30000);}
-  show(){this.visible=true;this.contents.show();this.pollEvents();this.sizeEditor();if(this.data){if(this.connected&&this.journal.editor?.date===this.date)void this.journal.refreshClean();this.eventKey=null;this.paint();}}
+  show(){this.visible=true;this.contents.show();this.pollEvents();this.sizeEditor();if(this.data){if(this.connected&&this.journal.editor?.key===this.date)void this.journal.refreshClean();this.eventKey=null;this.paint();}}
   hide(){this.contents.hide();clearInterval(this.eventTimer);this.eventTimer=null;this.visible=false;this.journalViewport.reset();++this.generation;++this.noteGeneration;++this.journalNavigation;this.monthNoteKey=null;this.closePicker();this.closeEvent();this.eventNoteEditor.close();}
-  setConnected(value){this.connected=value;const writable=this.callbacks.canWrite();this.journal.setWritable(value&&writable,writable);this.weekEditor.writable=value&&writable;this.weekEditor.controls();}
+  setConnected(value){this.connected=value;const writable=this.callbacks.canWrite();this.journal.setWritable(value&&writable,writable);this.weekEditor.setWritable(value&&writable,writable);}
   update(data,connected,scope){
     if(scope!==this.scope){const visible=this.visible;this.reset();this.visible=visible;this.scope=scope;if(visible)this.contents.show();}
     this.data=data;this.connected=connected;
@@ -108,10 +110,10 @@ export class TodayView {
   }
   async openWeek(week){
     const scope=this.scope,navigation=++this.journalNavigation;
-    if(!scope||this.weekEditor.context?.week===week&&this.weekEditor.opened)return;
+    if(!scope||this.weekEditor.editor?.key===week&&this.weekEditor.opened)return;
     if(!await this.canLeaveJournal()||scope!==this.scope||navigation!==this.journalNavigation)return;
     void this.weekEditor.close(true);
-    const opening=this.weekEditor.open(week,scope,this.connected&&this.callbacks.canWrite());
+    const opening=this.weekEditor.openWeek(week,scope,this.connected&&this.callbacks.canWrite(),this.callbacks.canWrite());
     this.syncJournal();
     this.focusJournalFromCalendar();
     await opening;
@@ -194,7 +196,7 @@ export class TodayView {
     }
     this.loadMonthHolidays();
     // Note refreshes update decorations without disconnecting a pressed or focused button.
-    const week=this.weekEditor.opened?this.weekEditor.context.week:null;
+    const week=this.weekEditor.opened?this.weekEditor.editor.key:null;
     const today=dateInZone(Date.now(),zone),dot=(pick,present)=>{const previous=pick.querySelector('.today-month-dot');if(present&&!previous)pick.append(node('span',undefined,'today-month-dot'));else if(!present&&previous)previous.remove();};
     for(const pick of this.grid.querySelectorAll('[data-date]')){
       const date=pick.dataset.date,label=this.dayLabels.get(date),holidays=this.monthHolidays.data?.days.get(date);
@@ -296,7 +298,7 @@ export class TodayView {
     if(focused)([...this.choices.children].find(choice=>choice.dataset.todaySessionChoice===focused)||this.choices.firstElementChild)?.focus();
   }
   sidebarRange(){
-    const week=this.weekEditor.opened,first=week?isoWeekStart(this.weekEditor.context.week):this.date;
+    const week=this.weekEditor.opened,first=week?isoWeekStart(this.weekEditor.editor.key):this.date;
     return {week,first,end:addDays(first,week?7:1)};
   }
   refreshSidebar(){

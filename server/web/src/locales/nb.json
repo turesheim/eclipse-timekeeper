@@ -1956,6 +1956,7 @@
   "daily_banner.loading_forecast": "Laster værmelding…",
   "daily_banner.forecast_unavailable": "Ingen værmelding er tilgjengelig for denne dagen.",
   "daily_banner.retry_forecast": "Hent værmelding på nytt",
+  "daily_banner.add_image": "Legg til bannerbilde",
   "daily_banner.add": "Legg til årstidsbanner",
   "daily_banner.change": "Bytt bannerbilde",
   "daily_banner.restore": "Gjenopprett årstidsbilde",
