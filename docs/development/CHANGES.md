@@ -8,6 +8,9 @@ database baseline.
 
 ### Highlights
 
+- Prefilled new calendar event notes with the event’s date, time, location and
+  attendees, and inherited the associated client and project when available (#764).
+
 - Consolidated date navigation in Today’s mini calendar, with a Today button
   and access to daily and weekly journals on desktop and phones (#753).
 
