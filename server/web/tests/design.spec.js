@@ -68,7 +68,7 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
         await page.locator('#auth-mode').selectOption(mode); await accessible(page);
       }
       await captureScreenshot(page,{path:`test-results/design-sign-in-${name}.png`,fullPage:true});
-      await signIn(page);await navigateView(page,'week'); await page.locator('#week-date').fill('2025-10-20');await page.locator('#week-date').blur();
+      await signIn(page);await navigateView(page,'activities'); await page.locator('#week-date').fill('2025-10-20');await page.locator('#week-date').blur();
       await expect(page.locator('#zone-caption')).toContainText('2025-10-20');
       await expect(page.locator('#work-session-history')).toHaveCount(0);
       await expect(page.locator('#work-session-title')).toHaveText('Website planning');
@@ -80,7 +80,7 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
       await page.mouse.move(0,0);
       await captureScreenshot(page,{path:`test-results/design-work-session-${name}.png`,fullPage:false});
       await page.locator('#work-session').screenshot({path:`test-results/design-session-card-${name}.png`});
-      for(const tab of ['week','calendar','activities']) {
+      for(const tab of ['track','calendar','activities']) {
         await page.locator(`[data-tab=${tab}]`).click();
         await expect(page.locator(`[data-tab=${tab}]`)).toHaveAttribute('aria-current','page');
         await expect(page.locator('#work-session')).toBeVisible();
@@ -89,11 +89,6 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
         expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
         await accessible(page);
         await iconTargets(page);
-        if(tab!=='week' && tab!=='calendar' && tab!=='activities') {
-          for(const action of await page.locator(`#${tab} td.actions .btn:visible`).all()) {
-            const rect=await action.boundingBox();expect(rect.x+rect.width).toBeLessThanOrEqual(width);
-          }
-        }
         await captureScreenshot(page,{path:`test-results/design-${tab}-${name}.png`,fullPage:true});
       }
       await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();

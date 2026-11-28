@@ -52,7 +52,7 @@ starting points are:
 | Account authority or administrator settings | `accounts.spec.js`, `administration.spec.js` |
 | Refresh, stale drafts or reconnect | `synchronization.spec.js`, `today-synchronization.spec.js` |
 | Tasks, provider consent or imports | `tasks.spec.js`, `task-providers.spec.js` |
-| Sessions and time-zone boundaries | `workweek-sessions.spec.js`, `session-editor.spec.js`, `calendar.spec.js` |
+| Sessions and time-zone boundaries | `session-editor.spec.js`, `calendar.spec.js`, `track.spec.js` |
 | Calendar feeds and conversion | `calendar-subscriptions.spec.js` |
 | Markdown and journal editing | `markdown-editor.spec.js`, `markdown-fidelity.spec.js`, `day-notes.spec.js` |
 | Notes navigation and search | `notes.spec.js`, `notes-navigator.spec.js`, `recent-notes.spec.js` |

@@ -12,13 +12,11 @@ stopping one does not start or stop the other. Work sessions do not require a
 task or activity link.
 
 The Work Session card shows the running or most recently completed session.
-Its Edit and Delete actions apply to that displayed session. Use Workweek or
-Week to find and edit older sessions. Activity timers and manual time entry are
+Its Edit and Delete actions apply to that displayed session. Use Week or Calendar to find and
+edit older sessions. Activity timers and manual time entry are
 available through tasks and Activities.
 
-Workweek groups sessions by client and project. Edit a start/end pair and press
-Enter or leave the pair to save; Escape cancels. Sessions crossing midnight appear
-on each affected account day. Activities shows recorded task time and daily totals.
+Activities shows recorded task time and daily totals.
 Labels classify activities and are managed under **My Account → Labels**.
 
 <details>

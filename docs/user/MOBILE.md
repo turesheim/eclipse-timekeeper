@@ -9,7 +9,7 @@ tasks, calendar and notes.
   to the current day. Open **Main actions** above the journal to show the
   table of contents.
 - In **Calendar**, swipe left for the next month or right for the previous
-  month. In **Week**, **Workweek** and **Activities**, swipe on the heading
+  month. In **Week** and **Activities**, swipe on the heading
   or another non-scrolling area to change weeks. The date controls also work
   on touch screens.
 - In **Calendar**, press and hold a day to add or edit its day note. Tap an

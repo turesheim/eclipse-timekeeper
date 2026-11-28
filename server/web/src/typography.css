@@ -62,12 +62,6 @@
   --font-empty-icon: 1.5rem;
   /* Explanations in empty states. */
   --font-empty-text: .9rem;
-  /* Workweek session rows and their inline time inputs. */
-  --font-workweek-table: .875rem;
-  /* More-actions icons in Workweek session rows. */
-  --font-workweek-action-icon: 1rem;
-  /* Feedback beneath Workweek session edits. */
-  --font-workweek-feedback: .85rem;
   /* Secondary details beneath activity titles. */
   --font-activity-detail: .75rem;
   /* Labels above report totals. */

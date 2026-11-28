@@ -17,13 +17,15 @@ test('bottom navigation keeps every view accessible, stationary and clear of con
     return [...document.fonts].some(font=>font.family.includes('bootstrap-icons') && font.status==='loaded');
   })).toBe(true);
   await expect(page.locator('#refresh')).toHaveClass(/\bbtn\b/);
-  const views=[['today','Today'],['track','Calendar'],['calendar','Week'],['week','Workweek'],['activities','Activities'],['tasks','Tasks'],['notes','Notes']];
+  const views=[['today','Today'],['track','Calendar'],['calendar','Week'],['activities','Activities'],['tasks','Tasks'],['notes','Notes']];
+  await expect(bar.getByRole('button',{name:'Workweek',exact:true})).toHaveCount(0);
+  await expect(page.locator('#week-panel,#week-sessions')).toHaveCount(0);
   await expect(page.locator('[data-tab=labels]')).toHaveCount(0);
   await expect(page.locator('#activity-tasks,#tasks,#add-task')).toHaveCount(0);
   expect(await bar.locator('[data-tab]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tab))).toEqual(views.map(([id])=>id));
   for(const width of [320,390,768]) {
     await page.setViewportSize({width,height:844});
-    await expect(bar.locator('[data-tab]')).toHaveCount(7);await expect(bar.locator('[data-tab] .bi[aria-hidden=true]')).toHaveCount(7);
+    await expect(bar.locator('[data-tab]')).toHaveCount(views.length);await expect(bar.locator('[data-tab] .bi[aria-hidden=true]')).toHaveCount(views.length);
     const brand=await page.locator('.brand').boundingBox(),status=await page.locator('#sync-status').boundingBox();expect(status.x).toBeGreaterThanOrEqual(brand.x+brand.width);expect(Math.abs(status.y+status.height/2-brand.y-brand.height/2)).toBeLessThan(1);
     const bounds=await bar.boundingBox();expect(bounds.y+bounds.height).toBeCloseTo(844,0);
     for(const [id,label] of views) {
@@ -74,7 +76,7 @@ test('bottom navigation preserves touch safe areas on phones and touch-only desk
       const above=target.y-bounds.y,below=bounds.y+bounds.height-target.y-target.height;
       const borders=await bar.evaluate(value=>{const style=getComputedStyle(value);return parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth);});
       expect(below-above).toBeCloseTo((touch?inset:0)-borders,0);expect(target.height).toBeGreaterThanOrEqual(44);
-      for(const name of ['Today','Calendar','Week','Workweek','Activities','Tasks','Notes'])await expect(bar.getByRole('button',{name,exact:true})).toBeVisible();
+      for(const name of ['Today','Calendar','Week','Activities','Tasks','Notes'])await expect(bar.getByRole('button',{name,exact:true})).toBeVisible();
       if(width>=1024){
         await bar.getByRole('button',{name:'Today',exact:true}).click();
         await expect.poll(async()=>{const note=await page.locator('#today-note-editor').boundingBox(),nav=await bar.boundingBox(),gap=parseFloat(await resolvedLength(page,'--workspace-content-gap'));return Math.abs(nav.y-note.y-note.height-gap);}).toBeLessThan(2);
