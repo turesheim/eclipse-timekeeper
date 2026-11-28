@@ -26,6 +26,15 @@
   <div id="duration-settings" hidden><label class="form-label duration-choice"><span data-i18n="ui.duration_format">Duration format</span><select class="form-select" id="duration-format" aria-label="Duration format" data-i18n-aria-label="ui.duration_format"><option value="clock" data-i18n="ui.hours_minutes_and_seconds">Hours, minutes and seconds</option><option value="decimal" data-i18n="ui.decimal_hours">Decimal hours</option></select></label></div>
   <main id="main-content" tabindex="-1">
     <p id="startup" role="status" data-i18n="ui.loading_timekeeper">Loading Dagsverk…</p>
+    <dialog id="sign-in-refresh" class="app-dialog shadow-lg" aria-labelledby="sign-in-refresh-title" aria-describedby="sign-in-refresh-description" closedby="none">
+      <div class="d-flex align-items-start gap-3">
+        <div class="spinner-border text-primary flex-shrink-0" aria-hidden="true"></div>
+        <div>
+          <h2 id="sign-in-refresh-title" class="mb-2" tabindex="-1" autofocus data-i18n="ui.refreshing_dagsverk">Refreshing Dagsverk</h2>
+          <p id="sign-in-refresh-description" class="mb-0" role="status" data-i18n="ui.refreshing_dagsverk_description">We’re refreshing the interface and loading your data. This can take about 10 seconds.</p>
+        </div>
+      </div>
+    </dialog>
     <section id="login" class="card login" hidden>
       <p class="eyebrow"><span data-i18n="ui.your_work_recorded">YOUR WORK, RECORDED</span></p><h1><span data-i18n="ui.make_time_count">Make time count.</span></h1>
       <p><span data-i18n="ui.track_work_and_manage_your_projects_in_the_browser">Track work and manage your projects in the browser.</span></p><p id="login-build" class="hint"></p>

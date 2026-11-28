@@ -2,6 +2,7 @@ import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.j
 import { savedToken, forgetToken, isSecureOrigin } from './credentials.js';
 import { connectAccount, closeAccount } from './account-page.js';
 import { emailRecovery } from './email-recovery.js';
+import { refreshAfterSignIn } from './sign-in-refresh.js';
 import { PasskeyCeremony, passkeysSupported, canceledPasskey } from './webauthn.js';
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +49,11 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
   function capabilities(status) {
     passkeysEnabled = status.passkeysEnabled === true;$('login-build').textContent = status.spkVersion ? i18nText("ui.spk_61eb05", { value0: status.spkVersion }) : '';mode();return status;
   }
+  function signedIn(current) {
+    if (current !== generation) return;
+    forgetToken();
+    refreshAfterSignIn();
+  }
   async function attach(data, current) {
     if (current !== generation) return;
     const session = new Api(null, undefined, data);active = session;window.timekeeperTypography?.connect(data.ownerId);forgetToken();
@@ -92,7 +98,7 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
     capabilities(await loadStatus());
     if (current !== generation) return;
     const bearer = new Api(token);
-    try {const { data } = await bearer.request('/auth/token-login', { method: 'POST' });forgetToken(token);await attach(data, current);}
+    try {await bearer.request('/auth/token-login', { method: 'POST' });signedIn(current);}
     catch (error) {if (error.status === 401) forgetToken(token);throw error;} finally
     {bearer.close();}
   }
@@ -113,7 +119,7 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
       let issued = false;
       try {
         if (selected === 'token') await exchange(token, current);else
-        {capabilities(await loadStatus());if (current !== generation) return;const data = await publicRequest(selected, body);issued = true;await attach(data, current);}
+        {capabilities(await loadStatus());if (current !== generation) return;await publicRequest(selected, body);issued = true;signedIn(current);}
       }
       catch (error) {
         if (current !== generation) return;
@@ -145,9 +151,9 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
       try {
         capabilities(await loadStatus());if (current !== generation) return;
         if (!passkeysEnabled) {$('login-error').textContent = i18nText("ui.passkey_sign_in_is_unavailable_for_this_server_use_your_username_and_password");return;}
-        const data = await loginPasskey.run('passkeys/login/options', 'passkeys/login/finish', { remember: $('remember').checked },
+        await loginPasskey.run('passkeys/login/options', 'passkeys/login/finish', { remember: $('remember').checked },
         { valid: () => current === generation, stage: (stage) => {if (current === generation) passkeyState(true, stage);} });
-        await attach(data, current);
+        signedIn(current);
       } catch (error) {
         if (current !== generation) return;
         $('login-error').textContent = canceledPasskey(error) ? i18nText("ui.passkey_request_canceled_you_can_sign_in_with_your_username_and_password") :

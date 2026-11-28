@@ -16,7 +16,7 @@ class BrowserSessions {
         identity.set(principal);var value=accounts.context(principal);
         String cookie=AuthenticationFilter.COOKIE+"="+issued.secret()+"; Path=/; HttpOnly; Secure; SameSite=Lax";
         if(issued.persistent()) cookie+="; Max-Age="+Math.max(0,Duration.between(Instant.now(),issued.expires()).toSeconds());
-        var reply=Response.ok(value).header("Cache-Control","no-store").header("Set-Cookie",cookie);
+        var reply=Response.ok(value).header("Cache-Control","no-store").header("Clear-Site-Data","\"cache\"").header("Set-Cookie",cookie);
         if(origins.configured()) reply.header("Set-Cookie",BrowserCookies.bindingCookie(cookies.requireBrowser()));return reply.build();
     }
     Response.ResponseBuilder clear(Response.ResponseBuilder reply) {

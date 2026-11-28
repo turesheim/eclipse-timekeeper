@@ -2,6 +2,44 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {browserRequest} from './browser-request.js';
 
+for(const method of ['login','token-login'])test(`a new ${method} session reloads the interface and waits for workspace data`,async({page,request})=>{
+  const username='refresh-'+randomUUID().slice(0,8),password='Disposable browser refresh passphrase';
+  if(method==='login'){
+    const created=await request.post('/api/v1/admin/users',{
+      data:{username,password,displayName:username,email:username+'@example.invalid',administrator:false},
+      headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`}
+    });
+    expect(created.status()).toBe(201);
+  }
+  await page.goto('/web/?day=2026-11-12');
+  await page.evaluate(()=>{localStorage.setItem('refresh-test-preference','saved');sessionStorage.setItem('refresh-test-tab','saved');});
+  const form=page.locator('#login-form');
+  await form.locator('#auth-mode').selectOption(method==='login'?'login':'token');
+  if(method==='login'){
+    await form.locator('#username').fill(username);await form.locator('#password').fill(password);
+  }else await form.locator('#token').fill(process.env.TIMEKEEPER_WEB_TOKEN);
+  let release,intercept;
+  const held=new Promise(resolve=>{release=resolve;}),loading=new Promise(resolve=>{intercept=resolve;});
+  await page.route('**/api/v1/reports/activities?*',async route=>{intercept();await held;await route.continue();});
+  const documents=[];
+  page.on('request',req=>{if(req.isNavigationRequest()&&req.frame()===page.mainFrame())documents.push(req.url());});
+  try{
+    await form.getByRole('button',{name:'Sign in',exact:true}).click();
+    await loading;
+    const dialog=page.getByRole('dialog',{name:'Refreshing Dagsverk'});
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('loading your data');
+    await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
+    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','true');
+  }finally{release();}
+  await expect(page.locator('#status')).toHaveText('Up to date');
+  await expect(page.locator('#sign-in-refresh')).toBeHidden();
+  await expect(page).toHaveURL(/\?day=2026-11-12$/);
+  await expect(page.locator('#today-title')).toHaveAttribute('data-date','2026-11-12');
+  expect(documents).toHaveLength(1);
+  expect(await page.evaluate(()=>[localStorage.getItem('refresh-test-preference'),sessionStorage.getItem('refresh-test-tab')])).toEqual(['saved','saved']);
+});
+
 test('cached modules restore a browser session after reload and opening another tab',async({page,request})=>{
   const username='startup-'+randomUUID().slice(0,8),password='Disposable browser startup passphrase';
   const created=await request.post('/api/v1/admin/users',{data:{username,password,displayName:username,email:username+'@example.invalid',administrator:false},headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`}});
