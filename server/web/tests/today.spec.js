@@ -103,7 +103,7 @@ test('weekly notes show events by day and tasks by deadline, then restore the da
   await expect(tasks.getByRole('heading',{level:4})).toHaveText([/Monday.*28/,/Sunday.*3/]);
   await expect(tasks.locator('ul')).toHaveText([/Monday deadline/,/Sunday deadline/]);
   await expect(tasks).not.toContainText('Next week deadline');
-  await page.locator('#today-week-note-editor').getByRole('button',{name:'Close',exact:true}).click();
+  await calendarDay(page,first).click();
   await expect(sessions).toBeVisible();
   await expect(eventsRoot).toContainText('Monday meeting');
   await expect(eventsRoot).not.toContainText('Sunday review');
@@ -245,6 +245,15 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
     const weekly=page.locator('#today-journal > section#today-week-note-editor'),daily=page.locator('#today-note-editor');
     await expect(weekly).toBeVisible();await expect(daily).toBeHidden();
     await expect(page.locator('#today-title')).toHaveText('Week note 2025-W20');
+    const actions=page.locator('#today-main-actions');
+    for(const name of ['Collapse left sidebar','Collapse right sidebar','Note revisions','Associate with client or project','Delete note'])
+      await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
+    await expect(weekly.getByRole('button',{name:/^(Close|Open in workspace)$/})).toHaveCount(0);
+    await actions.getByRole('button',{name:'Collapse right sidebar',exact:true}).click();
+    await expect(page.locator('#today-contents')).toBeHidden();
+    await actions.getByRole('button',{name:'Expand right sidebar',exact:true}).click();
+    await expect(page.locator('#today-contents')).toBeVisible();
+    await captureScreenshot(page,{path:'test-results/today-weekly-inline-desktop.png'});
     await expect(page.locator('#today-month-grid [data-week="2025-W20"]')).toHaveAttribute('aria-pressed','true');
     await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();
     await page.locator('#weekly-journal-body').fill('# Weekly review\n');
@@ -256,10 +265,11 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
     await expect(weekly).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await captureScreenshot(page,{path:'test-results/today-weekly-inline-phone.png'});
-    await weekly.getByRole('button',{name:'Close',exact:true}).click();
+    await expect(weekly.getByRole('button',{name:/^(Close|Open in workspace)$/})).toHaveCount(0);
+    await calendarDay(page,date).click();
     await expect(weekly).toBeHidden();await expect(daily).toBeVisible();
     const shortcut=page.locator('#today-month-grid [data-week="2025-W20"]');
-    await expect(shortcut).toBeFocused();await shortcut.press('Enter');
+    await shortcut.press('Enter');
     await expect(weekly).toBeVisible();await expect(daily).toBeHidden();
     await page.setViewportSize({width:1440,height:1200});
     // Switching to the already-selected date leaves the weekly editor and flushes its draft.

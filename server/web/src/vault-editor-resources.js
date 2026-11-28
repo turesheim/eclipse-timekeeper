@@ -155,16 +155,17 @@ export function vaultEditorResources(session,origin=()=>'',open,{canCreate=()=>f
     bannerPreview:async(date,{signal}={})=>{const current=currentSession(),source=JSON.stringify(origin());const reply=await current.request('/daily-banners/'+date+'/preview',{signal});if(current!==session()||source!==JSON.stringify(origin()))throw new Error(t('notes.invalid_link'));return reply.data;},
     bannerIdentity:()=>({session:session(),origin:JSON.stringify(origin())}),
     bannerChanged:afterBannerChange,
-    readBanner:async({flush=true}={})=>{
+    manualWeekBanner:()=>origin()?.sourceType==='WEEK_NOTE',
+    readBanner:async({flush=true,requireDate=true}={})=>{
       if(!canCreate()||flush&&!await beforeCreate())throw new Error(t('notes.invalid_link'));
       const current=currentSession(),source=JSON.stringify(origin()),collection=await collectionInfo();let path=originPath([],origin(),collection.settings);
       if(!path)path=originPath(await catalog(),origin(),collection.settings);if(!path)throw new Error(t('notes.invalid_link'));
-      let entry,reply,text='';const native=typeof origin()==='object'&&origin()?.sourceType==='DAY_NOTE',matches=entry=>!native||entry.sourceType===origin().sourceType&&entry.sourceKey===origin().sourceKey;
+      let entry,reply,text='';const value=origin(),native=['DAY_NOTE','WEEK_NOTE'].includes(value?.sourceType),matches=entry=>!native||entry.sourceType===value.sourceType&&entry.sourceKey===value.sourceKey;
       try{entry=(await current.request('/notes/resolve?'+new URLSearchParams({path}))).data;}catch(error){if(error.status!==404)throw error;}
       if(native&&hasBannerSource()&&!entry)throw new Error(t('notes.stale'));
       if(entry){if(entry.deleted||!matches(entry))throw new Error(t('notes.invalid_link'));reply=await current.request('/notes/entries/'+entry.id+'/content',{binary:'application/octet-stream'});text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await reply.data.arrayBuffer());}
       const date=entry?.kind==='DAY'?entry.sourceKey:typeof origin()==='object'&&origin()?.sourceType==='DAY_NOTE'?origin().sourceKey:null;
-      if(!date||!/^\d{4}-\d\d-\d\d$/.test(date)||current!==session()||source!==JSON.stringify(origin()))throw new Error(t('notes.invalid_link'));
+      if((requireDate&&(!date||!/^\d{4}-\d\d-\d\d$/.test(date)))||current!==session()||source!==JSON.stringify(origin()))throw new Error(t('notes.invalid_link'));
       return {session:current,source,path,id:entry?.id,date,text,etag:reply?.etag||null,assetsFolder:collection.settings.assetsFolder};
     },
     refreshBanner:async context=>{
