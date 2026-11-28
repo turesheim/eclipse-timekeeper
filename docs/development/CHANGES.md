@@ -97,6 +97,7 @@ database baseline.
   and committed change notifications across connected clients.
 - Added browser account setup, sign-in, personal API tokens and email recovery,
   plus server/web clients grouping projects and work sessions.
+- Kept the workspace toolbar and navigation available in My Account (#765).
 - Added note, tip, important, warning and caution callouts to the wiki editor’s
   formatting toolbar (#714).
 - Preserved password-change confirmation when another browser request receives

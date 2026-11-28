@@ -21,7 +21,7 @@ test('Clients and Projects are independent My Account pages with keyboard naviga
   for(const part of ['clients','projects']){
     await navigateView(page,part);await expect(page).toHaveURL(new RegExp('#account/'+part+'$'));
     const link=page.locator(`#account-navigation a[href="#account/${part}"]`);await expect(link).toHaveAttribute('aria-current','page');await link.focus();await link.press('Enter');
-    await expect(page.locator('#account-content > #'+part+'-panel')).toBeVisible();await expect(page.locator('#workspace-navigation')).toBeHidden();
+    await expect(page.locator('#account-content > #'+part+'-panel')).toBeVisible();await expect(page.locator('#workspace-navigation')).toBeVisible();
     await page.reload();await expect(page.locator('#account-content > #'+part+'-panel')).toBeVisible();
     expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
     await captureScreenshot(page,{path:`test-results/account-${part}-desktop.png`});

@@ -1,5 +1,5 @@
 import {browseTodayMonth,calendarDay,chooseTodayDate} from './today-calendar.js';
-import {workspaceDockSelector} from './navigation.js';
+import {workspaceDockSelector,returnToWorkspace} from './navigation.js';
 import {searchNotes} from './notes-search.js';
 import {saveMarkdown} from './editor-interactions.js';
 import {clickInsertAction,clickNoteAction,noteActions,notesSource} from './editor-interactions.js';
@@ -49,7 +49,7 @@ for(const location of ['same tab','another tab'])test(`Pele diagrams repaint aft
     await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
     // Leave Account open until its hidden note has finished the debounced draw.
     await expect.poll(async()=>{const source=await image.getAttribute('src');return !!source&&source!==before;}).toBe(true);
-    await themePage.locator('#account-page a[href="#tracking"]').click();
+    await returnToWorkspace(themePage);
     if(themePage===page)await page.locator('[data-tab=notes]').click();await expect(image).toBeVisible();
     await expect.poll(pixels).toEqual(expect.objectContaining({match:true}));const value=await pixels();if(theme==='timekeeper-dark')expect(value.actual).not.toEqual(light.actual);else expect(value.actual).toEqual(light.actual);
     await captureScreenshot(page,{path:'test-results/mermaid-account-'+location.replaceAll(' ','-')+'-'+theme+'.png',fullPage:true});
@@ -157,7 +157,7 @@ test('Notes account imports a vault with review, guarded conflicts and exact fil
     await card.getByRole('button',{name:'Retry',exact:true}).click();await expect(card).toContainText('Imported 4 files.');expect(uploads.filter(path=>path==='journal/'+day+'.md')).toHaveLength(1);await page.unroute('**/api/v1/notes/files?**');
     for(const [path,bytes]of [['journal/'+day+'.md',body],['journal/assets/pixel.png',png],['Notes/Keep.md','Server original'],['Notes/Race.md','Concurrent server file']]){const entry=await(await api('GET','/notes/resolve?'+new URLSearchParams({path}))).json();expect(Buffer.from(await(await api('GET','/notes/entries/'+entry.id+'/content')).body()).equals(Buffer.from(bytes))).toBe(true);}
     expect((await(await api('GET','/day-labels/'+day)).json()).text).toBe('Independent label');expect((await(await api('GET','/week-notes/2026-W45')).json()).body).toBe('# Week\r\n');
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await expect(page.locator('#notes-panel')).toBeVisible();await expect(page.locator('#notes-document-title')).toBeVisible();
+    await returnToWorkspace(page);await expect(page.locator('#notes-panel')).toBeVisible();await expect(page.locator('#notes-document-title')).toBeVisible();
     await page.locator('[data-tab=today]').click();await chooseTodayDate(page,day);const editor=page.locator('#today-note-editor');
     await expect(editor.locator('.markdown-banner')).toBeVisible();await expect(editor.locator('.markdown-banner img')).toHaveCSS('object-position','25% 75%');await expect(editor.locator('.ProseMirror h1')).toHaveText('Imported æ');
     await appendEditorText(editor.locator('.ProseMirror h1'),' Reviewed.');
@@ -270,7 +270,7 @@ test('Notes settings preserve journal associations and relative images use authe
   const api=await setup(page,request),day='2026-10-30';
   const original=await api('PUT','/notes/files?path=journal%2F'+day+'.md',Buffer.from('Journal body'),{'Content-Type':'application/octet-stream','If-None-Match':'*'}),identity=await original.json();
   const label=await api('GET','/day-labels/'+day);await api('PUT','/day-labels/'+day,{text:'Independent label'},{'If-Match':label.headers().etag});
-  await page.evaluate(()=>location.hash='#account/notes');await expect(page.locator('#account-navigation a[href=\"#account/notes\"]')).toHaveAttribute('aria-current','page');await page.getByLabel('Journal folder',{exact:true}).fill('Private/Journal');await page.locator('#account-content').getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await page.evaluate(()=>location.hash='#account/notes');await expect(page.locator('#account-navigation a[href=\"#account/notes\"]')).toHaveAttribute('aria-current','page');await page.getByLabel('Journal folder',{exact:true}).fill('Private/Journal');await page.locator('#account-content').getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await returnToWorkspace(page);
   expect((await(await api('GET','/notes/resolve?path=Private%2FJournal%2F'+day+'.md')).json()).id).toBe(identity.id);expect((await(await api('GET','/day-labels/'+day)).json()).text).toBe('Independent label');
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9o9u4AAAAASUVORK5CYII=','base64');
   await api('PUT','/notes/files?path=Notes%2Fimage.png',png,{'Content-Type':'application/octet-stream','If-None-Match':'*'});
@@ -354,18 +354,18 @@ test('Notes can hide the configured journal without losing drafts or journal acc
   await page.getByLabel('Hide journal folder',{exact:true}).check();
   await page.getByLabel('Journal folder',{exact:true}).fill('Private/Journal');
   await page.locator('#account-content').getByRole('button',{name:'Save',exact:true}).click();
-  await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await returnToWorkspace(page);
   await expect(page.locator('#notes-body')).toHaveValue('Private unsaved draft');
   expect((await(await api('GET','/day-notes/'+day+'/content')).json()).body).toBe('Private unsaved draft');
   const results=await searchNotes(page,'file:2026');await expect(results.locator('[data-search-note]')).toHaveCount(0);await expect(results).toContainText('No matching notes.');
   await searchNotes(page,'file:Keep');await expect(results.locator('[data-search-note]')).toContainText('Notes/Keep.md');await results.locator('[data-search-note]').click();const popup=page.locator('#note-popup-editor');await expect(popup.locator('.ProseMirror')).toBeVisible();await popup.getByRole('button',{name:'Open in workspace',exact:true}).click();await expect(results).toBeHidden();
   await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await page.locator('[data-tab=notes]').click();
   await page.evaluate(()=>location.hash='#account/notes');await expect(page.locator('#account-navigation a[href=\"#account/notes\"]')).toHaveAttribute('aria-current','page');await expect(page.getByLabel('Hide journal folder',{exact:true})).toBeChecked();
-  await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await returnToWorkspace(page);
   await noteEntry(page.locator('#notes-navigation'),'Private').click();await expect(noteEntry(page.locator('#notes-navigation'),'Private/Journal')).toHaveCount(0);
   await page.locator('[data-tab=today]').click();await chooseTodayDate(page,day);await expect(page.locator('#today-journal-formatted')).toContainText('Private unsaved draft');
   await page.locator('[data-tab=notes]').click();await page.evaluate(()=>location.hash='#account/notes');await expect(page.locator('#account-navigation a[href=\"#account/notes\"]')).toHaveAttribute('aria-current','page');await page.getByLabel('Hide journal folder',{exact:true}).uncheck();
-  await page.locator('#account-content').getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await page.locator('#account-content').getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Notes settings saved.');await returnToWorkspace(page);
   await expect(noteEntry(page.locator('#notes-navigation'),'Private/Journal')).toBeVisible();
 });
 
@@ -732,7 +732,7 @@ test('Notes folder overwrite is optional, previews replacements and preserves fi
     const replaced=await(await api('GET','/notes/entries/'+original.id)).json(),added=await(await api('GET','/notes/resolve?path=Notes%2FNew.md')).json();
     expect(replaced.id).toBe(original.id);expect(replaced.createdAt).toBe(createdAt);expect(replaced.createdAtSource).toBe('ORIGINAL');expect(replaced.modifiedAt).toBe(modifiedAt);expect(added.createdAtSource).toBe('ADDED');expect(Date.parse(added.modifiedAt)).toBe(Date.parse(sourceModified));
     expect(await(await api('GET','/notes/entries/'+original.id+'/content')).text()).toBe(body);expect(await(await api('GET','/notes/entries/'+race.id+'/content')).text()).toBe('Concurrent server edit');expect(await(await api('GET','/notes/entries/'+excluded.id+'/content')).text()).toBe('Keep this file');
-    await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await page.locator('[data-tab=notes]').click();await noteEntry(page.locator('#notes-navigation'),'Notes').click();await noteEntry(page.locator('#notes-navigation'),'Notes/New.md').click();await expect(page.locator('.notes-timestamps')).toContainText('Added:');
+    await returnToWorkspace(page);await page.locator('[data-tab=notes]').click();await noteEntry(page.locator('#notes-navigation'),'Notes').click();await noteEntry(page.locator('#notes-navigation'),'Notes/New.md').click();await expect(page.locator('.notes-timestamps')).toContainText('Added:');
     await noteEntry(page.locator('#notes-navigation'),'Notes/Replace.md').click();await expect(page.locator('.notes-timestamps')).toContainText('Created:');
   }finally{await rm(root,{recursive:true,force:true});}
 });

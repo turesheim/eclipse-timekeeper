@@ -1,6 +1,6 @@
 import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
+import {openAccountMenu,returnToWorkspace} from './navigation.js';
 import {test, expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
@@ -58,11 +58,41 @@ test('My Account direct links, mobile layouts and Back navigation preserve runni
   await expect(page).toHaveURL(/#account\/password$/); await expect(page.getByLabel('Current password', {exact: true})).toBeVisible();
   await page.goBack(); await expect(page.getByLabel('Account username', {exact: true})).toHaveValue(user.username);
   await page.reload(); await ready(page); await expect(page.locator('#account-heading')).toHaveText('My Account');
-  await page.getByRole('link', {name: 'Back to time tracking', exact: true}).click();
+  await returnToWorkspace(page);
   await expect(page.locator('#workspace')).toBeVisible();
   const active = await (await browserRequest(page).get('/api/v1/work-sessions/active')).json(); expect(active.id).toBe(session.id);
   const current = await browserRequest(page).get('/api/v1/work-sessions/' + session.id);
   expect((await browserRequest(page).post(`/api/v1/work-sessions/${session.id}/stop`, {headers: {...headers, 'If-Match': current.headers().etag, 'Idempotency-Key': randomUUID()}})).ok()).toBeTruthy();
+});
+test('My Account keeps the workspace navigation on desktop and phone', async ({page, request}) => {
+  const user = await fresh(request); await login(page, user, '#account/profile'); await ready(page);
+  const shell = page.locator('#workspace-shell'), nav = page.locator('#workspace-navigation'), header = page.locator('.app-header');
+  const form = page.getByLabel('Display name (optional)', {exact: true}), notes = nav.getByRole('button', {name: 'Notes', exact: true});
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(shell).toHaveAttribute('data-navigation', width === 1440 ? 'side' : 'bottom');
+    await expect(nav).toBeInViewport();
+    await expect(notes).toBeInViewport();
+    await expect(nav.locator('[aria-current]')).toHaveCount(0);
+    await expect(page.getByRole('link', {name: 'Back to time tracking', exact: true})).toHaveCount(0);
+    const dock = await (width === 1440 ? header : nav).boundingBox();
+    expect(dock.y + dock.height).toBeCloseTo(900);
+    if (width === 1440) expect((await nav.boundingBox()).x).toBe(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await captureScreenshot(page, {path: `test-results/my-account-shell-${width}.png`});
+  }
+  const initialName = await form.inputValue();
+  await form.fill('Unsaved account draft');
+  page.once('dialog', dialog => dialog.dismiss()); await notes.focus(); await notes.press('Enter');
+  await expect(page).toHaveURL(/#account\/profile$/);
+  await expect(form).toHaveValue('Unsaved account draft');
+  await expect(page.locator('#workspace')).toBeHidden();
+  page.once('dialog', dialog => dialog.accept()); await notes.press('Enter');
+  await expect(page).toHaveURL(/#tracking$/);
+  await expect(page.locator('#notes-panel')).toBeVisible();
+  await expect(notes).toHaveAttribute('aria-current', 'page');
+  await expect(notes).toBeFocused();
+  await page.goBack(); await expect(form).toHaveValue(initialName);
 });
 test('profile drafts survive cancelled navigation and stale saves; blank display name uses username', async ({page, request}) => {
   const user = await fresh(request); await login(page, user, '#account/profile'); await ready(page);
