@@ -125,11 +125,16 @@ function mermaidBlock(node){
   preview.append(status,image);dom.append(preview);
   let timer,generation=0,source,width;
   const schedule=(value,force=false)=>{
-    if(value===source&&!force)return;source=value;const current=++generation;clearTimeout(timer);image.hidden=true;image.removeAttribute('src');
+    const changed=value!==source;
+    if(!changed&&!force)return;
+    source=value;const current=++generation;clearTimeout(timer);
+    // Keep the preview in the layout during a redraw. Removing it can remove
+    // a scrollbar, change the available width again and restart rendering.
+    if(changed){image.hidden=true;image.removeAttribute('src');}
     if(!value.trim()){status.textContent='';return;}
     if(new TextEncoder().encode(value).length>10000){status.textContent=t('markdown.mermaid_too_large');return;}
     if(/(?:https?:\/\/|data:|file:|javascript:)/i.test(value)){status.textContent=t('markdown.mermaid_external');return;}
-    status.textContent=t('markdown.mermaid_loading');
+    if(image.hidden)status.textContent=t('markdown.mermaid_loading');
     timer=setTimeout(async()=>{
       try{
         diagrams??=import(new URL('../mermaid/mermaid.js',import.meta.url).href);
@@ -144,7 +149,7 @@ function mermaidBlock(node){
         root.setAttribute('style',root.getAttribute('style')+';'+colors);
         image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(root));
         image.hidden=false;status.textContent='';
-      }catch{if(current===generation)status.textContent=t('markdown.mermaid_invalid');}
+      }catch{if(current===generation&&image.hidden)status.textContent=t('markdown.mermaid_invalid');}
     },300);
   };
   const theme=new MutationObserver(()=>schedule(source,true));

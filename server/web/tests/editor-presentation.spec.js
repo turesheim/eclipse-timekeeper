@@ -69,6 +69,42 @@ test('Mermaid shows only a diagram and code highlights preserve editable caret a
   await root.getByRole('button',{name:'Markdown source',exact:true}).click();await expect(root.locator('textarea').first()).toHaveValue(original);await root.getByRole('button',{name:'Formatted',exact:true}).click();await expect(diagram.locator('img')).toBeVisible();expect(await page.evaluate(()=>globalThis.presentation.value())).toBe(original);
 });
 
+test('Mermaid stays visible when displaying the preview changes its available width',async({page})=>{
+  // Reproduce a layout-affecting scrollbar on browsers that use overlay scrollbars.
+  await page.route('**/web/test-figure-gutter.css',route=>route.fulfill({
+    contentType:'text/css',
+    body:'#presentation-editor .ProseMirror:has(.markdown-mermaid-preview img[src]) { padding-inline-end: 26px; }'
+  }));
+  const source='```mermaid\nerDiagram\n  MEMBER {\n    int TEAM_ID PK, FK\n  }\n  TEAM ||--o{ MEMBER : "belongs to"\n```\n';
+  const root=await open(page,source),preview=root.locator('.markdown-mermaid-preview'),image=preview.locator('img');
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href='./test-figure-gutter.css';
+    stylesheet.onload=resolve;stylesheet.onerror=reject;document.head.append(stylesheet);
+  }));
+  await expect.poll(()=>image.evaluate(node=>node.naturalWidth)).toBeGreaterThan(0);
+  const initial=await image.evaluate(node=>{
+    const parent=node.closest('#presentation-editor');
+    parent.dataset.previewHidden='false';
+    new MutationObserver(records=>{
+      if(records.some(record=>record.oldValue===null))parent.dataset.previewHidden='true';
+    }).observe(node,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    return node.getAttribute('src');
+  });
+  const width=await preview.evaluate(node=>node.clientWidth);
+  await root.evaluate(node=>{node.style.width='560px';});
+  await expect.poll(()=>preview.evaluate(node=>node.clientWidth)).toBeLessThan(width);
+  // ER output can be byte-identical after resizing. Change the theme to
+  // verify that the displayed image also survives a distinguishable redraw.
+  await page.evaluate(()=>{
+    document.documentElement.dataset.theme='timekeeper-dark';
+    document.documentElement.dataset.bsTheme='dark';
+  });
+  await expect.poll(()=>image.evaluate((node,initial)=>!!node.getAttribute('src')&&node.src!==initial&&node.naturalWidth>0,initial)).toBe(true);
+  await expect(root).toHaveAttribute('data-preview-hidden','false');
+  await expect(preview.locator('[role=status]')).toBeEmpty();
+  expect(await page.evaluate(()=>globalThis.presentation.value())).toBe(source);
+});
+
 test('a final code block allows keyboard and pointer navigation to following prose',async({page})=>{
   for(const original of ['~~~shell\r\necho "$NAMESPACE"\r\n~~~\r\n','> ~~~shell\r\n> echo "$NAMESPACE"\r\n> ~~~\r\n'])for(const action of ['ArrowDown','ArrowRight','click']){
     const root=await open(page,original),code=root.locator('.markdown-code-block code'),rich=root.locator('.ProseMirror');
