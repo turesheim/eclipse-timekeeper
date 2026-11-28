@@ -456,6 +456,9 @@ fieldset label { display: flex; align-items: center; gap: .65rem; font-weight: 4
 .calendar-summary-swatch .client-color { display: flex; }
 .calendar-summary-swatch .client-color::before { width: 1em; height: 1em; }
 .calendar-summary-time { font-weight: 400; font-variant-numeric: tabular-nums; }
+.today-week-event-heading { display: flex; align-items: center; gap: .35em; }
+.today-week-event-heading > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.today-week-event-time { display: inline-flex; flex: none; }
 .calendar-work-summary .track-project-icons { flex-wrap: nowrap; overflow: hidden; }
 button.calendar-summary-card:hover, .calendar-session:hover, .calendar-planned:hover, .calendar-all-day-event:hover { background: var(--bs-tertiary-bg); color: var(--bs-body-color); border-color: var(--line); border-inline-start-color: var(--client-color, var(--accent)); }
 button.calendar-summary-card:disabled { opacity: .65; }

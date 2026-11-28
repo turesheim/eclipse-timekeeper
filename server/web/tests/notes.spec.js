@@ -27,6 +27,72 @@ async function setup(page,request){
   await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toBeVisible();return api;
 }
 
+for(const mode of ['Formatted','Markdown source'])test(`dropped images in ${mode} save at the pointer and reopen from a vault asset`,async({page,request})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const api=await setup(page,request),source='# Image drop\n\nFirst paragraph.\n\nSecond paragraph.\n';
+  const path='Notes/Drop sample.md';
+  const entry=await(await api('PUT','/notes/files?'+new URLSearchParams({path}),Buffer.from(source),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
+  await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');
+  await page.locator('[data-tab=notes]').click();
+  await noteEntry(page.locator('#notes-navigation'),'Notes').click();
+  await noteEntry(page.locator('#notes-navigation'),path).click();
+  const panel=page.locator('#notes-panel'),rich=panel.locator('.ProseMirror');
+  await expect(rich).toContainText('Second paragraph.');
+  const target=mode==='Formatted'?rich:await notesSource(page);
+  if(mode==='Formatted')await rich.locator('p').first().click();
+  else await target.evaluate(text=>{text.focus();text.setSelectionRange(0,0);});
+  const coords=await target.evaluate((node,mode)=>{
+    if(mode==='Formatted'){
+      const text=node.querySelector('p:last-of-type').firstChild;
+      const range=document.createRange();
+      range.setStart(text,0);range.collapse(true);
+      const rect=range.getBoundingClientRect();
+      return {x:rect.left+1,y:rect.top+rect.height/2};
+    }
+    const box=node.getBoundingClientRect(),style=getComputedStyle(node);
+    return {x:box.left+node.clientLeft+parseFloat(style.paddingLeft)+1,
+      y:box.top+node.clientTop+parseFloat(style.paddingTop)+4.5*parseFloat(style.lineHeight)};
+  },mode);
+  const file=[...await readFile(new URL('./fixtures/banner.png',import.meta.url))];
+  const drop=type=>target.evaluate((node,{coords,type,file})=>{
+    const dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(file)],'Planning.png',{type:'image/png'}));
+    const target=document.elementFromPoint(coords.x,coords.y);
+    if(!node.contains(target))throw new Error('The drop point must be within the editor');
+    return !target.dispatchEvent(new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true,clientX:coords.x,clientY:coords.y}));
+  },{coords,type,file});
+  expect(await drop('dragover')).toBe(true);
+  const marker=panel.locator('.markdown-drop-caret');
+  await expect(marker).toBeVisible();
+  const bounds=await marker.boundingBox();
+  expect(Math.abs(bounds.y+bounds.height/2-coords.y)).toBeLessThan(12);
+  await captureScreenshot(page,{path:`test-results/image-drop-${mode==='Formatted'?'formatted':'source'}.png`});
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const uploads='**/api/v1/notes/files?**';
+  await page.route(uploads,async route=>{await held;await route.continue();});
+  try{
+    expect(await drop('drop')).toBe(true);
+    await expect(marker).toBeHidden();
+    await expect(panel.locator('[role=status][aria-busy=true]').filter({hasText:'Uploading Planning.png'})).toBeVisible();
+  }finally{release();await page.unrouteAll({behavior:'wait'});}
+  if(mode==='Markdown source')await expect(target).toHaveValue(/First paragraph\.\n\n!\[Planning\.png\]\([^)]+\)Second paragraph\./);
+  else await expect(rich.getByRole('img',{name:'Planning.png',exact:true})).toBeVisible();
+  await saveMarkdown(panel);
+  const saved=await (await api('GET','/notes/entries/'+entry.id+'/content')).text();
+  expect(saved).toMatch(/First paragraph\.[\s\S]*!\[Planning\.png\]\(Planning\.png\)[\s\S]*Second paragraph\./);
+  await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');
+  await page.locator('[data-tab=notes]').click();
+  await expect(page.locator('#notes-navigation [role=tree]')).toHaveAttribute('aria-busy','false');
+  const savedEntry=noteEntry(page.locator('#notes-navigation'),path);
+  if(!await savedEntry.isVisible())await noteEntry(page.locator('#notes-navigation'),'Notes').click();
+  await savedEntry.click();
+  await panel.getByRole('button',{name:'Formatted',exact:true}).click();
+  const image=rich.getByRole('img',{name:'Planning.png',exact:true});
+  await expect(image).toBeVisible();
+  await expect.poll(()=>image.evaluate(node=>node.naturalWidth)).toBeGreaterThan(0);
+});
+
 for(const location of ['same tab','another tab'])test(`Pele diagrams repaint after a theme change from ${location}`,async({page,request,context})=>{
   const api=await setup(page,request),source='\uFEFF---\r\n# Keep imported metadata\r\ncustom: untouched\r\n---\r\n\r\n```mermaid\r\nflowchart LR\r\n A[Plan] --> B[Finish]\r\n```\r\n';
   const entry=await(await api('PUT','/notes/files?path=Notes%2FDiagram.md',Buffer.from(source),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();

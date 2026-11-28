@@ -13,7 +13,7 @@ tasks, calendar and notes.
   or another non-scrolling area to change weeks. The date controls also work
   on touch screens.
 - In **Calendar**, press and hold a day to add or edit its day note. Tap an
-  existing note label to edit it.
+  day’s note indicator to open it. Edit day labels in **Today**.
 - Tap your initials in the header to open **My Account**. The same row offers
   **Focus**, **About**, **Sign out**, and **Administration** when available.
   In Safari, **Add to Home Screen** creates a shortcut to the web client.

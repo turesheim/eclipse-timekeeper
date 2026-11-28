@@ -184,6 +184,7 @@ dialog.journal-dialog { overflow: auto; }
 [data-editor-cursor="solid"] { --markdown-caret-shape: block; }
 .markdown-editor [data-markdown-caret-fallback] { caret-color: transparent !important; }
 .markdown-caret { position: fixed; z-index: 2; pointer-events: none; user-select: none; background: currentColor; animation: markdown-caret-blink 1s step-end infinite; }
+.markdown-drop-caret { position: fixed; z-index: 3; width: 2px; background: var(--accent); pointer-events: none; }
 .markdown-caret[data-shape="solid"] { opacity: .5; }
 .markdown-caret-mirror { position: fixed; inset: 0 auto auto 0; height: auto; box-sizing: border-box; border: 0; visibility: hidden; pointer-events: none; user-select: none; }
 @keyframes markdown-caret-blink { 50% { opacity: 0; } }
@@ -216,6 +217,8 @@ dialog.journal-document-dialog > .journal-document-content { min-height: min(12r
 .journal-document-dialog > .dialog-actions [role="status"] { margin-inline-end: auto; }
 .week-note-heading > .btn-group { flex: none; }
 .week-note-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.day-note-window-actions { display: flex; flex: none; }
+.day-note-window-actions .btn { color: var(--bs-body-color); border: 0; background: transparent; }
 
 .note-client-line {display:flex;justify-content:flex-end;min-width:0;}
 .has-note-bookmark > .note-client-line {padding-inline-end:calc(48px + .75rem);}
