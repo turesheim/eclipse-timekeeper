@@ -32,6 +32,7 @@ class AccountHttpTest {
     private Browser browser(Response reply) {
         assertEquals(200,reply.statusCode(),reply.asString());String cookie=reply.header("Set-Cookie");assertTrue(cookie.contains("HttpOnly"));assertTrue(cookie.contains("Secure"));assertTrue(cookie.contains("SameSite=Lax"));
         assertFalse(reply.asString().contains(cookie.split(";",2)[0].split("=",2)[1]));assertEquals("no-store",reply.header("Cache-Control"));
+        assertEquals("\"cache\"",reply.header("Clear-Site-Data"));
         return new Browser(cookie.split(";",2)[0],reply.jsonPath().getString("csrf"),reply.jsonPath().getString("ownerId"));
     }
     @BeforeEach void clear() throws Exception {

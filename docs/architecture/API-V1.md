@@ -28,7 +28,9 @@ sharing endpoint. Administrator roles never grant another owner’s business dat
 New personal API tokens are returned once by their creation endpoint; token
 secrets never appear in resource DTOs, URLs, logs, errors or change notifications.
 Web requests may instead use the HttpOnly Secure cookie; unsafe cookie requests
-require the memory-only CSRF value returned by `/auth/session`.
+require the memory-only CSRF value returned by `/auth/session`. Successful browser
+sign-in responses include `Clear-Site-Data: "cache"` so the reloaded web interface
+uses fresh assets. Cookies and browser storage are preserved.
 
 `POST /auth/password` accepts `newPassword` and exactly one of `currentPassword`
 or `proof`. Obtain a passkey proof through `/auth/passkeys/proof/options` with
