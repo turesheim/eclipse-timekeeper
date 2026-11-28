@@ -33,6 +33,8 @@ database baseline.
 
 - Unified image, diagram, vault asset and file insertion in the shared note
   editor, and opened embedded diagram editing directly from the pencil (#751).
+- Added image drops at the pointer position in formatted and Markdown source
+  notes, with an insertion marker and upload status (#760).
 
 - Made embedded draw.io diagrams easier to edit and reuse across notes, with
   a resizable editor, shared captions and an existing diagram picker (#745).
