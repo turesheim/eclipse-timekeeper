@@ -1,8 +1,10 @@
 import {setLocale,applyTranslations} from './i18n.js';
 import {installTooltips} from './tooltips.js';
+import {resumeSignInRefresh,finishSignInRefresh} from './sign-in-refresh.js';
 installTooltips();
 window.addEventListener('timekeeper-theme-options',()=>applyTranslations());
 applyTranslations();
+resumeSignInRefresh();
 
 // Load the account preference before evaluating UI modules: their static option
 // lists and error messages then start in the same language as the document.
@@ -26,7 +28,8 @@ try {
 } catch { /* Public sign-in remains available with the browser's language. */ }
 applyTranslations();
 const entry=document.querySelector('script[data-timekeeper-entry]').dataset.timekeeperEntry;
-await import(entry);
+try {await import(entry);}
+catch (error) {finishSignInRefresh();throw error;}
 
 // Reports and Administration also refresh account sizes when
 // returning to the tab. The API pins the owner so a switched/expired session

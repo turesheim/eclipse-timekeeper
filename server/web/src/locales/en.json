@@ -192,6 +192,8 @@
   "ui.modified_source_55f866": " (modified source)",
   "ui.your_activities": "Your activities",
   "ui.refreshing": "Refreshing…",
+  "ui.refreshing_dagsverk": "Refreshing Dagsverk",
+  "ui.refreshing_dagsverk_description": "We’re refreshing the interface and loading your data. Please wait…",
   "ui.up_to_date": "Up to date",
   "ui.no_clients_yet": "No clients yet",
   "ui.add_a_client_to_organize_projects_and_work_sessions": "Add a client to organize projects and work sessions.",

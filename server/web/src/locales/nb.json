@@ -192,6 +192,8 @@
   "ui.modified_source_55f866": " (endret kildekode)",
   "ui.your_activities": "Dine aktiviteter",
   "ui.refreshing": "Oppdaterer …",
+  "ui.refreshing_dagsverk": "Oppdaterer Dagsverk",
+  "ui.refreshing_dagsverk_description": "Vi oppdaterer grensesnittet og laster inn dataene dine. Vent litt …",
   "ui.up_to_date": "Oppdatert",
   "ui.no_clients_yet": "Ingen kunder ennå",
   "ui.add_a_client_to_organize_projects_and_work_sessions": "Legg til en kunde for å organisere prosjekter og arbeidsøkter.",
