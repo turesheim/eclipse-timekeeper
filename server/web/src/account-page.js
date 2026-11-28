@@ -3,16 +3,16 @@ import { settingsView } from './settings-view.js';
 import { node, link } from './account-ui.js';
 import { createArchiveDownloads } from './archive-download.js';
 const $ = (id) => document.getElementById(id);
-let context = null,generation = 0,view = null,acceptedHash = '';
+let context = null,generation = 0,navigation = 0,view = null,acceptedHash = '';
 function disposeView() {for (const cleanup of view?.cleanup || []) cleanup();view = null;}
 function route() {return location.hash === '#main-content' ? acceptedHash : location.hash;}
-function restoreRoute() {history.pushState(null, '', location.pathname + location.search + acceptedHash);}
+function writeRoute(hash) {if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);}
 function canLeave() {
   if (view?.busy) {$('account-error').textContent = i18nText("ui.wait_for_the_current_change_to_finish_before_navigating");return false;}
   return !view?.dirty.size || window.confirm(i18nText("ui.discard_unsaved_account_changes"));
 }
 export function closeAccount() {
-  ++generation;context?.archiveDownloads.close();context = null;disposeView();acceptedHash = '';
+  ++generation;++navigation;context?.archiveDownloads.close();context = null;disposeView();acceptedHash = '';
   $('account-page').hidden = true;$('account-content').replaceChildren();$('account-navigation').replaceChildren();
   $('account-error').replaceChildren();$('account-heading').textContent = '';$('account-identity').textContent = '';$('users-link').hidden = true;
 }
@@ -22,11 +22,27 @@ export async function connectAccount(session, account, signOut, updateAccount, r
   $('users-link').hidden = !account.administrator || !account.permissions?.includes('write');
   await show(route(), false);
 }
-async function show(hash, ask = true) {
-  if (!context) return;
-  if (ask && !canLeave()) {restoreRoute();return;}
-  const before=context;if(ask&&context.beforeNavigate&&!await context.beforeNavigate()){restoreRoute();return;}if(context!==before)return;
-  if (document.querySelector('dialog[open]')) {restoreRoute();return;}
+export function markActiveWorkspaceTab() {
+  const workspace = $('workspace');
+  for (const button of $('workspace-view-links').querySelectorAll('[data-tab]')) {
+    const selected = !workspace.hidden && button.dataset.tab === workspace.dataset.view;
+    button.classList.toggle('active', selected);
+    if (selected) button.setAttribute('aria-current', 'page');else button.removeAttribute('aria-current');
+  }
+}
+export async function returnToWorkspace(button) {
+  if (!$('workspace').hidden) return true;
+  if (!await show('#tracking', true, button)) return false;
+  writeRoute('#tracking');
+  return true;
+}
+async function show(hash, ask = true, focus = $('workspace-navigation')) {
+  if (!context) return false;
+  const requested = ++navigation;
+  if (ask && !canLeave()) {writeRoute(acceptedHash);return false;}
+  const allowed = !ask || !context.beforeNavigate || await context.beforeNavigate();
+  if (requested !== navigation) return false;
+  if (!allowed || document.querySelector('dialog[open]')) {writeRoute(acceptedHash);return false;}
   if (hash === '#administration' || hash.startsWith('#users')) {
     const legacy = /^#users(?:\/(?:new|[A-Za-z0-9_-]{1,1100}))?$/.test(hash) ? hash : '';
     location.assign('/admin/' + legacy);return;
@@ -38,8 +54,8 @@ async function show(hash, ask = true) {
   $('account-content').replaceChildren();$('account-error').replaceChildren();$('account-navigation').replaceChildren();
   $('account-content').setAttribute('aria-busy', 'false');
   $('workspace').hidden = page !== 'tracking';$('account-page').hidden = page === 'tracking';
-  view = null;
-  if (page === 'tracking') {$('workspace-navigation').focus();return;}
+  markActiveWorkspaceTab();
+  if (page === 'tracking') {focus.focus();return true;}
   $('account-heading').textContent = i18nText("ui.my_account");
   $('account-identity').textContent = i18nText("ui.signed_in_as_your_work_data_is_private_to_your_account", { value0: scope.account.username || scope.account.displayName });
   $('account-heading').focus();

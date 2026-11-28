@@ -1,7 +1,7 @@
 import {chooseTodayDate} from './today-calendar.js';
 import {tooltipFor} from './tooltips.js';
 import {captureScreenshot} from './screenshots.js';
-import {setTheme} from './navigation.js';
+import {setTheme,returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -237,7 +237,7 @@ test('the independent holiday setting persists across languages and devices and 
   const user=await fresh(request),first=await context(browser,'en-US'),second=await context(browser,'nb-NO');
   async function account(page) {await page.locator('#account-menu summary').click();await page.locator('#account').click();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');}
   async function choose(page,value) {await page.getByLabel('Holiday country',{exact:true}).selectOption(value);await page.getByRole('button',{name:'Save holidays',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Holiday settings saved.');}
-  async function track(page,month) {await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill(month);await trackingReady(page);}
+  async function track(page,month) {await returnToWorkspace(page);await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill(month);await trackingReady(page);}
   try {
     const page=await first.newPage();await signIn(page,user);const api=await ownApi(page),work=await seed(api),before=await api('GET','/work-sessions/'+work.id);
     await account(page);await choose(page,'NO');await expect(page.locator('html')).toHaveAttribute('lang','en-US');

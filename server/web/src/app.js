@@ -10,6 +10,7 @@ import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
+import { markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
 import { icon, iconButton, projectIcon } from './icons.js';
 import { WeekCalendar } from './calendar.js';
@@ -224,21 +225,25 @@ async function tab(name) {
   if (name === 'track') track.show();else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
-  for (const item of document.querySelectorAll('[data-tab]')) {
-    item.classList.toggle('active', item.dataset.tab === name);
-    if (item.dataset.tab === name) item.setAttribute('aria-current', 'page');else item.removeAttribute('aria-current');
-  }
+  markActiveWorkspaceTab();
   if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
 }
-for (const node of document.querySelectorAll('[data-tab]')) node.addEventListener('click', () => tab(node.dataset.tab));
+for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
+  const workspace = $('workspace'), returning = workspace.hidden;
+  if (returning && !await returnToWorkspace(button)) return;
+  if (!returning || workspace.dataset.view !== button.dataset.tab) await tab(button.dataset.tab);
+});
 
 const desktopNavigation=matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)');
 const navigationToggle=$('workspace-nav-toggle');
 const paintNavigation=()=>{
   const wide=desktopNavigation.matches,expanded=navigationToggle.getAttribute('aria-expanded')==='true';
-  $('workspace').dataset.navigation=wide?'side':'bottom';
-  $('workspace').classList.toggle('workspace-nav-expanded',expanded);
-  if(!wide&&document.activeElement===navigationToggle)$('workspace-navigation').querySelector('[aria-current="page"]')?.focus();
+  $('workspace-shell').dataset.navigation=wide?'side':'bottom';
+  $('workspace-shell').classList.toggle('workspace-nav-expanded',expanded);
+  if(!wide&&document.activeElement===navigationToggle){
+    const nav=$('workspace-navigation');
+    (nav.querySelector('[aria-current="page"]')||nav).focus();
+  }
   navigationToggle.hidden=!wide;
   iconButton(navigationToggle,expanded?'layout-sidebar-inset':'layout-sidebar',i18nText(expanded?'ui.collapse_navigation':'ui.expand_navigation'));
 };
@@ -273,7 +278,7 @@ const auth = authentication({
     $('week-date').value = dateInZone(Date.now(), profile.zoneId);
     today.initialize(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),profile.zoneId));
     await tab('today');
-    $('startup').hidden = true;$('login').hidden = true;$('workspace').hidden = false;$('session').hidden = false;$('sync-status').hidden = false;
+    $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
     try {
       await refresh();
     } catch (error) {
@@ -301,7 +306,7 @@ const auth = authentication({
     deleteCandidate = null;$('editor-delete-confirm').close();$('editor').close();$('fields').replaceChildren();$('editor-error').textContent = '';$('editor-notice').textContent = '';
     for (const id of ['clients', 'projects', 'labels', 'activities', 'days']) $(id).replaceChildren();
     for (const id of ['owner', 'status', 'active-title', 'active-details', 'work-session-current', 'work-session-state', 'work-session-elapsed', 'zone-caption', 'week-total']) $(id).textContent = '';
-    $('startup').hidden = !restoring;$('login').hidden = restoring;$('workspace').hidden = true;$('session').hidden = true;$('sync-status').hidden = true;$('account-menu').open = false;$('remember-notice').textContent = '';
+    $('startup').hidden = !restoring;$('login').hidden = restoring;$('workspace-shell').hidden = true;$('workspace').hidden = true;$('session').hidden = true;$('sync-status').hidden = true;$('account-menu').open = false;$('remember-notice').textContent = '';
     tab('today');
   }
 });

@@ -33,6 +33,8 @@ database baseline.
 
 - Unified image, diagram, vault asset and file insertion in the shared note
   editor, and opened embedded diagram editing directly from the pencil (#751).
+- Added image drops at the pointer position in formatted and Markdown source
+  notes, with an insertion marker and upload status (#760).
 
 - Made embedded draw.io diagrams easier to edit and reuse across notes, with
   a resizable editor, shared captions and an existing diagram picker (#745).
@@ -45,9 +47,13 @@ database baseline.
   container image (#761).
 - Added ISO week numbers to the monthly Calendar, with direct access to saved
   weekly journal notes (#743).
+- Simplified the daily note popup with icon-only window controls and kept day
+  labels editable in Today (#768).
 
 - Showed events by day and tasks by deadline while editing a weekly note in
   Today, with the daily work-session list hidden (#738).
+- Replaced time ranges in Today’s weekly event list with compact clock icons
+  and kept the exact times available by tooltip and to screen readers (#769).
 - Matched Today’s spacing below the active tracking card to Calendar (#744).
 - Kept phone journal formatting applied to the selected text when opening Note tools.
 - Added activity-based tracking with editable start and end times, improved
@@ -99,6 +105,7 @@ database baseline.
   and committed change notifications across connected clients.
 - Added browser account setup, sign-in, personal API tokens and email recovery,
   plus server/web clients grouping projects and work sessions.
+- Kept the workspace toolbar and navigation available in My Account (#765).
 - Added note, tip, important, warning and caution callouts to the wiki editor’s
   formatting toolbar (#714).
 - Preserved password-change confirmation when another browser request receives

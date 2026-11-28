@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {calendarWeek,calendarPieces,calendarAnchor,calendarRange,shiftSession,shiftSessionDays,pasteSession,sameSession,calendarTaskBlocks,calendarLanes} from '../src/calendar-model.js';
 import {instantNanos,nanosInstant} from '../src/model.js';
+import {clockFace} from '../src/event-time-icon.js';
 
 test('calendar shows seven local days with distinct repeated slots and noninteractive missing times',()=>{
   const fall=calendarWeek('2026-10-19','Europe/Oslo');
@@ -81,4 +82,19 @@ test('drag-created ranges normalize either direction and resolve real instants a
     {date:'2026-03-29',row:spring.rows.indexOf('02:30/0')}),/does not occur/);
   const skipped=calendarWeek('2011-12-26','Pacific/Apia');
   assert.throws(()=>calendarRange(skipped,{date:'2011-12-29',row:0},{date:'2011-12-30',row:0}),/date does not exist/);
+});
+
+
+test('weekly event clock follows local wall time and uses the elapsed duration for full faces',()=>{
+  const zone='Europe/Oslo',face=(start,end)=>clockFace(start,end,zone);
+  assert.deepEqual(face('2026-05-04T11:00:00Z','2026-05-04T12:00:00Z'),{
+    kind:'range',path:'M 8 8 L 11.5 1.9378 A 7 7 0 0 1 14.0622 4.5 Z'
+  });
+  assert.deepEqual(face('2026-05-04T21:50:00Z','2026-05-04T22:25:00Z'),{
+    kind:'range',path:'M 8 8 L 7.3899 1.0266 A 7 7 0 0 1 9.5151 1.1659 Z'
+  });
+  assert.match(face('2026-05-04T07:00:00Z','2026-05-04T14:00:00Z').path,/A 7 7 0 1 1/);
+  assert.deepEqual(face('2026-05-04T06:00:00Z','2026-05-04T18:00:00Z'),{kind:'full'});
+  assert.deepEqual(face('2026-05-04T10:00:00Z'),{kind:'point',position:[8,2.3]});
+  assert.deepEqual(face('2026-05-04T10:00:00Z','2026-05-04T10:00:00Z'),{kind:'point',position:[8,2.3]});
 });

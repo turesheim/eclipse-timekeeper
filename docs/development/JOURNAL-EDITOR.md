@@ -19,7 +19,7 @@ tab's proposed account-time-zone default, date navigation and Calendar return
 contract are useful requirements for a future independent Journal workspace;
 they are not partially implemented as a separate destination in this change.
 
-The short day label remains a dedicated field above the Markdown body. A
+Edit the short day label in the dedicated field in Today. A
 separate `journal-text` icon indicates a populated body even without a label;
 `journal-plus` offers creation when there is no body. The label badge retains
 its own visual meaning. No journal operation changes timed work or totals.

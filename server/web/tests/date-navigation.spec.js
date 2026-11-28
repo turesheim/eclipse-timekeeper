@@ -36,7 +36,7 @@ for(const locale of ['en-GB','nb-NO'])test(`date controls share selection, navig
     for(const width of [1440,320]){
       await page.setViewportSize({width,height:900});
       // The media-query change updates navigation after the viewport resize.
-      if(width===320)await expect(page.locator('#workspace')).toHaveAttribute('data-navigation','bottom');
+      if(width===320)await expect(page.locator('#workspace-shell')).toHaveAttribute('data-navigation','bottom');
       for(const theme of ['timekeeper','timekeeper-dark']){
         await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);
         await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),{message:`${tab}, ${theme}, ${width}px`}).toBe(true);

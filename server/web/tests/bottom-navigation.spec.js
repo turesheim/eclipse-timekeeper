@@ -3,7 +3,7 @@ import {resolvedLength} from './style-metrics.js';
 import {captureScreenshot} from './screenshots.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {openAccountMenu,openAbout,setTheme,workspaceDockSelector} from './navigation.js';
+import {openAccountMenu,openAbout,setTheme,workspaceDockSelector,returnToWorkspace} from './navigation.js';
 
 test('bottom navigation keeps every view accessible, stationary and clear of content at compact widths',async({page,browserName})=>{
   await page.setViewportSize({width:320,height:844});
@@ -49,8 +49,9 @@ test('bottom navigation keeps every view accessible, stationary and clear of con
   await page.setViewportSize({width:390,height:844});await openAbout(page);
   const aboutAudit=await new AxeBuilder({page}).include('#server-info').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(aboutAudit.violations).toEqual([]);
   await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Account menu',exact:true})).toBeFocused();
-  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(bar).not.toBeVisible();
-  await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();await expect(bar).toBeVisible();
+  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(bar).toBeVisible();
+  await expect(bar.locator('[aria-current]')).toHaveCount(0);
+  await returnToWorkspace(page);await expect(bar).toBeVisible();
   await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(bar).not.toBeVisible();await expect(page.locator('#sync-status')).not.toBeVisible();
 });
 

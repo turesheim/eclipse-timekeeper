@@ -1,6 +1,6 @@
 import {expect} from '@playwright/test';
 
-export const workspaceDockSelector='body:has(#workspace[data-navigation=side]:not([hidden])) > .app-header, #workspace[data-navigation=bottom]:not([hidden]) > #workspace-navigation';
+export const workspaceDockSelector='body:has(#workspace-shell[data-navigation=side]:not([hidden])) > .app-header, #workspace-shell[data-navigation=bottom]:not([hidden]) > #workspace-navigation';
 
 export async function navigateView(page,name){
   if(['clients','projects'].includes(name)){
@@ -14,12 +14,19 @@ export async function navigateView(page,name){
     await expect(page.locator(`#${name}-panel`)).toBeVisible();
     await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');return;
   }
-  if(new URL(page.url()).hash.startsWith('#account'))await page.locator('#account-page a[href="#tracking"]').click();
+  await page.locator(`#workspace-navigation [data-tab=${name}]`).click();
   await expect(page.locator('#workspace')).toBeVisible();
   await expect(page.locator('#account-page')).toBeHidden();
-  await page.locator(`[data-tab=${name}]`).click();
   await expect(page.locator(`[data-tab=${name}]`)).toHaveAttribute('aria-current','page');
   await expect(page.locator(`#${name}-panel`)).toHaveJSProperty('hidden',false);
+}
+
+export async function returnToWorkspace(page) {
+  const view=await page.locator('#workspace').getAttribute('data-view');
+  const buttons=page.locator('#workspace-navigation');
+  const previous=buttons.locator(`[data-tab="${view}"]`);
+  await (await previous.count()?previous:buttons.locator('[data-tab=today]')).click();
+  await expect(page.locator('#workspace')).toBeVisible();
 }
 
 export async function openAccountMenu(page) {
@@ -40,7 +47,7 @@ export async function setTimeZone(page, zone) {
   await page.getByLabel('Time zone',{exact:true}).fill(zone);
   await page.getByRole('button',{name:'Save time zone',exact:true}).click();
   await expect(page.locator('#account-content')).toContainText('Time zone saved.');
-  await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await returnToWorkspace(page);
 }
 
 export async function setDurationFormat(page, value) {
@@ -48,7 +55,7 @@ export async function setDurationFormat(page, value) {
   await page.getByRole('link',{name:'My Account',exact:true}).click();
   await expect(page.locator('#account-content #duration-format')).toBeVisible();
   await page.getByLabel('Duration format',{exact:true}).selectOption(value);
-  await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  await returnToWorkspace(page);
 }
 
 export async function openThemeSettings(page){
@@ -56,7 +63,7 @@ export async function openThemeSettings(page){
   if(await page.locator('#account-menu').getAttribute('open')===null)await page.locator('#account-menu > summary').click();await page.locator('#account').click();await expect(page.locator('#account-content #theme')).toBeVisible();
 }
 export async function setTheme(page,value){
-  await openThemeSettings(page);await page.locator('#theme').selectOption(value);await page.locator('#account-page a[href="#tracking"]').click();await expect(page.locator('#workspace')).toBeVisible();
+  await openThemeSettings(page);await page.locator('#theme').selectOption(value);await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();
 }
 export async function expandProjectClient(page,clientId) {
   const toggle=page.locator(`#projects tbody[data-client-id="${clientId}"] .projects-client-toggle`);

@@ -1044,6 +1044,7 @@
   "markdown.attachment": "Attachment",
   "markdown.uploading": "Uploading attachment…",
   "markdown.upload_failed": "The attachment could not be uploaded. Try again.",
+  "markdown.unsupported_image": "Use a PNG, JPEG, GIF or WebP image.",
   "markdown.asset_too_large": "Attachments can be at most 5 MB.",
   "day_labels.stale": "The day label changed elsewhere. Your draft is kept; review the saved label before trying again.",
   "week_notes.delete_confirm": "Delete the saved weekly note for {{week}} and discard unsaved note changes? This also removes it from WebDAV clients.",
