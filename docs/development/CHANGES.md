@@ -41,6 +41,8 @@ database baseline.
   2026-09 and Java 21.
 - Moved the main navigation to a collapsible left sidebar on desktop, with
   search, sync status and the account menu in a bottom bar (#713).
+- Bundled the embedded desktop guide and its screenshot in the Dagsverk
+  container image (#761).
 - Added ISO week numbers to the monthly Calendar, with direct access to saved
   weekly journal notes (#743).
 
