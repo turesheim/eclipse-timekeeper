@@ -12,7 +12,7 @@ export async function clickNoteAction(page,scope,name){
     return;
   }
   if(id==='notes-panel'){
-    const action=page.locator('#notes-main-actions').getByRole('button',{name,exact:true});
+    const action=page.locator('#notes-main-actions').getByRole('button',{name,exact:true,includeHidden:true});
     if(await action.count()){await action.click();return;}
   }
   await(await noteActions(page,scope)).getByRole('menuitem',{name,exact:true}).click();
