@@ -131,6 +131,10 @@ def main():
         with urlopen(base + '/web/', timeout=3) as response:
             client.assertIn(b'id="login-form"', response.read())
             client.assertIn("frame-ancestors 'none'", response.headers.get('Content-Security-Policy', ''))
+        with urlopen(base + '/web/guide/user/DESKTOP.md', timeout=3) as response:
+            client.assertIn(b'# Use Dagsverk in a desktop browser', response.read())
+        with urlopen(base + '/web/guide/assets/screenshots/desktop-guide-navigation.png', timeout=3) as response:
+            client.assertEqual(b'\x89PNG\r\n\x1a\n', response.read(8))
         for member in ('api-1', 'api-2'):
             for asset in ('', 'app.js', 'api.js', 'model.js', 'style.css', 'favicon.svg'):
                 compose('exec', '-T', member, 'curl', '-fsS', '-o', '/dev/null',
