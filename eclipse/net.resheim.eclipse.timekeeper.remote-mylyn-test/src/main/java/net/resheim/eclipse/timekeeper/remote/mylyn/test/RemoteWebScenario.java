@@ -39,7 +39,11 @@ final class RemoteWebScenario {
             var manual=api.activities(taskQuery).activities().getFirst();assertEquals(start,manual.start());assertEquals(Optional.of(end),manual.end());assertEquals(Set.of(label.id()),manual.labelIds());
             assertEquals(Duration.ofNanos(1),api.activities(taskQuery).total());
             awaitSnapshot(task);awaitCalendarZone(zone);awaitReport(taskQuery,Duration.ofNanos(1));
-            var bot=new SWTWorkbenchBot();var tree=bot.viewByTitle("Workweek").bot().treeWithId("workweek-editor-tree");
+            var bot=new SWTWorkbenchBot();
+            var workweek=bot.viewByTitle("Workweek").bot();
+            // The retained view may still show the previous week after changing account zones.
+            workweek.dateTime().setDate(Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant()));
+            var tree=workweek.treeWithId("workweek-editor-tree");
             awaitTree(project,task);
             liveNativeLabel(peer,api,prefix);
             RemoteTestSupport.waitFor(()->{try {return tree.getTreeItem(project.name()).getNode(task.summary()).expand().getNode(manual.summary())!=null;}catch(RuntimeException loading) {return false;}},"Browser interval was not rendered in installed Workweek");
