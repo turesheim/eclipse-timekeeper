@@ -5,7 +5,7 @@ import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
 import {tooltipFor} from './tooltips.js';
-import {setTheme,openAccountMenu} from './navigation.js';
+import {setTheme} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 const token=process.env.TIMEKEEPER_WEB_TOKEN;
@@ -78,7 +78,7 @@ test('shared hints update dynamically and clear when leaving the weekly journal 
   await dialog.getByRole('button',{name:'Markdown source',exact:true}).click();await expect(page.locator('#weekly-journal-body')).toHaveValue(/"Authored title"/);
   page.on('dialog',prompt=>prompt.accept());
   await close.click();await expect(dialog).not.toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await expect(page.getByRole('tooltip')).toHaveCount(0);
 });
 
 test('tooltips wait before opening and calendar descriptions render safe web links',async({page})=>{

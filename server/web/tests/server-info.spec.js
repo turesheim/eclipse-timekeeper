@@ -22,7 +22,7 @@ test('About identifies the project and bundled libraries with complete local lic
   const api=browserRequest(page),identity=await(await api.get('/api/v1/auth/session')).json(),profile=await api.get('/api/v1/me');
   expect((await api.put('/api/v1/me',{data:{zoneId:(await profile.json()).zoneId,holidayCountry:'GB'},headers:{'If-Match':profile.headers().etag,'X-CSRF-Token':identity.csrf}})).status()).toBe(200);
   await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');
-  await expect(page.locator('#track-zone')).toHaveCount(0);await expect(page.locator('#account-menu #theme')).toHaveCount(0);await expect(page.locator('#account-menu-items > :last-child')).toHaveAttribute('id','about-open');
+  await expect(page.locator('#track-zone')).toHaveCount(0);await expect(page.locator('#account-actions > :last-child')).toHaveAttribute('id','sign-out');
   await openAbout(page);const dialog=page.locator('#server-info');await expect(page.locator('#about-holidays')).toContainText('United Kingdom');await expect(dialog.getByRole('link',{name:'date-holidays data and license',exact:true})).toHaveAttribute('href','/web/assets/date-holidays/LICENSE');
   await expect(page.locator('#about-title')).toBeFocused();
   await expect(dialog).toContainText('Copyright © 2014–2026 Torkild U. Resheim');
@@ -49,7 +49,7 @@ test('About identifies the project and bundled libraries with complete local lic
   for(const link of await dialog.locator('a').all()) {await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');}
   expect(outside).toEqual([]);
   await page.setViewportSize({width:1440,height:1400});await captureScreenshot(page,{path:'test-results/about-references-desktop.png',fullPage:true});
-  await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(page.locator('#account-menu summary')).toBeFocused();
+  await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(page.locator('#about-open')).toBeFocused();
 });
 
 test('About follows the saved Norwegian language and remains accessible in every theme on mobile',async({page,request})=>{
@@ -57,7 +57,7 @@ test('About follows the saved Norwegian language and remains accessible in every
   expect((await api.put('/api/v1/me',{data:{zoneId:(await profile.json()).zoneId,locale:'nb-NO'},headers:{'If-Match':profile.headers().etag,'X-CSRF-Token':identity.csrf}})).status()).toBe(200);
   await page.reload();await expect(page.locator('#status')).toHaveText('Oppdatert');await page.setViewportSize({width:390,height:844});
   for(const theme of ['timekeeper','timekeeper-dark']) {
-    await setTheme(page,theme);await page.locator('#account-menu > summary').click();
+    await setTheme(page,theme);
     await page.locator('#about-open').click();const dialog=page.locator('#server-info');
     await expect(dialog.getByRole('heading',{name:'Om Dagsverk',exact:true})).toBeVisible();
     await expect(dialog.getByRole('link',{name:'Kildekode',exact:true})).toBeVisible();
@@ -66,6 +66,6 @@ test('About follows the saved Norwegian language and remains accessible in every
     expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     if(theme==='timekeeper')await captureScreenshot(page,{path:'test-results/about-references-mobile.png',fullPage:false});
-    await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(page.locator('#account-menu summary')).toBeFocused();
+    await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(page.locator('#about-open')).toBeFocused();
   }
 });

@@ -9,7 +9,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {captureScreenshot} from './screenshots.js';
-import {setTheme,openAccountMenu,openThemeSettings} from './navigation.js';
+import {setTheme,openThemeSettings} from './navigation.js';
 import {browserRequest} from './browser-request.js';
 import {appendEditorText} from './editor-interactions.js';
 
@@ -472,7 +472,7 @@ test('journal wikilinks resolve CVE filenames and show the target document path'
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await captureScreenshot(page,{path:`test-results/notes-document-path-${width}.png`});
   }
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('.notes-footer .notes-document-path')).toBeEmpty();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('.notes-footer .notes-document-path')).toBeEmpty();
 });
 
 test('journal wikilinks retain legacy heading aliases while displaying filename titles',async({page,request})=>{
@@ -638,7 +638,7 @@ test('event search finds calendar details without creating a note and keeps the 
   let release,arrive,completed=false;const held=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{arrive=resolve;});
   await page.route('**/api/v1/notes/search/calendar/*',async route=>{const response=await route.fetch();arrive();await held;try{await route.fulfill({response});}catch{}finally{completed=true;}});
   try{
-    await result.click();await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(()=>completed).toBe(true);await expect(page.locator('#calendar-search-popup-editor')).toBeHidden();await expect(page.locator('#workspace')).not.toContainText(location);
+    await result.click();await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(()=>completed).toBe(true);await expect(page.locator('#calendar-search-popup-editor')).toBeHidden();await expect(page.locator('#workspace')).not.toContainText(location);
   }finally{release();await page.unrouteAll({behavior:'wait'});}
 });
 
@@ -646,7 +646,7 @@ test('a delayed search cannot display the signed-out account in a new session',a
   const api=await setup(page,request),entry=await(await api('PUT','/notes/files?path=Notes%2FPrivate.md',Buffer.from('Private owner result.'),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   let release,arrive;const held=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{arrive=resolve;});
   await page.route('**/api/v1/notes/search?*',async route=>{if(new URL(route.request().url()).searchParams.get('q')!=='private')return route.continue();arrive();await held;try{await route.fulfill({headers:{'X-Timekeeper-Owner':Buffer.from(entry.ownerId).toString('base64url')},json:{snapshot:'old',items:[{entry,excerpt:{text:'Private owner result.',highlights:[]}}]}});}catch{}});
-  try{const panel=await searchNotes(page,'private');await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(async()=>{const reply=await browserRequest(page).get('/api/v1/notes/search?q=different');return reply.status();},{timeout:30000}).toBe(200);await searchNotes(page,'different');await expect(panel).toContainText('No matching notes.');await expect(panel).not.toContainText('Private owner result.');await expect(page.locator('#owner')).toBeVisible();}
+  try{const panel=await searchNotes(page,'private');await started;await panel.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();await setup(page,request);release();await expect.poll(async()=>{const reply=await browserRequest(page).get('/api/v1/notes/search?q=different');return reply.status();},{timeout:30000}).toBe(200);await searchNotes(page,'different');await expect(panel).toContainText('No matching notes.');await expect(panel).not.toContainText('Private owner result.');await expect(page.locator('#owner')).toBeVisible();}
   finally{release();await page.unrouteAll({behavior:'wait'});}
 });
 

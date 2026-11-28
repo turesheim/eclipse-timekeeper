@@ -8,6 +8,9 @@ database baseline.
 
 ### Highlights
 
+- Moved My Account, Focus, Administration, About and Sign out to the main
+  toolbar, with account initials and a visible active Focus (#766).
+
 - Consolidated date navigation in Today’s mini calendar, with a Today button
   and access to daily and weekly journals on desktop and phones (#753).
 

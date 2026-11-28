@@ -3,7 +3,6 @@ import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
 import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
 
 async function createUser(request) {
   const username = 'typography-' + randomUUID().slice(0, 8), password = 'Private typography test passphrase';
@@ -94,7 +93,7 @@ test('account typography persists in another browser and stays isolated when sig
     const other = await otherContext.newPage();await signIn(other, user);
     await expect(other.locator('html')).toHaveCSS('font-size', '18px');await expect(editor(other)).toHaveValue(css);
     const second = await createUser(request);
-    await openAccountMenu(page);await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+    await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await expect(page.locator('#login')).toBeVisible();await expect(page.locator('html')).toHaveCSS('font-size', '14px');
     await signIn(page, second);await expect(page.locator('html')).toHaveCSS('font-size', '14px');
     expect((await profile(page)).typographyCss).toBeNull();

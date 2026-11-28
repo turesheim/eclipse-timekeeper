@@ -69,7 +69,7 @@ test('Notes outline and main actions retain read-only guards and clear headings 
     await reader.goto('/web/');await reader.locator('#auth-mode').selectOption('token');await reader.locator('#token').fill(token.token);await reader.locator('#login-form button[type=submit]').click();await expect(reader.locator('#status')).toHaveText('Up to date');await reader.locator('[data-tab=notes]').click();const navigation=reader.locator('#notes-navigation');await navigation.getByRole('button',{name:'Notes',exact:true}).click();await noteEntry(navigation,'Notes/Layout.md').click();
     await expect(reader.locator('#notes-contents').getByRole('button',{name:'Readable section',exact:true})).toBeVisible();await reader.locator('#notes-contents').getByRole('button',{name:'Readable section',exact:true}).click();await expect(reader.locator('#notes-formatted .ProseMirror')).not.toBeEditable();
     for(const name of ['Associate with client or project','Delete file or folder','Rename or move'])await expect(reader.locator('#notes-main-actions').getByRole('button',{name,exact:true})).toBeDisabled();
-    expect((await api('GET','/notes/entries/'+entry.id+'/content')).headers().etag).toBe(before.headers().etag);await reader.locator('#account-menu > summary').click();await reader.locator('#sign-out').click();await expect(reader.locator('#workspace')).toBeHidden();await expect(reader.locator('#notes-contents ol > li')).toHaveCount(0);
+    expect((await api('GET','/notes/entries/'+entry.id+'/content')).headers().etag).toBe(before.headers().etag);await reader.locator('#sign-out').click();await expect(reader.locator('#workspace')).toBeHidden();await expect(reader.locator('#notes-contents ol > li')).toHaveCount(0);
   }finally{await context.close();}
 });
 

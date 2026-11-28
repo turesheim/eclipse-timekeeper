@@ -2,7 +2,7 @@ import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {openAccountMenu,returnToWorkspace} from './navigation.js';
+import {returnToWorkspace} from './navigation.js';
 import {localDateTime} from '../src/model.js';
 import {randomUUID} from 'node:crypto';
 
@@ -28,7 +28,7 @@ test('saved account zone applies to new editors while hidden reports refresh',as
     const now=Date.now();session=await (await api('POST','/work-sessions',{clientId:client.id,summary:'Confirmed time zone',start:new Date(now-7200000).toISOString(),end:new Date(now-3600000).toISOString()})).json();
     await page.goto('/web/');await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(process.env.TIMEKEEPER_WEB_TOKEN);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-    await page.locator('[data-tab=calendar]').click();await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();
+    await page.locator('[data-tab=calendar]').click();await page.getByRole('link',{name:'My Account',exact:true}).click();
     await expect(page.getByLabel('Time zone',{exact:true})).toHaveValue('America/New_York');
     let written=false,waiting=false;const blocked=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/me',async route=>{
@@ -50,32 +50,38 @@ test('saved account zone applies to new editors while hidden reports refresh',as
   }
 });
 
-test('compact account navigation supports touch, keyboard, account settings and sign-out',async({page})=>{
-  await page.setViewportSize({width:390,height:844});await page.goto('/web/');
-  await expect(page.locator('#account-menu')).not.toBeVisible();
-  await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(process.env.TIMEKEEPER_WEB_TOKEN);
+for(const administrator of [true,false])test(`account controls are directly reachable at 320 px for ${administrator?'administrators':'standard accounts'}`,async({page,request})=>{
+  const username='compact-toolbar-'+randomUUID().slice(0,8),password='Private toolbar fixture passphrase';
+  const create=await request.post('/api/v1/admin/users',{headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`},data:{username,password,displayName:'Sigrid Marie Åsen',email:username+'@example.invalid',administrator}});
+  expect(create.status()).toBe(201);
+  await page.setViewportSize({width:320,height:844});await page.goto('/web/');
+  const account=page.getByRole('link',{name:'My Account',exact:true}),focus=page.getByRole('button',{name:/^Focus(?:,|$)/}),
+    admin=page.getByRole('link',{name:'Administration',exact:true}),signOut=page.getByRole('button',{name:'Sign out',exact:true}),about=page.getByRole('button',{name:'About',exact:true});
+  await expect(account).toBeHidden();
+  await page.locator('#auth-mode').selectOption('login');await page.locator('#username').fill(username);await page.locator('#password').fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-  const toggle=page.getByRole('button',{name:'Account menu',exact:true}),menu=page.locator('#account-menu');
-  const account=(await (await browserRequest(page).get('/api/v1/auth/account')).json());
-  for(const width of [320,390,1280]) {
-    await page.setViewportSize({width,height:844});
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    const header=await page.locator('.app-header').boundingBox();expect(header.height).toBeLessThanOrEqual(80);
-    await toggle.focus();await page.keyboard.press('Enter');await expect(menu).toHaveAttribute('open','');
-    await page.keyboard.press('Tab');await expect(page.getByRole('combobox',{name:'Focus area',exact:true})).toBeFocused();
-    await expect(page.locator('#focus-select')).toContainText('No focus');
-    await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'My Account',exact:true})).toBeFocused();
-    if(account.administrator) await expect(page.getByRole('link',{name:'Administration',exact:true})).toBeVisible();
-    else await expect(page.getByRole('link',{name:'Administration',exact:true})).not.toBeVisible();
-    await page.keyboard.press('Escape');await expect(menu).not.toHaveAttribute('open','');await expect(toggle).toBeFocused();
-    await toggle.click();await page.locator('#workspace-navigation').click();await expect(menu).not.toHaveAttribute('open','');
+  await expect(page.getByRole('button',{name:'Account menu',exact:true})).toHaveCount(0);
+  await expect(account.locator('#owner')).toHaveAttribute('data-initials','SÅ');
+  for(const action of [account,focus,about,signOut,...(administrator?[admin]:[])]){
+    await expect(action).toBeInViewport();
+    const box=await action.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);
+    expect(await action.evaluate(node=>!!node.closest('.app-header'))).toBe(true);
   }
-  await page.setViewportSize({width:390,height:844});await openAccountMenu(page);
+  if(!administrator)await expect(admin).toBeHidden();
+  await expect(page.locator('#workspace-navigation').getByRole('button',{name:/^Focus(?:,|$)/})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await focus.focus();await focus.press('Enter');await expect(focus).toHaveAttribute('aria-expanded','true');
+  const selector=page.getByRole('combobox',{name:'Focus area',exact:true});
+  await expect(selector).toBeVisible();await expect(selector).toContainText('No focus');
+  await selector.press('Escape');await expect(selector).toBeHidden();await expect(focus).toBeFocused();
+  await about.click();await expect(page.getByRole('dialog',{name:'About Dagsverk',exact:true})).toBeVisible();
+  await page.keyboard.press('Escape');await expect(about).toBeFocused();
   const audit=await new AxeBuilder({page}).include('.app-header').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();expect(audit.violations).toEqual([]);
-  await captureScreenshot(page,{path:'test-results/account-menu-mobile.png',fullPage:true});
-  await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(menu).not.toHaveAttribute('open','');
-  await expect(page.getByRole('heading',{name:'Time zone',exact:true})).toBeVisible();await expect(page.getByLabel('Time zone',{exact:true})).toBeVisible();
-  await expect(page.locator('.app-header')).not.toContainText('Time zone');
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login')).toBeVisible();
-  await expect(menu).not.toBeVisible();await expect(menu).not.toHaveAttribute('open','');
+  await captureScreenshot(page,{path:`test-results/account-toolbar-mobile-${administrator?'admin':'standard'}.png`});
+  await account.click();await expect(page.getByRole('heading',{name:'Time zone',exact:true})).toBeVisible();
+  await page.getByLabel('Time zone',{exact:true}).fill('America/New_York');
+  page.once('dialog',dialog=>dialog.dismiss());await signOut.click();
+  await expect(page.getByLabel('Time zone',{exact:true})).toHaveValue('America/New_York');
+  page.once('dialog',dialog=>dialog.accept());await signOut.click();await expect(page.locator('#login')).toBeVisible();
+  await expect(account).toBeHidden();
 });

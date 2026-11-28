@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
 const rootToken=process.env.TIMEKEEPER_WEB_TOKEN;
 const origin=()=>new URL(process.env.TIMEKEEPER_WEB_URL).origin;
 test.beforeAll(async({request})=>{
@@ -27,7 +26,7 @@ async function account(page,request) {
   const client=await own(page,'POST','/clients',{name:'Private client',color:'#176653'});expect(client.status()).toBe(201);
   const project=await own(page,'POST','/projects',{name:'Archive project',clientId:(await client.json()).id});expect(project.status()).toBe(201);
   const session=await own(page,'POST','/work-sessions',{projectId:(await project.json()).id,summary:'Exact private notes',start:'2026-10-16T06:00:00.123456789Z',end:'2026-10-16T07:00:00.987654321Z'});expect(session.status()).toBe(201);
-  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Your data',exact:true}).click();
+  await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Your data',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Download my data',exact:true})).toBeVisible();return {username,password,session:await session.json()};
 }
 async function download(page) {
@@ -96,13 +95,12 @@ test('portability: the prepared archive survives navigation, reload and sign-in 
     const archive=await waiting;
     expect(archive.suggestedFilename()).toMatch(/^timekeeper-account-\d{4}-\d{2}-\d{2}\.zip$/);
     expect(await archive.failure()).toBeNull();expect(exports).toBe(1);
-    await openAccountMenu(page);
     await page.getByRole('button',{name:'Sign out',exact:true}).click();
     await expect(page.locator('#login-form')).toBeVisible();
     expect((await browserRequest(page).get(url)).status()).toBe(401);
     await page.locator('#auth-mode').selectOption('login');await page.locator('#username').fill(username);await page.locator('#password').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-    await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await data.click();
+    await page.getByRole('link',{name:'My Account',exact:true}).click();await data.click();
     await expect(downloadLink).toHaveAttribute('href',url);
 
     await prepare.click();await expect(downloadLink).not.toHaveAttribute('href',url);await expect(downloadLink).toBeVisible();
@@ -170,7 +168,7 @@ test('portability: a ZIP above 256 MiB is fingerprinted and starts uploading whi
 });
 test('portability: read-only sessions can download repeatedly while restore stays disabled',async({page})=>{
   await page.goto('/web/');await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(process.env.TIMEKEEPER_WEB_READ_TOKEN);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
-  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Your data',exact:true}).click();await expect(page.getByRole('button',{name:'Review archive',exact:true})).toBeDisabled();
+  await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('link',{name:'Your data',exact:true}).click();await expect(page.getByRole('button',{name:'Review archive',exact:true})).toBeDisabled();
   await download(page);await expect(page.getByRole('button',{name:'Prepare archive',exact:true})).toBeEnabled();
   const previous=await page.getByRole('link',{name:'Download archive',exact:true}).getAttribute('href');await download(page);
   expect(await page.getByRole('link',{name:'Download archive',exact:true}).getAttribute('href')).not.toBe(previous);

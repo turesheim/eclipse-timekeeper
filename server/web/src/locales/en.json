@@ -1199,6 +1199,8 @@
   "calendar.include_todos": "Tasks supplied by a specialized task feed",
   "calendar.error.CALENDAR_EMPTY_SELECTION": "Select calendar events, to-do items, or both.",
   "focus.title": "Focus areas",
+  "focus.control": "Focus",
+  "focus.control_selection": "Focus, {{selection}}",
   "focus.area": "Focus area",
   "focus.none": "No focus",
   "focus.add": "Add focus area",

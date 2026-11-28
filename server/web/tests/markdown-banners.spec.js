@@ -6,7 +6,6 @@ import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
 import {noteEntry} from './note-entry.js';
 import {appendEditorText,saveMarkdown} from './editor-interactions.js';
-import {openAccountMenu} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 import {monthCalendar} from '../src/month-model.js';
 
@@ -115,7 +114,7 @@ for(const destination of ['linked note','another day','another account'])test('a
       lookups++;if(lookups!==1)return route.continue();const response=await route.fetch();lookupStarted=true;await lookupGate;await route.fulfill({response}).catch(()=>{});
     });
     await link.click();await link.dispatchEvent('mouseleave');await link.evaluate(node=>node.blur());await expect.poll(()=>lookupStarted).toBe(true);releaseMetadata();await expect(banner(root).locator('img')).toHaveAttribute('src',/^blob:/);
-    if(destination==='another day')await chooseTodayDate(page,'2026-11-17');else if(destination==='another account'){await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,date);}releaseLookup();
+    if(destination==='another day')await chooseTodayDate(page,'2026-11-17');else if(destination==='another account'){await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,date);}releaseLookup();
     if(destination==='linked note'){await expect(page.locator('#notes-document-title')).toHaveText(target);await expect(page.locator('#notes-formatted')).toContainText('Resolved after metadata capture.');expect(lookups).toBeGreaterThan(1);}
     else{await expect(selectedJournal(page)).toHaveAttribute('data-date',destination==='another account'?date:'2026-11-17');await expect(page.locator('#today-journal-formatted .ProseMirror')).toHaveText('');expect(lookups).toBe(1);await expect(page.locator('#notes-panel')).toBeHidden();}
   }finally{releaseWeather();releaseMetadata();releaseLookup();await page.unrouteAll({behavior:'wait'});}
@@ -206,7 +205,7 @@ for(const destination of ['another day','another account'])test('late automatic 
   const profile=await api('GET','/me');await api('PUT','/me',{zoneId:'Europe/Oslo',weatherLocation:{latitude:63.43,longitude:10.39}},{'If-Match':profile.headers().etag});
   try{
     await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await chooseTodayDate(page,date);await started;
-    if(destination==='another day')await chooseTodayDate(page,'2026-12-01');else{await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,'2026-12-01');}
+    if(destination==='another day')await chooseTodayDate(page,'2026-12-01');else{await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();await fresh(page,request);await chooseTodayDate(page,'2026-12-01');}
     release();const root=page.locator('#today-note-editor');await expect(banner(root).locator('img')).toHaveAttribute('src','/web/assets/seasonal/v2/winter-snow.png');await expect(root.locator('.banner-forecast li')).toHaveCount(0);expect((await(await api('GET','/day-entries/'+date)).json()).version).toBe(0);
   }finally{release();}
 });
@@ -258,7 +257,7 @@ for(const destination of ['another note','another account'])test('a late banner 
     await openNote(page,'Notes/A.md');await started;await expect(banner(page.locator('#notes-panel'))).toBeHidden();
     if(destination==='another note')await openNote(page,'Notes/B.md');
     else{
-      await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
+      await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.locator('#login-form')).toBeVisible();
       const second=await fresh(page,request);await second.put('Notes/B.md','# Second account\n');await openNote(page,'Notes/B.md');
     }
     release();await done;await expect(page.locator('#notes-formatted')).toContainText(destination==='another note'?'Another note':'Second account');await expect(banner(page.locator('#notes-panel'))).toBeHidden();await expect(banner(page.locator('#notes-panel')).locator('img')).toHaveCount(0);

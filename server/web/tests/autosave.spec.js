@@ -45,7 +45,7 @@ test('Notes saves periodically and before document, tab, account and sign-out na
   await body.fill('Saved on document navigation');await noteEntry(page.locator('#notes-navigation'),second.path).click();await expect(page.locator('#notes-document-title')).toHaveText(second.path.split('/').at(-1).replace(/\.md$/i,''));expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe('Saved on document navigation');
   await notesSource(page);await body.fill('Saved on tab navigation');await page.locator('[data-tab=today]').click();await expect(page.locator('#today-panel')).toBeVisible();expect(await(await api('GET','/notes/entries/'+second.id+'/content')).text()).toBe('Saved on tab navigation');
   await page.locator('[data-tab=notes]').click();await body.fill('Saved before account settings');await page.evaluate(()=>location.hash='#account/profile');await expect(page.locator('#account-page')).toBeVisible();expect(await(await api('GET','/notes/entries/'+second.id+'/content')).text()).toBe('Saved before account settings');
-  await returnToWorkspace(page);await body.fill('Saved before logout');await page.locator('#account-menu > summary').click();await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();
+  await returnToWorkspace(page);await body.fill('Saved before logout');await page.locator('#sign-out').click();await expect(page.locator('#login')).toBeVisible();
 });
 
 test('typing during a slow autosave remains editable and navigation waits for the newest draft',async({page,request})=>{

@@ -108,6 +108,31 @@ p { margin-block: .5rem; }
 .account-menu-items { position: absolute; inset-inline-end: 0; top: calc(100% + .5rem); z-index: 1050; width: 14rem; max-width: calc(100vw - 2rem); max-height: calc(100dvh - 1rem); overflow: auto; overscroll-behavior: contain; padding: .4rem; background: white; border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 .5rem 1rem rgb(0 0 0 / .12); }
 .account-menu-items > :is(a,button) { display: flex; align-items: center; width: 100%; min-height: 2.75rem; padding: .5rem .75rem; text-align: start; text-decoration: none; }
 #owner { margin-right: .5rem; overflow-wrap: anywhere; }
+.workspace-account-group { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.workspace-account-control {
+  display: flex; align-items: center; justify-content: center; gap: .5rem;
+  min-width: var(--control-target-size); min-height: var(--control-target-size);
+  padding: .25rem; border-radius: var(--bs-border-radius); color: var(--bs-body-color);
+}
+.workspace-account-control:hover { color: var(--accent); background: var(--bs-tertiary-bg); }
+.workspace-account-control:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.workspace-account-control .account-control-label { display: none; }
+#account #owner {
+  display: grid; place-items: center; width: 2rem; height: 2rem; margin: 0; flex: none;
+  border-radius: 50%; background: var(--accent); color: #fff; font-size: .875rem; font-weight: 700;
+}
+#account #owner::before { content: attr(data-initials); }
+.workspace-focus { position: relative; min-width: 0; }
+.workspace-focus > summary { list-style: none; cursor: pointer; }
+.workspace-focus > summary::-webkit-details-marker { display: none; }
+.workspace-focus[data-active=true] > summary { background: var(--accent); color: #fff; }
+.workspace-focus .account-menu-items { inset-inline: auto 0; }
+@media (max-width: 1050px) {
+  .app-header:has(.workspace-account:not([hidden]) .workspace-account-group) { flex-wrap: wrap; }
+  .app-header #session.workspace-account { flex: 1 0 100%; max-width: 100%; gap: .25rem; justify-content: space-between; }
+  .workspace-focus .account-menu-items { inset-inline: 0 auto; }
+}
+.app-header #session.workspace-account:not(:has(.workspace-account-group)) { display: none; }
 main { max-width: 1380px; padding: 1.5rem; margin: auto; }
 .skip-link { position: absolute; z-index: 10; left: 1rem; top: -10rem; background: #fff; padding: .75rem; }
 .skip-link:focus { top: .5rem; }
@@ -162,11 +187,6 @@ body:has(#workspace-shell[data-navigation=side]:not([hidden])) > .app-header {
   border-block: 1px solid var(--line);
   border-block-end: 0;
 }
-body:has(#workspace-shell[data-navigation=side]:not([hidden])) .account-menu-items {
-  --account-menu-opens-up: 1;
-  top: auto;
-  bottom: calc(100% + .5rem + (var(--workspace-nav-height) - 2.75rem) / 2);
-}
 #workspace-shell[data-navigation=side] > .workspace-nav {
   inset: 0 auto var(--workspace-nav-height) 0;
   width: var(--workspace-rail-width);
@@ -201,6 +221,11 @@ body:has(#workspace-shell[data-navigation=side]:not([hidden])) .account-menu-ite
 }
 #workspace-shell[data-navigation=side] .nav-label { overflow-wrap: anywhere; }
 #workspace-nav-toggle { align-self: flex-start; flex-shrink: 0; }
+#workspace-shell[data-navigation=side] .workspace-account-group { flex-direction: column; flex-wrap: nowrap; align-items: stretch; flex-shrink: 0; }
+#workspace-shell[data-navigation=side] #workspace-view-links { flex: 1; align-content: start; min-height: 0; }
+#workspace-shell[data-navigation=side] .workspace-focus .account-menu-items { inset: 0 auto auto calc(100% + .5rem); }
+#workspace-shell[data-navigation=side].workspace-nav-expanded .workspace-account-control { justify-content: flex-start; padding-inline: .75rem; text-align: start; }
+#workspace-shell[data-navigation=side].workspace-nav-expanded .account-control-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toolbar, .today-layout { --toolbar-top-spacing: .5rem; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-block: var(--toolbar-top-spacing) 1rem; }
 .toolbar h2, .toolbar .hint { margin-bottom: .25rem; }

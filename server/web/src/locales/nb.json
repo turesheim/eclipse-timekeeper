@@ -1199,6 +1199,8 @@
   "calendar.include_todos": "Oppgaver fra et eget oppgaveabonnement",
   "calendar.error.CALENDAR_EMPTY_SELECTION": "Velg kalenderhendelser, gjøremål eller begge deler.",
   "focus.title": "Fokusområder",
+  "focus.control": "Fokus",
+  "focus.control_selection": "Fokus, {{selection}}",
   "focus.area": "Fokusområde",
   "focus.none": "Uten fokus",
   "focus.add": "Legg til fokusområde",

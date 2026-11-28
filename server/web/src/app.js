@@ -10,7 +10,7 @@ import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
-import { markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
+import { canLeaveAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
 import { icon, iconButton, projectIcon } from './icons.js';
 import { WeekCalendar } from './calendar.js';
@@ -38,17 +38,24 @@ import {desktopGuide} from './desktop-guide.js';
 import {renderMarkdown} from './assets/milkdown/markdown-preview.js';
 
 const $ = (id) => document.getElementById(id);
-accountMenu($('account-menu'));
+const focusMenu=$('workspace-focus');
+accountMenu(focusMenu);
+const accountInitials=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+function paintAccount(account){
+  const words=(account.displayName?.trim()||account.username?.trim()||'').split(/\s+/u).filter(Boolean);
+  const initials=words.length>1?[words[0],words.at(-1)]:words;
+  $('owner').dataset.initials=initials.map(word=>accountInitials.segment(word).containing(0).segment).join('').toLocaleUpperCase(getLocale());
+}
 const closeDesktopGuide = desktopGuide($('desktop-guide-open'), $('desktop-guide'));
 $('about-open').addEventListener('click', () => openAbout($('server-info'),snapshot?.profile.data.holidayCountry));
 $('about-close').addEventListener('click', () => $('server-info').close());
-$('server-info').addEventListener('close', () => {if (!$('session').hidden) $('account-menu').querySelector('summary').focus();});
+$('server-info').addEventListener('close', () => {if (!$('session').hidden) $('about-open').focus();});
 let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false;
 let reportController = null;
 let editor = null,deleteCandidate = null,selectedActivity = null,selectedDay = null;
 let focusId = '';
 let watchSession = null;
-let accountName = '',canWrite = false;
+let canWrite = false;
 let serverInfoRequest = 0;
 let snapshotAt = 0,activeAsOf = 0n;
 const collapsed = new Set(),expandedClients = new Set(),legacyRenderKeys = new Map();
@@ -240,6 +247,13 @@ const paintNavigation=()=>{
   const wide=desktopNavigation.matches,expanded=navigationToggle.getAttribute('aria-expanded')==='true';
   $('workspace-shell').dataset.navigation=wide?'side':'bottom';
   $('workspace-shell').classList.toggle('workspace-nav-expanded',expanded);
+  const account=$('account-tools'),actions=$('account-actions');
+  const destination=$(wide?'workspace-nav-items':'session');
+  if(account.parentElement!==destination){
+    const active=document.activeElement,restore=account.contains(active)||actions.contains(active);
+    destination.prepend(account);destination.append(actions);
+    if(restore)active.focus({preventScroll:true});
+  }
   if(!wide&&document.activeElement===navigationToggle){
     const nav=$('workspace-navigation');
     (nav.querySelector('[aria-current="page"]')||nav).focus();
@@ -255,7 +269,7 @@ navigationToggle.addEventListener('click',()=>{
 paintNavigation();
 
 const auth = authentication({
-  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents(),
+  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canLeaveAccount(),
   beforeNavigate:async()=>{++calendarNavigation;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents())return false;notePopup.close(true);calendarSearchPopup.close(true);return true;},
   renderFocus:view=>renderFocusSettings(view,()=>refresh().catch(()=>{})),
   renderCalendars:view=>calendar.subscriptions.mount(view),
@@ -270,7 +284,7 @@ const auth = authentication({
     view.cleanup.add(()=>{panel.hidden=true;$('account-labels-home').append(panel);});
   },
   async connect(session, account) {
-    api = session;accountName = account.displayName;canWrite = account.permissions.includes('write');
+    api = session;paintAccount(account);canWrite = account.permissions.includes('write');
     const profileReply = await session.initializeTimeZone(), profile = profileReply.data;
     if (session !== api) return;
     window.timekeeperTypography?.receive(profileReply);editorPreferences.connect(session,error=>auth.clear(errorText(error)));
@@ -288,7 +302,7 @@ const auth = authentication({
     }
     startWatch(session);
   },
-  updateAccount(account) {accountName = account.displayName;},
+  updateAccount:paintAccount,
   refreshProfile: (profile) => {
     // The preference write is already committed. New editors must use that
     // confirmed zone even while hidden reports are still being refreshed.
@@ -299,14 +313,15 @@ const auth = authentication({
     editorPreferences.reset();
     undoNotice.clear();
     refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;
-    ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;accountName = '';
+    ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
+    focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
     $('server-info').close();
     ++calendarNavigation;closeDesktopGuide();calendar.reset();track.reset();today.reset();notes.reset();recentNotes.reset();noteSearch.reset();notePopup.reset();calendarSearchPopup.reset();calendarSearchWorkspace.reset();tasks.reset();collapsed.clear();expandedClients.clear();legacyRenderKeys.clear();showRetiredClients.checked=false;canWrite = false;
     $('period-announcement').textContent = '';
     deleteCandidate = null;$('editor-delete-confirm').close();$('editor').close();$('fields').replaceChildren();$('editor-error').textContent = '';$('editor-notice').textContent = '';
     for (const id of ['clients', 'projects', 'labels', 'activities', 'days']) $(id).replaceChildren();
     for (const id of ['owner', 'status', 'active-title', 'active-details', 'work-session-current', 'work-session-state', 'work-session-elapsed', 'zone-caption', 'week-total']) $(id).textContent = '';
-    $('startup').hidden = !restoring;$('login').hidden = restoring;$('workspace-shell').hidden = true;$('workspace').hidden = true;$('session').hidden = true;$('sync-status').hidden = true;$('account-menu').open = false;$('remember-notice').textContent = '';
+    $('startup').hidden = !restoring;$('login').hidden = restoring;$('workspace-shell').hidden = true;$('workspace').hidden = true;$('session').hidden = true;$('sync-status').hidden = true;$('remember-notice').textContent = '';
     tab('today');
   }
 });
@@ -490,6 +505,10 @@ function paintFocus(){
   const choices=[{id:'',name:i18nText('focus.none')},...areas],key=JSON.stringify(choices.map(({id,name})=>({id,name})));
   if(selector.dataset.choices!==key){selector.replaceChildren();for(const area of choices){const option=element('option',area.name);option.value=area.id;selector.append(option);}selector.dataset.choices=key;}
   selector.value=focusId;
+  const name=selector.selectedOptions[0]?.textContent||i18nText('focus.none');
+  $('focus-selection').textContent=name;
+  focusMenu.querySelector('summary').setAttribute('aria-label',i18nText('focus.control_selection',{selection:name}));
+  focusMenu.dataset.active=String(!!focusId);
 }
 const showRetiredClients=element('input');showRetiredClients.id='show-retired-clients';showRetiredClients.type='checkbox';showRetiredClients.className='form-check-input me-2';
 const retiredFilter=element('label',undefined,'form-check-label');retiredFilter.append(showRetiredClients,element('span',i18nText('clients.show_retired')));$('add-client').before(retiredFilter);
@@ -505,7 +524,6 @@ function render() {
   updateNoteClientDirectory(api,snapshot.clients,snapshot.revision,snapshot.projects);configureSnippets(snapshot.profile.data);
   paintFocus();
   const s = focusedSnapshot(snapshot,currentFocus()),zone = s.profile.data.zoneId;
-  $('owner').textContent = accountName;
   $('zone-caption').textContent = `${s.dates.first} – ${addDays(s.dates.first, 6)} · ${zone}`;
   const active = s.active.data;
   $('active-title').closest('.tracking').dataset.active = String(!!active);

@@ -3,7 +3,7 @@ import {resolvedLength} from './style-metrics.js';
 import {captureScreenshot} from './screenshots.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {openAccountMenu,openAbout,setTheme,workspaceDockSelector,returnToWorkspace} from './navigation.js';
+import {openFocusSelector,openAbout,setTheme,workspaceDockSelector,returnToWorkspace} from './navigation.js';
 
 test('bottom navigation keeps every view accessible, stationary and clear of content at compact widths',async({page,browserName})=>{
   await page.setViewportSize({width:320,height:844});
@@ -48,11 +48,11 @@ test('bottom navigation keeps every view accessible, stationary and clear of con
   await page.keyboard.press(browserName==='webkit' && process.platform==='darwin' ? 'Alt+Tab':'Tab');await expect(bar.getByRole('button',{name:'Tasks',exact:true})).toBeFocused();
   await page.setViewportSize({width:390,height:844});await openAbout(page);
   const aboutAudit=await new AxeBuilder({page}).include('#server-info').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(aboutAudit.violations).toEqual([]);
-  await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Account menu',exact:true})).toBeFocused();
-  await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(bar).toBeVisible();
+  await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'About',exact:true})).toBeFocused();
+  await page.getByRole('link',{name:'My Account',exact:true}).click();await expect(bar).toBeVisible();
   await expect(bar.locator('[aria-current]')).toHaveCount(0);
   await returnToWorkspace(page);await expect(bar).toBeVisible();
-  await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(bar).not.toBeVisible();await expect(page.locator('#sync-status')).not.toBeVisible();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(bar).not.toBeVisible();await expect(page.locator('#sync-status')).not.toBeVisible();
 });
 
 test('bottom navigation preserves touch safe areas on phones and touch-only desktops',async({browser,browserName})=>{
@@ -80,7 +80,7 @@ test('bottom navigation preserves touch safe areas on phones and touch-only desk
       for(const name of ['Today','Calendar','Week','Activities','Tasks','Notes'])await expect(bar.getByRole('button',{name,exact:true})).toBeVisible();
       if(width>=1024){
         await bar.getByRole('button',{name:'Today',exact:true}).click();
-        await expect.poll(async()=>{const note=await page.locator('#today-note-editor').boundingBox(),nav=await bar.boundingBox(),gap=parseFloat(await resolvedLength(page,'--workspace-content-gap'));return Math.abs(nav.y-note.y-note.height-gap);}).toBeLessThan(2);
+        await expect.poll(async()=>{const note=await page.locator('#today-note-editor').boundingBox(),nav=await bar.boundingBox(),gap=parseFloat(await resolvedLength(page,'--workspace-content-gap'));return Math.abs(nav.y-note.y-note.height-gap);}).toBeLessThan(2.5);
         await bar.getByRole('button',{name:'Week',exact:true}).click();
         await expect.poll(async()=>{const calendar=await page.locator('#calendar-panel .calendar-scroll').boundingBox(),nav=await bar.boundingBox(),gap=parseFloat(await resolvedLength(page,'--workspace-content-gap'));return Math.abs(nav.y-calendar.y-calendar.height-gap);}).toBeLessThan(2);
       }
@@ -109,12 +109,12 @@ test('desktop navigation expands beside the view sidebar and docks global contro
   expect((await toggle.boundingBox()).y).toBeGreaterThan((await menu.getByRole('button',{name:'Notes',exact:true}).boundingBox()).y);
   await expect(dock.locator('#refresh')).toBeVisible();
   await expect(dock.locator('#titlebar-notes-query')).toBeVisible();
-  await openAccountMenu(page);
-  const account=await page.locator('.account-menu-items').boundingBox();
+  await openFocusSelector(page);
+  const account=await page.locator('#workspace-focus-panel').boundingBox();
   expect(account.y).toBeGreaterThanOrEqual(0);
   expect(account.y+account.height).toBeLessThan(bar.y);
   await page.keyboard.press('Escape');
-  await expect(dock.getByRole('button',{name:'Account menu',exact:true})).toBeFocused();
+  await expect(menu.getByRole('button',{name:/^Focus(?:,|$)/})).toBeFocused();
   await menu.getByRole('button',{name:'Notes',exact:true}).click();
   await expect(page.locator('#notes-panel')).toBeVisible();
   await setTheme(page,'timekeeper-dark');

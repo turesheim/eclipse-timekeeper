@@ -4,7 +4,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu} from './navigation.js';
+import {openFocusSelector} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
 
 async function login(page,user){
@@ -13,7 +13,11 @@ async function login(page,user){
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.locator('#status')).toHaveText('Up to date');
   await expect(page.locator('#focus-settings')).toBeVisible();
 }
-async function selectFocus(page,label){await openAccountMenu(page);await page.locator('#focus-select').selectOption({label});await page.getByRole('button',{name:'Account menu',exact:true}).click();}
+async function selectFocus(page,label){
+  await openFocusSelector(page);await page.locator('#focus-select').selectOption({label});
+  const control=page.getByRole('button',{name:/^Focus(?:,|$)/});
+  await expect(control).toHaveAccessibleName(`Focus, ${label}`);await control.click();
+}
 
 test('focus areas filter every client view, totals and separately loaded calendar events without losing work',async({page,request})=>{
   test.setTimeout(90000);

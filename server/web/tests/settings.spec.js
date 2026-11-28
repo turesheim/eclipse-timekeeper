@@ -1,6 +1,6 @@
 import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
-import {openAccountMenu,returnToWorkspace} from './navigation.js';
+import {returnToWorkspace} from './navigation.js';
 import {test, expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
@@ -19,7 +19,7 @@ async function login(page, user, hash = '') {
   await page.locator('#login-form').getByLabel('Username', {exact: true}).fill(user.username);
   await page.getByLabel('Password', {exact: true}).fill(user.password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect(page.locator('#owner')).toHaveText(user.displayName || user.username);
+  await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
   await expect(page.locator('#status')).toHaveText(/^(Up to date|Administration ready\.|Administration unavailable\.)$/);
 }
 const key = user => Buffer.from(user.ownerId).toString('base64url');
@@ -107,7 +107,7 @@ test('profile drafts survive cancelled navigation and stale saves; blank display
   page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', {name: 'Reload current values', exact: true}).click();
   await expect(page.getByLabel('Display name (optional)', {exact: true})).toHaveValue('Peer name');
   await page.getByLabel('Display name (optional)', {exact: true}).fill('');
-  await page.getByRole('button', {name: 'Save profile', exact: true}).click(); await expect(page.locator('#owner')).toHaveText(user.username);
+  await page.getByRole('button', {name: 'Save profile', exact: true}).click(); await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
   await expect(page.locator('#account-content')).toContainText('Profile saved.');
 });
 test('Users page protects the last administrator, keeps stale drafts and confirms access changes', async ({page, request}) => {
@@ -188,11 +188,11 @@ test('token sign-in accepts surrounding pasted whitespace and reports malformed 
   await page.getByRole('button', {name: 'Create token', exact: true}).click();
   const secret = await page.getByLabel('New API token', {exact: true}).inputValue();
   await page.getByRole('button', {name: 'Done', exact: true}).click();
-  await openAccountMenu(page); await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await expect(page.locator('#login')).toBeVisible();
   await page.locator('#auth-mode').selectOption('token'); await page.getByLabel('Access token', {exact: true}).fill('  '+secret+'  ');
-  await page.getByRole('button', {name: 'Sign in', exact: true}).click(); await expect(page.locator('#owner')).toHaveText(user.displayName);
-  await openAccountMenu(page); await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click(); await expect(page.locator('#owner')).toHaveAttribute('data-initials','S');
+  await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await expect(page.locator('#login')).toBeVisible();
   await page.locator('#auth-mode').selectOption('token'); await page.getByLabel('Access token', {exact: true}).fill(secret+' extra');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
@@ -249,8 +249,8 @@ test('standard users cannot open Users directly and a late account response cann
       return response;
     };
   });
-  await openAccountMenu(page);await page.getByRole('link', {name: 'My Account', exact: true}).click(); await expect.poll(() => page.evaluate(() => window.accountReplyCaptured)).toBe(true);
-  await openAccountMenu(page);await page.getByRole('button', {name: 'Sign out', exact: true}).click(); await expect(page.locator('#login')).toBeVisible();
+  await page.getByRole('link', {name: 'My Account', exact: true}).click(); await expect.poll(() => page.evaluate(() => window.accountReplyCaptured)).toBe(true);
+  await page.getByRole('button', {name: 'Sign out', exact: true}).click(); await expect(page.locator('#login')).toBeVisible();
   await page.evaluate(() => window.releaseAccountReply()); await expect(page.locator('#account-content')).toBeEmpty(); await expect(page.locator('#account-page')).not.toBeVisible();
 });
 test('a lost token-creation reply requires review and never repeats the write', async ({page, request}) => {
