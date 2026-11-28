@@ -1,4 +1,4 @@
-import {navigateView} from './navigation.js';
+import {navigateView,returnToWorkspace} from './navigation.js';
 import {tooltipFor} from './tooltips.js';
 import {captureScreenshot} from './screenshots.js';
 import {openTaskHistory,clearTaskHistory} from './task-history.js';
@@ -224,7 +224,7 @@ test('read-only catalog actions are disabled and account validation preserves th
   await signIn(page, readToken);await navigateView(page,'projects');await expect(page.getByRole('button',{name:'New project',exact:true})).toBeDisabled();
  await openAccountMenu(page);await page.getByRole('button', {name:'Sign out', exact:true}).click(); await expect(page.locator('#login')).toBeVisible(); await signIn(page);
   await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();await page.getByRole('textbox', {name:'Time zone', exact:true}).fill('Invalid/Zone');await page.getByRole('button',{name:'Save time zone',exact:true}).click();await expect(page.locator('#account-content')).toContainText('Enter a valid time zone'); await expect(page.getByRole('textbox', {name:'Time zone', exact:true})).toHaveValue('Invalid/Zone');
-  page.once('dialog',dialog=>dialog.accept());await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+  page.once('dialog',dialog=>dialog.accept());await returnToWorkspace(page);
 });
 test('lost start/stop replies retry the exact durable command only once', async ({page, request}) => {
   const task = await createTask(request); await signIn(page); await openTaskHistory(page,task,request);

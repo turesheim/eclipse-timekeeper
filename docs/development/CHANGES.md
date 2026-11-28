@@ -33,6 +33,8 @@ database baseline.
 
 - Unified image, diagram, vault asset and file insertion in the shared note
   editor, and opened embedded diagram editing directly from the pencil (#751).
+- Added image drops at the pointer position in formatted and Markdown source
+  notes, with an insertion marker and upload status (#760).
 
 - Made embedded draw.io diagrams easier to edit and reuse across notes, with
   a resizable editor, shared captions and an existing diagram picker (#745).
@@ -103,6 +105,7 @@ database baseline.
   and committed change notifications across connected clients.
 - Added browser account setup, sign-in, personal API tokens and email recovery,
   plus server/web clients grouping projects and work sessions.
+- Kept the workspace toolbar and navigation available in My Account (#765).
 - Added note, tip, important, warning and caution callouts to the wiki editor’s
   formatting toolbar (#714).
 - Preserved password-change confirmation when another browser request receives

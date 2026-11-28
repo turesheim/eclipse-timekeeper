@@ -2,7 +2,7 @@ import {chooseTodayDate} from './today-calendar.js';
 import {appendEditorText,clickNoteAction} from './editor-interactions.js';
 import {saveMarkdown} from './editor-interactions.js';
 import {captureScreenshot} from './screenshots.js';
-import {setTheme} from './navigation.js';
+import {setTheme,returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -53,7 +53,7 @@ async function manage(page){
   if(!page.url().endsWith('#account/calendars')){if(await page.locator('#account-menu').getAttribute('open')===null)await page.locator('#account-menu > summary').click();await page.locator('#account').click();await page.locator('#account-navigation a[href="#account/calendars"]').click();}
   await expect(page.locator('#account-content .calendar-subscriptions')).toBeVisible();await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
 }
-async function tracking(page){await page.locator('a[href="#tracking"]').click();await expect(page.locator('#workspace')).toBeVisible();}
+async function tracking(page){await returnToWorkspace(page);await expect(page.locator('#workspace')).toBeVisible();}
 async function expectClientIndicator(page,item){
   const expected=await page.evaluate(()=>{
     const reference=document.createElement('div');reference.className='calendar-summary-card track-client-day';reference.style.setProperty('--client-color','#176653');document.body.append(reference);

@@ -1,4 +1,4 @@
-import {navigateView} from './navigation.js';
+import {navigateView,returnToWorkspace} from './navigation.js';
 import {tooltipFor} from './tooltips.js';
 import {captureScreenshot} from './screenshots.js';
 import {openAccountMenu} from './navigation.js';
@@ -94,7 +94,7 @@ for(const [name,width,height] of [['desktop',1440,1100],['narrow',390,844]]) {
       await openAccountMenu(page);await page.getByRole('link',{name:'My Account',exact:true}).click();
       await expect(page.locator('#account-content')).toHaveAttribute('aria-busy','false');
       await accessible(page); await captureScreenshot(page,{path:`test-results/design-account-${name}.png`,fullPage:true});
-      await page.getByRole('link',{name:'Back to time tracking',exact:true}).click();
+      await returnToWorkspace(page);
       await expect(page.locator('#account-page')).not.toBeVisible();
       violations.push(...await page.evaluate(()=>window.designPolicyViolations));
       expect(external).toEqual([]);

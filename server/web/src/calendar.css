@@ -4,7 +4,7 @@ body:has(#workspace:is([data-view=calendar],[data-view=today]):not([hidden])) {
   display:flex;flex-direction:column;height:100dvh;
   & > .app-header { flex-shrink:0; }
   & > main { display:flex;flex-direction:column;flex:1;width:100%;margin-block:0;padding-bottom:calc(var(--workspace-nav-height) + var(--workspace-content-gap)); }
-  & #workspace { display:flex;flex-direction:column;flex:1;padding-bottom:0; }
+  & :is(#workspace-shell,#workspace) { display:flex;flex-direction:column;flex:1;padding-bottom:0; }
   & #work-session { flex-shrink:0; }
   & #calendar-panel { display:flex;flex-direction:column;flex:1; }
   & #calendar-panel > :not(.calendar-scroll) { flex-shrink:0; }

@@ -183,6 +183,7 @@ dialog.journal-dialog { overflow: auto; }
 [data-editor-cursor="solid"] { --markdown-caret-shape: block; }
 .markdown-editor [data-markdown-caret-fallback] { caret-color: transparent !important; }
 .markdown-caret { position: fixed; z-index: 2; pointer-events: none; user-select: none; background: currentColor; animation: markdown-caret-blink 1s step-end infinite; }
+.markdown-drop-caret { position: fixed; z-index: 3; width: 2px; background: var(--accent); pointer-events: none; }
 .markdown-caret[data-shape="solid"] { opacity: .5; }
 .markdown-caret-mirror { position: fixed; inset: 0 auto auto 0; height: auto; box-sizing: border-box; border: 0; visibility: hidden; pointer-events: none; user-select: none; }
 @keyframes markdown-caret-blink { 50% { opacity: 0; } }

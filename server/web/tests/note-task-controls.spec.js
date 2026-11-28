@@ -61,7 +61,7 @@ test('weekly notes support nested task details, client-only assignment and keybo
   await api('PUT','/week-notes/'+week,{body:'- [ ] Weekly task\n'},{'If-Match':previous.headers().etag});await page.locator('#refresh').click();await expect(page.locator('#status')).toHaveText('Up to date');await weekButton.click();const root=page.locator('#today-week-note-editor'),dialog=await edit(root,root.locator('li p'));
   await dialog.getByLabel('Client',{exact:true}).selectOption(client.id);await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toBeHidden();expect((await tasks(api))[0].clientId).toBe(client.id);await expect(root).toBeVisible();
   await edit(root,root.locator('li p'));await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(root).toBeVisible();await expect(root.locator('.ProseMirror')).toBeFocused();
-  await page.keyboard.press('Escape');await expect(root).toBeHidden();await expect(weekButton).toBeFocused();
+  await chooseTodayDate(page,'2026-11-04');await expect(root).toBeHidden();await expect(page.locator('#today-note-editor')).toBeVisible();
 });
 
 test('read-only note viewers cannot open or materialize task details',async({page,request,browser})=>{

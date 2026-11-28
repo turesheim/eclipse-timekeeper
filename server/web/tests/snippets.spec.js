@@ -1,3 +1,4 @@
+import {returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {randomUUID} from 'node:crypto';
@@ -44,7 +45,7 @@ test('account snippets persist, disable and restore defaults at narrow and deskt
   const keyword=root.getByLabel('Keyword',{exact:true}).first();await keyword.fill(';bad!');expect(await keyword.evaluate(element=>element.validity.patternMismatch)).toBe(true);await keyword.fill(';dt');
   await root.getByLabel('Expansion',{exact:true}).first().fill('Account-owned {isodate:yyyy}');await root.getByRole('button',{name:'Save snippets',exact:true}).click();await expect(root.getByRole('status')).toHaveText('Snippets saved.');
   await page.reload();await expect(root.getByLabel('Expansion',{exact:true}).first()).toHaveValue('Account-owned {isodate:yyyy}');
-  await page.locator('a[href="#tracking"]').click();await page.locator('[data-tab=today]').click();
+  await returnToWorkspace(page);await page.locator('[data-tab=today]').click();
   const today=page.locator('#today-note-editor');await today.getByRole('button',{name:'Markdown source',exact:true}).click();const body=page.locator('#today-journal-body');await body.fill('');await body.focus();await page.keyboard.type(';dt ');await expect(body).toHaveValue(/Account-owned \d{4} /);await saveMarkdown(today);
   await page.goto('/web/#account/snippets');await expect(root.getByLabel('Expansion',{exact:true}).first()).toHaveValue('Account-owned {isodate:yyyy}');
   for(const width of [1440,320]){await page.setViewportSize({width,height:1000});for(const theme of ['timekeeper','timekeeper-dark']){
