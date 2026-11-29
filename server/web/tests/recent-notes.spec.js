@@ -301,7 +301,12 @@ test('journal popups retain custom asset paths and maximize saved daily and week
   await page.locator(`[data-track-week-note="${week}"]`).click();const weekly=page.locator('#track-week-note-editor');
   await expect(weekly.locator('.ProseMirror')).toContainText('Weekly');await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#track-weekly-journal-body').fill('# Weekly\n\nChanged from weekly popup.\n');await weekly.getByRole('button',{name:'Open in workspace',exact:true}).click();
   await expect(weekly).not.toBeVisible();await expect(page.locator('#notes-panel')).toBeVisible();await expect(page.locator('#notes-formatted')).toContainText('Changed from weekly popup.');expect((await(await api('GET','/week-notes/'+week)).json()).body).toContain('Changed from weekly popup.');
-  await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2020-01');await page.locator(`[data-track-note-date="${day}"]`).click();const nativeDay=page.locator('#track-note-editor');await nativeDay.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#journal-body').fill(body+'Changed from daily popup.\n');await nativeDay.getByRole('button',{name:'Open in workspace',exact:true}).click();
+  await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2020-01');await page.locator(`[data-track-note-date="${day}"]`).click();
+  const nativeDay=page.locator('#track-note-editor');
+  await expect(nativeDay.locator('#journal-formatted')).toContainText('Changed from recent popup.');
+  await nativeDay.getByRole('button',{name:'Markdown source',exact:true}).click();
+  await nativeDay.locator('#journal-body').fill(body+'Changed from daily popup.\n');
+  await nativeDay.getByRole('button',{name:'Open in workspace',exact:true}).click();
   await expect(nativeDay).not.toBeVisible();await expect(selectedJournal(page)).toHaveAttribute('data-date',day);await expect(page.locator('#today-journal-formatted')).toContainText('Changed from daily popup.');
 });
 

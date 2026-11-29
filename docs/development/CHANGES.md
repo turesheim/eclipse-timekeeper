@@ -8,6 +8,9 @@ database baseline.
 
 ### Highlights
 
+- Prefilled new calendar event notes with the event’s date, time, location and
+  attendees, and inherited the associated client and project when available (#764).
+
 - Moved My Account, Focus, Administration, About and Sign out to the main
   toolbar, with account initials and a visible active Focus (#766).
 

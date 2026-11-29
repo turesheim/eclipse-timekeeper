@@ -308,15 +308,24 @@ test('My Account calendars supports direct links, visibility changes and safe na
 test('calendar event notes share the guarded editor in Week and Today and round-trip Markdown',async({browser,request})=>{
   const {context,page,client,api}=await setup(browser,request);
   try{
-    const feed=await provider(request);await calendar(page);const subscription=await subscribe(page,client,feed);
+    const feed=await provider(request,[meeting.replace('Meeting room','Meeting room ![logo](https://example.test/logo.png)')+'\nATTENDEE;CN=Ada Lovelace:mailto:ada@example.test']);await calendar(page);const subscription=await subscribe(page,client,feed);
     await planned(page,subscription).click();const details=page.locator('#calendar-event-details');
     const add=details.getByRole('button',{name:'Add event note',exact:true});await expect(add.locator('.bi-journal-plus')).toHaveCount(1);await add.click();
     const editor=page.locator('#week-event-note-editor');await expect(editor).toBeVisible();await expect(editor).toContainText('Planned meeting');
+    const formatted=editor.locator('.ProseMirror');
+    await expect(formatted).toContainText(/When:.*10:30.*11:30/);
+    await expect(formatted).toContainText('Location: Meeting room ![logo](https://example.test/logo.png)');
+    await expect(formatted).toContainText('Attendees: Ada Lovelace');
+    await expect(formatted.locator('img')).toHaveCount(0);
+    await saveMarkdown(editor);
+    const events=await(await api('GET','/calendar-events?fromDate=2026-05-04&toDate=2026-05-11')).json(),event=events.items.find(value=>value.subscriptionId===subscription.id);
+    expect(event.hasNote).toBe(true);const path='/event-notes/'+subscription.id+'/'+event.key;
+    const association='/notes/client?'+new URLSearchParams({sourceType:'EVENT_NOTE',sourceKey:'event-'+subscription.id+'-'+event.key+'.md'});
+    expect(await(await api('GET',association)).json()).toMatchObject({clientId:client.id,projectId:null});
+    expect((await(await api('GET',path)).json()).body).toContain('**Attendees:** Ada Lovelace');
     await editor.getByRole('button',{name:'Markdown source',exact:true}).click();
     let markdown='# Minutes\n\n- [ ] Follow up\n\n<https://example.org/a?q=1>\n\n---\n';
     await editor.locator('textarea').fill(markdown);await saveMarkdown(editor);await expect(editor).toContainText('Saved');
-    const events=await(await api('GET','/calendar-events?fromDate=2026-05-04&toDate=2026-05-11')).json(),event=events.items.find(value=>value.subscriptionId===subscription.id);
-    expect(event.hasNote).toBe(true);const path='/event-notes/'+subscription.id+'/'+event.key;
     expect((await(await api('GET',path)).json()).body).toBe(markdown);
     const download=await api('GET',path+'/markdown');expect(download.headers()['content-disposition']).toMatch(/filename="event-[a-f0-9-]{36}-[a-f0-9]{64}\.md"/);expect((await download.text()).endsWith(markdown)).toBe(true);
     // A synced event stores its banner in the file header, outside the native

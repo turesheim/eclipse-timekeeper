@@ -1,5 +1,6 @@
 import {addDays,dateInZone} from './model.js';
 import {t} from './i18n.js';
+import {calendarEventNoteBody} from './calendar-item.js';
 import {icon,iconButton} from './icons.js';
 import {JournalNoteEditor} from './journal-note-editor.js';
 import {noteIcon} from './note-presentation.js';
@@ -18,6 +19,12 @@ export class EventNoteEditor extends JournalNoteEditor {
   constructor(root,callbacks,prefix){super(root,callbacks,prefix+'-event-note');}
   open(event,session,writable,zone){
     const fromDate=event.allDay?event.firstDate:dateInZone(event.start,zone);
-    return super.open({path:'/event-notes/'+event.subscriptionId+'/'+event.key,title:t('event_notes.title',{title:event.title||t('calendar.untitled')}),deleteConfirm:t('event_notes.delete_confirm'),input:{fromDate,toDate:addDays(fromDate,1)}},session,writable);
+    return super.open({
+      path:'/event-notes/'+event.subscriptionId+'/'+event.key,
+      title:t('event_notes.title',{title:event.title||t('calendar.untitled')}),
+      deleteConfirm:t('event_notes.delete_confirm'),
+      initialBody:()=>calendarEventNoteBody(event,zone),
+      input:{fromDate,toDate:addDays(fromDate,1)}
+    },session,writable);
   }
 }

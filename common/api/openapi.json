@@ -30719,6 +30719,17 @@
           "location": {
             "type": "string"
           },
+          "attendees": {
+            "type": "array",
+            "description": "Available attendee display names or calendar addresses, limited to 50.",
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
           "start": {
             "$ref": "#/components/schemas/Instant"
           },
