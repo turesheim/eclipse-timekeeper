@@ -43,6 +43,9 @@ historical verification records as evidence of what was tested under the old nam
 
 ## Logo and app icons
 
+The [editable Dagsverk logo project](../assets/dagsverk-logo-checkmark-lys.amdc)
+contains the source artwork for the light wordmark.
+
 The web header uses the supplied `dagsverk-logo-checkmark-lys.svg`: a
 book/clock/checkmark symbol with the underlined Dagsverk wordmark. The local
 assets live in [`server/web/src/assets/branding/`](../../server/web/src/assets/branding/).
