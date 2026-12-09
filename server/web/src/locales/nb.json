@@ -2049,7 +2049,7 @@
   "weather.query_short": "Skriv inn minst to tegn.",
   "mail.title": "E-post",
   "mail.email": "E-post",
-  "mail.add_account": "Legg til e-postkonto",
+  "mail.add_account": "Legg til en vanlig e-postkonto",
   "mail.name": "Kontonavn",
   "mail.address": "E-postadresse",
   "mail.imap": "Innkommende e-post (IMAP)",

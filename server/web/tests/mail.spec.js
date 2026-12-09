@@ -65,7 +65,8 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
 
   await signIn(page);
   await page.evaluate(() => { location.hash = '#account/task-providers'; });
-  await page.getByText('Add an email account', {exact: true}).click();
+  await page.getByRole('button', {name: 'Add account', exact: true}).click();
+  await page.getByRole('button', {name: 'Add a plain mail account', exact: true}).click();
   const setup = page.locator('.mail-account-form');
   await setup.getByLabel('Account name').fill(mailbox.name);
   await setup.getByLabel('Email address').fill(mailbox.address);
@@ -106,5 +107,5 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   await expect(page.locator('#mail-navigation')).toBeHidden();
   await expect(page.locator('#mail-panel')).toBeHidden();
   await page.evaluate(() => { location.hash = '#account/task-providers'; });
-  await expect(page.getByText('Add an email account', {exact: true})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Add a plain mail account', exact: true})).toHaveCount(0);
 });

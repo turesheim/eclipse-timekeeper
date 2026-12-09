@@ -77,6 +77,11 @@ export async function renderTaskProviders(view){
     const pick=button(t('task_providers.connect',{provider:providerName(provider)}),()=>connect(provider),'btn btn-primary');pick.dataset.taskProviderConnect=provider;connectButtons.set(provider,pick);const diagnostics=node('details',undefined,'internet-provider-status');diagnostics.dataset.providerStatus=provider;diagnostics.append(node('summary',t('internet_accounts.connection_status')),readiness,refresh);connectDetails.append(pick,status,diagnostics);
   }
   const feed=link('', '#account/calendars','btn internet-provider-choice');feed.append(icon('calendar'),node('span',t('internet_accounts.subscription_title')),icon('right'));feed.addEventListener('click',()=>chooser.close());choices.append(feed);
+  if (matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)').matches) {
+    void import('./mail.js').then(({renderMailAccounts}) => {
+      if (view.valid()) return renderMailAccounts(view, chooser, choices);
+    });
+  }
   function cardFor(data){
     const card={data},panel=section(view,t('task_providers.account',{provider:providerName(data.providerId),name:data.name}));card.panel=panel;panel.dataset.taskProviderId=data.id;card.heading=node('h3',t('task_providers.account',{provider:providerName(data.providerId),name:data.name}),'h5 text-break mb-1');card.heading.id='internet-account-'+data.id;panel.firstElementChild.replaceWith(card.heading);panel.classList.remove('account-card');panel.classList.add('internet-connection','internet-account-item');panel.setAttribute('aria-labelledby',card.heading.id);accounts.append(panel);
     card.status=node('p','','hint small mb-0');card.status.setAttribute('role','status');card.direction=node('p','','hint');card.error=node('div','','alert alert-warning');card.error.setAttribute('role','alert');card.error.hidden=true;card.retry=node('p','','hint');card.retry.hidden=true;

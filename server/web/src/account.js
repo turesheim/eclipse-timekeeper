@@ -17,15 +17,7 @@ import {renderTaskProviders} from './task-providers-account.js';
 
 export async function renderAccount(view, part) {
   if(part==='snippets'){await renderSnippets(view);return;}
-  if(part==='task-providers'){
-    const providers = renderTaskProviders(view);
-    if (matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)').matches) {
-      const {renderMailAccounts} = await import('./mail.js');
-      if (view.valid()) void renderMailAccounts(view);
-    }
-    await providers;
-    return;
-  }
+  if(part==='task-providers'){await renderTaskProviders(view);return;}
   if(part==='storage'){await renderStorage(view);return;}
   if (part === 'typography') {await renderTypography(view);return;}
   const [loaded, profile] = await Promise.all([view.session.request('/auth/account'), view.session.request('/me')]);

@@ -38,15 +38,23 @@ function mailError(error) {
   return message === key ? t('mail.error_unknown') : message;
 }
 
-export async function renderMailAccounts(view) {
+export async function renderMailAccounts(view, chooser, choices) {
   const section = create('section', '', 'mt-4 mail-accounts');
   section.append(create('h3', t('mail.email'), 'h5'));
   const feedback = status();
   const cards = create('div', '', 'list-group mb-3');
-  const add = create('details');
   const form = create('form', '', 'mail-account-form');
-  add.append(create('summary', t('mail.add_account')), form);
-  section.append(feedback, cards, add);
+  form.hidden = true;
+  const plainAccount = button(t('mail.add_account'), () => {
+    chooser.close();
+    form.hidden = false;
+    requestAnimationFrame(() => name.focus());
+  });
+  plainAccount.className = 'btn internet-provider-choice';
+  plainAccount.hidden = true;
+  choices.append(plainAccount);
+  section.append(feedback, cards, form);
+  section.hidden = true;
   view.root.append(section);
   const name = field(form, t('mail.name'));
   const address = field(form, t('mail.address'), 'email');
@@ -81,11 +89,19 @@ export async function renderMailAccounts(view) {
   form.append(saveCopyLabel);
   const save = create('button', t('mail.verify_connect'), 'btn btn-primary');
   save.type = 'submit';
-  form.append(save);
+  const cancel = button(t('ui.cancel'), () => {
+    form.reset();
+    form.hidden = true;
+  });
+  const actions = create('div', '', 'dialog-actions');
+  actions.append(cancel, save);
+  form.append(actions);
   const load = async () => {
     const {data} = await view.session.request('/mail/accounts');
     if (!view.valid()) return;
-    add.hidden = !view.canWrite || !data.available;
+    section.hidden = !data.available && !data.items.length;
+    plainAccount.hidden = !view.canWrite || !data.available;
+    if (plainAccount.hidden) form.hidden = true;
     cards.replaceChildren();
     if (!data.available) feedback.textContent = t('mail.error_MAIL_UNAVAILABLE');
     for (const account of data.items) {
@@ -108,6 +124,7 @@ export async function renderMailAccounts(view) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     save.disabled = true;
+    cancel.disabled = true;
     feedback.textContent = t('mail.verifying');
     try {
       await view.session.request('/mail/accounts', {method: 'POST', timeout: 45000, body: {
@@ -116,12 +133,12 @@ export async function renderMailAccounts(view) {
       }});
       if (!view.valid()) return;
       form.reset();
-      add.open = false;
+      form.hidden = true;
       feedback.textContent = t('mail.connected');
       await load();
     } catch (error) {
       if (view.valid()) feedback.textContent = mailError(error);
-    } finally { save.disabled = false; }
+    } finally { save.disabled = false; cancel.disabled = false; }
   });
   try { await load(); }
   catch (error) { if (view.valid()) feedback.textContent = mailError(error); }

@@ -2049,7 +2049,7 @@
   "weather.query_short": "Enter at least two characters.",
   "mail.title": "Mail",
   "mail.email": "Email",
-  "mail.add_account": "Add an email account",
+  "mail.add_account": "Add a plain mail account",
   "mail.name": "Account name",
   "mail.address": "Email address",
   "mail.imap": "Incoming mail (IMAP)",
