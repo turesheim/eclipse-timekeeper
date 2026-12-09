@@ -52,12 +52,12 @@ class RecentNotesTest {
             assertFalse(first.toString().contains("private body"));assertFalse(first.toString().contains("meeting note"));
             assertEquals(7,first.path("days").asInt());assertEquals("2026-10-30",first.path("fromDate").asText());assertEquals("2026-11-05",first.path("toDate").asText());
             String snapshot=first.path("snapshot").asText();var second=recent.page(2,2,snapshot);
-            var oldContext=first.deepCopy();oldContext.remove(List.of("items","snapshot","nextOffset"));oldContext.put("selectionVersion",2).put("generation",vault.generation());
+            var oldContext=first.deepCopy();oldContext.remove(List.of("items","snapshot","nextOffset"));oldContext.put("selectionVersion",3).put("generation",vault.generation());
             assertEquals(412,assertThrows(ApiFailure.class,()->recent.page(2,2,etag(oldContext))).status);
-            assertEquals("DAY",second.path("items").get(0).path("kind").asText());assertEquals("WEEK",second.path("items").get(1).path("kind").asText());
-            assertEquals("Private/Journal/2026-11-04.md",second.path("items").get(0).path("path").asText());
-            var third=recent.page(4,2,snapshot);assertEquals("Private/Journal/Private.md",third.path("items").get(0).path("path").asText());assertEquals("Notes/A.md",third.path("items").get(1).path("path").asText());
-            var last=recent.page(6,2,snapshot);assertEquals(2,last.path("items").size());assertEquals("Notes/B.md",last.path("items").get(0).path("path").asText());assertEquals("Notes/Boundary.md",last.path("items").get(1).path("path").asText());assertFalse(last.has("nextOffset"));
+            assertEquals("Private/Journal/Private.md",second.path("items").get(0).path("path").asText());
+            assertEquals("Notes/A.md",second.path("items").get(1).path("path").asText());
+            var last=recent.page(4,2,snapshot);assertEquals(2,last.path("items").size());
+            assertEquals("Notes/B.md",last.path("items").get(0).path("path").asText());assertEquals("Notes/Boundary.md",last.path("items").get(1).path("path").asText());assertFalse(last.has("nextOffset"));
             assertEquals(428,assertThrows(ApiFailure.class,()->recent.page(2,2,null)).status);
             vault.put(new VaultPath("Notes/New.md"),null,true,bytes("new"));assertEquals(412,assertThrows(ApiFailure.class,()->recent.page(2,2,snapshot)).status);return null;
         });
@@ -74,7 +74,7 @@ class RecentNotesTest {
             assertEquals(412,assertThrows(ApiFailure.class,()->recent.page(0,1,zone)).status);return null;
         });
     }
-    @Test void todaysJournalIsExcludedByCanonicalIdentityInTheAccountZoneBeforePaging(){
+    @Test void canonicalJournalsAreExcludedWithoutHidingOrdinaryDateNamedNotes(){
         clock.set(Instant.parse("2026-11-05T00:30:00Z"));
         store.transaction("recent-today-identity",()->{
             store.updateProfile("America/Los_Angeles");var vault=new VaultCollection(store,limits);vault.initialize();vault.mkdir(new VaultPath("Notes"));
@@ -83,10 +83,9 @@ class RecentNotesTest {
             vault.put(new VaultPath("Notes/2026-11-04.md"),null,true,bytes("ordinary document with today's name"));
             vault.configure(etag(new VaultSettings(store).get()),object().put("journalFolder","Private/Diary"));
             var recent=new RecentNotes(store,limits);var page=recent.page(0,2,null);
-            assertEquals(Set.of("Private/Diary/2026-11-05.md","Notes/2026-11-04.md"),new HashSet<>(List.of(page.path("items").get(0).path("path").asText(),page.path("items").get(1).path("path").asText())));
-            assertFalse(page.has("nextOffset"));String before=page.path("snapshot").asText();
-            store.updateProfile("UTC");assertEquals(412,assertThrows(ApiFailure.class,()->recent.page(0,2,before)).status);
-            page=recent.page(0,2,null);assertTrue(page.path("items").toString().contains("Private/Diary/2026-11-04.md"));assertFalse(page.path("items").toString().contains("Private/Diary/2026-11-05.md"));
+            assertEquals(1,page.path("items").size());
+            assertEquals("Notes/2026-11-04.md",page.path("items").get(0).path("path").asText());
+            assertFalse(page.has("nextOffset"));
             return null;
         });
     }
@@ -107,7 +106,7 @@ class RecentNotesTest {
         var saved=given().header("Authorization","Bearer test-b").header("If-Match",initialSettings.header("ETag")).contentType("application/json").body("{\"editorCursor\":\"solid\"}").put("/api/v1/notes/settings");assertEquals(200,saved.statusCode());assertEquals("solid",saved.jsonPath().getString("editorCursor"));
         assertEquals(412,given().header("Authorization","Bearer test-b").header("If-Match",initialSettings.header("ETag")).contentType("application/json").body("{\"editorCursor\":\"line\"}").put("/api/v1/notes/settings").statusCode());
     }
-    @Test void preCollectionEventAndJournalNotesAreBackfilledForRecentNotes(){
+    @Test void legacyEventsBackfillWhileJournalOnlyAccountsStayUninitialized(){
         clock.set(Instant.parse("2026-11-05T10:00:00Z"));
         store.transaction("recent-legacy-events",()->{
             var key=new EventNotes.Key(UUID.randomUUID(),"cd".repeat(32));var events=new EventNotes(store);
@@ -119,15 +118,15 @@ class RecentNotesTest {
             var notes=new DayNotes(store);var day=DayNotes.date("2026-11-04");notes.saveDocument(day,etag(notes.getContent(day)),bytes("Journal body"));
             assertTrue(store.find(VaultState.TYPE,VaultState.ID).isEmpty());
             var recent=new RecentNotes(store,limits).page(0,2,null);inputs.validate("RecentNotesPage",recent);
-            assertEquals(1,recent.path("items").size());assertEquals("DAY",recent.path("items").get(0).path("kind").asText());
-            assertEquals("journal/2026-11-04.md",recent.path("items").get(0).path("path").asText());assertFalse(recent.toString().contains("Journal body"));return null;
+            assertTrue(recent.path("items").isEmpty());
+            assertTrue(store.find(VaultState.TYPE,VaultState.ID).isEmpty());return null;
         });
         store.transaction("recent-legacy-week",()->{
             var notes=new WeekNotes(store);var week=WeekNotes.week("2020-W01");notes.saveDocument(week,etag(notes.get(week)),bytes("Weekly body"));
             assertTrue(store.find(VaultState.TYPE,VaultState.ID).isEmpty());
             var recent=new RecentNotes(store,limits).page(0,2,null);inputs.validate("RecentNotesPage",recent);
-            assertEquals(1,recent.path("items").size());assertEquals("WEEK",recent.path("items").get(0).path("kind").asText());
-            assertEquals("journal/2020-W01.md",recent.path("items").get(0).path("path").asText());assertFalse(recent.toString().contains("Weekly body"));return null;
+            assertTrue(recent.path("items").isEmpty());
+            assertTrue(store.find(VaultState.TYPE,VaultState.ID).isEmpty());return null;
         });
     }
     @Test void httpReadsAreOwnerPrivateAndAllowReadOnlyTokens(){
@@ -135,7 +134,7 @@ class RecentNotesTest {
         assertEquals(201,given().header("Authorization","Bearer test-a").header("If-None-Match","*").contentType("application/octet-stream").queryParam("path",path).body(bytes("# Owner only title\n\nsecret body")).put("/api/v1/notes/files").statusCode());
         var reader=given().header("Authorization","Bearer test-read").get("/api/v1/notes/recent?limit=1");assertEquals(200,reader.statusCode());assertTrue(reader.header("Cache-Control").contains("no-store"));assertEquals(path,reader.jsonPath().getString("items[0].path"));assertEquals(path.substring(0,path.length()-3),reader.jsonPath().getString("items[0].title"));assertEquals("Owner only title",reader.jsonPath().getString("items[0].heading"));assertFalse(reader.asString().contains("secret body"));inputs.validate("RecentNotesPage",parse(reader.asString()));
         assertEquals(201,given().header("Authorization","Bearer test-a").header("If-None-Match","*").contentType("application/octet-stream").queryParam("path","journal/2020-01-02.md").body(bytes("secret journal body")).put("/api/v1/notes/files").statusCode());
-        var journals=given().header("Authorization","Bearer test-read").get("/api/v1/notes/recent?limit=2");assertEquals(200,journals.statusCode());assertTrue(journals.jsonPath().getList("items.kind").contains("DAY"));assertFalse(journals.asString().contains("secret journal body"));inputs.validate("RecentNotesPage",parse(journals.asString()));
+        var journals=given().header("Authorization","Bearer test-read").get("/api/v1/notes/recent?limit=2");assertEquals(200,journals.statusCode());assertFalse(journals.jsonPath().getList("items.kind").contains("DAY"));assertFalse(journals.asString().contains("secret journal body"));inputs.validate("RecentNotesPage",parse(journals.asString()));
         assertEquals(0,given().header("Authorization","Bearer test-b").get("/api/v1/notes/recent").jsonPath().getList("items").size());
         assertEquals(401,given().get("/api/v1/notes/recent").statusCode());assertEquals(428,given().header("Authorization","Bearer test-read").get("/api/v1/notes/recent?offset=1").statusCode());
         assertEquals(422,given().header("Authorization","Bearer test-read").get("/api/v1/notes/recent?limit=0").statusCode());
