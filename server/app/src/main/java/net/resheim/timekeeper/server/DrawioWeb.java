@@ -52,7 +52,7 @@ class DrawioWeb {
         if (embedded) {
             router.route(BundledDrawio.PATH + "*").subRouter(bundled.routes(bundled.assets(), "'self'", true));
         }
-        router.routeWithRegex("/(?:web|admin)(?:/.*)?").order(-1000).handler(context -> {
+        router.routeWithRegex("/(?:web|mobile|admin)(?:/.*)?").order(-1000).handler(context -> {
             String path = context.normalizedPath();
             boolean web = path.equals("/web") || path.equals("/web/") || path.equals("/web/index.html");
             String frame = origin;
@@ -64,6 +64,8 @@ class DrawioWeb {
                     web && frame != null ? policy + "; frame-src " + frame : policy);
             context.next();
         });
+        router.get("/mobile").order(-100).handler(context -> context.reroute("/mobile/index.html"));
+        router.head("/mobile").order(-100).handler(context -> context.reroute("/mobile/index.html"));
         router.get("/web/drawio-origin").order(-100).handler(context -> {
             context.response().putHeader("Cache-Control", "no-store")
                     .putHeader("Content-Type", "text/plain; charset=utf-8")

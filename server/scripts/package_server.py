@@ -48,10 +48,9 @@ def verify_preboot(app):
 
 def verify_web_entry_points(app, source):
     """Match each packaged HTML shell to its source and public asset path."""
-    mobile = source / 'mobile'
     expected = {
         'web/index.html': (source / 'index.html').read_bytes(),
-        'mobile/index.html': (mobile / 'index.html').read_bytes() if mobile.is_dir() else None,
+        'mobile/index.html': (source / 'mobile/index.html').read_bytes(),
         'web/mobile/index.html': None,
     }
     copies = {entry: [] for entry in expected}

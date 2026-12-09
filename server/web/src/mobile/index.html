@@ -1,0 +1,105 @@
+<!DOCTYPE html><html lang="en" data-diagram-rendering-only><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dagsverk</title>
+  <script src="/web/theme.js"></script>
+  <link id="typography-defaults" rel="stylesheet" href="/web/typography.css">
+  <script src="/web/typography.js"></script>
+  <link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="256x256" href="/web/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Dagsverk">
+  <link rel="stylesheet" href="/web/assets/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/web/assets/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/web/style.css">
+  <link rel="stylesheet" href="/web/markdown.css">
+  <link rel="stylesheet" href="/web/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/web/themes.css">
+  <script type="module" src="/web/bootstrap.js" data-timekeeper-entry="/mobile/app.js"></script>
+  <link rel="stylesheet" href="/mobile/mobile.css">
+</head>
+<body class="mobile-app">
+  <a class="skip-link" href="#main-content" data-i18n="ui.skip_to_main_content">Skip to main content</a>
+  <header class="mobile-header">
+    <a href="/mobile"><img src="/web/assets/branding/logo-header.svg" class="brand-logo-light" alt="Dagsverk" width="1340" height="290"><img src="/web/assets/branding/logo-dark-header.svg" class="brand-logo-dark" alt="Dagsverk" width="1340" height="290"></a>
+    <a id="desktop-link" href="/web/">Desktop</a>
+    <button id="sign-out" type="button" class="btn btn-outline-secondary" data-i18n="ui.sign_out" hidden>Sign out</button>
+  </header>
+  <main id="main-content" tabindex="-1">
+    <p id="startup" role="status" data-i18n="ui.loading_timekeeper">Loading Dagsverk…</p>
+    <dialog id="sign-in-refresh" class="app-dialog shadow-lg" aria-labelledby="sign-in-refresh-title" aria-describedby="sign-in-refresh-description" closedby="none">
+      <div class="d-flex align-items-start gap-3">
+        <div class="spinner-border text-primary flex-shrink-0" aria-hidden="true"></div>
+        <div>
+          <h2 id="sign-in-refresh-title" class="mb-2" tabindex="-1" autofocus data-i18n="ui.refreshing_dagsverk">Refreshing Dagsverk</h2>
+          <p id="sign-in-refresh-description" class="mb-0" role="status" data-i18n="ui.refreshing_dagsverk_description">We’re refreshing the interface and loading your data. Please wait…</p>
+        </div>
+      </div>
+    </dialog>
+    <section id="login" class="card login" hidden>
+      <p class="eyebrow"><span data-i18n="ui.your_work_recorded">YOUR WORK, RECORDED</span></p><h1><span data-i18n="ui.make_time_count">Make time count.</span></h1>
+      <p><span data-i18n="ui.track_work_and_manage_your_projects_in_the_browser">Track work and manage your projects in the browser.</span></p><p id="login-build" class="hint"></p>
+      <form id="login-form">
+        <label class="form-label"><span data-i18n="ui.sign_in_method">Sign-in method</span><select class="form-select" id="auth-mode"><option value="login" data-i18n="ui.username_and_password">Username and password</option><option value="setup" data-i18n="ui.first_administrator_setup">First administrator setup</option><option value="recover" data-i18n="ui.recover_account">Recover account</option><option value="token" data-i18n="ui.existing_api_token">Existing API token</option></select></label>
+        <label class="form-label" id="username-field"><span data-i18n="ui.username">Username</span><input class="form-control" id="username" autocomplete="username" required="" maxlength="64"></label>
+        <label class="form-label" id="setup-email-field" hidden=""><span data-i18n="ui.recovery_email_35e41f">Recovery email</span><input class="form-control" id="setup-email" type="email" autocomplete="email" maxlength="254" disabled=""></label>
+        <label class="form-label" id="password-field"><span data-i18n="ui.password">Password</span><input class="form-control" id="password" type="password" autocomplete="current-password" required=""></label>
+        <label class="form-label" id="confirm-field" hidden=""><span data-i18n="ui.confirm_password">Confirm password</span><input class="form-control" id="password-confirm" type="password" autocomplete="new-password" disabled=""></label>
+        <label class="form-label" id="code-field" hidden=""><span data-i18n="ui.one_time_setup_or_recovery_code">One-time setup or recovery code</span><input class="form-control" id="setup-code" name="one-time-code" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" disabled=""></label>
+        <label class="form-label check" id="remember-field"><input class="form-check-input" id="remember" type="checkbox"> <span data-i18n="ui.remember_me_on_this_browser">Remember me on this browser</span></label>
+        <label class="form-label" id="token-field" hidden=""><span data-i18n="ui.access_token">Access token</span><input class="form-control" id="token" type="password" autocomplete="off" disabled=""></label>
+        <p id="auth-hint" class="hint"><span data-i18n="ui.use_your_timekeeper_account_api_tokens_are_managed_after_signing_in">Use your Dagsverk account. API tokens are managed after signing in.</span></p>
+        <p id="login-error" class="alert alert-danger" role="alert" tabindex="-1"></p><button class="btn btn-primary" type="submit" disabled=""><span data-i18n="ui.sign_in">Sign in</span></button>
+        <button class="btn btn-outline-secondary" id="passkey-sign-in" type="button" tabindex="0" disabled=""><span data-i18n="ui.sign_in_with_a_passkey">Sign in with a passkey</span></button>
+        <button class="btn btn-outline-secondary" id="passkey-cancel" type="button" tabindex="0" hidden=""><span data-i18n="ui.cancel_passkey_request">Cancel passkey request</span></button>
+        <p id="passkey-support" class="hint" role="status"></p>
+      </form>
+      <button class="btn btn-link" id="forgot-password" type="button" disabled=""><span data-i18n="ui.forgot_password">Forgot password?</span></button>
+      <form id="email-recovery-form" hidden="" aria-labelledby="email-recovery-title">
+        <h2 id="email-recovery-title"></h2><p id="email-recovery-hint" class="hint"></p>
+        <label class="form-label"><span data-i18n="ui.username">Username</span><input class="form-control" id="recovery-username" autocomplete="username" maxlength="64" disabled=""></label>
+        <label class="form-label"><span data-i18n="ui.new_password">New password</span><input class="form-control" id="recovery-password" type="password" autocomplete="new-password" disabled=""></label>
+        <label class="form-label"><span data-i18n="ui.confirm_new_password">Confirm new password</span><input class="form-control" id="recovery-confirm" type="password" autocomplete="new-password" disabled=""></label>
+        <p id="email-recovery-feedback" role="status" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="btn btn-outline-secondary" id="email-recovery-back" type="button"><span data-i18n="ui.back_to_sign_in">Back to sign in</span></button><button class="btn btn-primary" type="submit"><span data-i18n="ui.request_reset_link">Request reset link</span></button></div>
+      </form>
+    </section>
+    <p id="desktop-only" hidden><a id="desktop-only-link" href="/web/">Open in Desktop</a></p>
+    <p id="status" role="status"></p>
+    <div id="mobile-workspace" hidden>
+      <nav aria-label="Time tracking views" data-i18n-aria-label="ui.time_tracking_views">
+        <a class="btn btn-outline-primary" href="#today" data-i18n="ui.today">Today</a>
+        <a class="btn btn-outline-primary" href="#tasks" data-i18n="ui.tasks">Tasks</a>
+        <button class="btn btn-outline-secondary" id="mobile-refresh" type="button" data-i18n="ui.refresh_0e9161">Refresh</button>
+      </nav>
+      <section aria-labelledby="work-session-title" class="mobile-section">
+        <h2 id="work-session-title" data-i18n="ui.work_session_21aa04">Work session</h2>
+        <p id="work-session-time" role="timer"></p>
+        <form id="work-session-start">
+          <label class="form-label"><span data-i18n="ui.client">Client</span><select id="work-client" class="form-select" required></select></label>
+          <button class="btn btn-primary" type="submit" data-i18n="ui.start_work_session">Start work session</button>
+        </form>
+        <button id="work-session-stop" class="btn btn-outline-danger" type="button" data-i18n="ui.stop_work_session" hidden>Stop work session</button>
+        <p id="activity-time" role="timer"></p>
+        <button id="activity-stop" class="btn btn-outline-danger" type="button" data-i18n="ui.stop_tracking" hidden>Stop tracking</button>
+      </section>
+      <section id="mobile-today" aria-labelledby="today-heading">
+        <div class="mobile-section">
+          <h1 id="today-heading" data-i18n="today.title">Your day</h1>
+          <label class="form-label"><span data-i18n="ui.calendar_date">Date</span><input id="mobile-date" class="form-control" type="date" required></label>
+          <h2 data-i18n="today.events">Calendar events</h2>
+          <ul id="mobile-agenda"></ul>
+        </div>
+        <section aria-labelledby="journal-heading" class="mobile-section">
+          <h2 id="journal-heading" data-i18n="notes.journalFolder">Journal</h2>
+          <div id="mobile-journal-actions"></div>
+          <span id="mobile-journal-status" hidden></span>
+          <div id="mobile-journal"></div>
+        </section>
+      </section>
+      <section id="mobile-tasks" aria-labelledby="tasks-heading" class="mobile-section" hidden>
+        <h1 id="tasks-heading" data-i18n="ui.tasks">Tasks</h1>
+        <ul id="mobile-task-list"></ul>
+      </section>
+    </div>
+  </main>
+</body></html>

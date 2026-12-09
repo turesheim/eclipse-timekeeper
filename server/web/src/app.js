@@ -306,7 +306,8 @@ const auth = authentication({
     if (localeForPreference(profile.locale) !== getLocale()) {location.reload();return false;}
     $('week-date').value = dateInZone(Date.now(), profile.zoneId);
     today.initialize(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),profile.zoneId));
-    await tab('today');
+    const requestedTab = location.hash.slice(1);
+    await tab(['track', 'calendar', 'activities', 'notes', 'tasks'].includes(requestedTab) ? requestedTab : 'today');
     $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
     try {
       await refresh();
@@ -314,6 +315,10 @@ const auth = authentication({
       // A consistency conflict can block workspace data while account settings remain usable.
       if (!['BUSY', 'CURSOR_EXPIRED'].includes(error.code)) throw error;
       return;
+    }
+    if (requestedTab === 'notes' && $('workspace').dataset.view === 'notes') {
+      const note = new URLSearchParams(location.search).get('note');
+      if (note && /^[a-zA-Z0-9_-]{1,200}$/.test(note)) await notes.select(note);
     }
     startWatch(session);
   },

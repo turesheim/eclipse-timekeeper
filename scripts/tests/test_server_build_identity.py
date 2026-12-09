@@ -14,23 +14,24 @@ class ServerBuildIdentityTest(unittest.TestCase):
             source = root / 'src'
             source.mkdir()
             (source / 'index.html').write_text('Desktop')
+            (source / 'mobile').mkdir()
+            (source / 'mobile/index.html').write_text('Mobile')
             jars = root / 'app'
             jars.mkdir()
             jar_path = jars / 'server.jar'
             with zipfile.ZipFile(jar_path, 'w') as jar:
                 jar.writestr('META-INF/resources/web/index.html', 'Desktop')
                 jar.writestr('META-INF/resources/web/mobile/index.html', 'Mobile')
-            with self.assertRaisesRegex(ValueError, 'web/mobile/index.html'):
-                verify_web_entry_points(root, source)
-
-            (source / 'mobile').mkdir()
-            (source / 'mobile/index.html').write_text('Mobile')
             with self.assertRaisesRegex(ValueError, 'mobile/index.html'):
                 verify_web_entry_points(root, source)
             with zipfile.ZipFile(jar_path, 'w') as jar:
                 jar.writestr('META-INF/resources/web/index.html', 'Desktop')
                 jar.writestr('META-INF/resources/mobile/index.html', 'Mobile')
             verify_web_entry_points(root, source)
+            with zipfile.ZipFile(jar_path, 'a') as jar:
+                jar.writestr('META-INF/resources/web/mobile/index.html', 'Mobile')
+            with self.assertRaisesRegex(ValueError, 'web/mobile/index.html'):
+                verify_web_entry_points(root, source)
 
     def test_embedded_identity_must_match_the_clean_source(self):
         with tempfile.TemporaryDirectory() as directory:
