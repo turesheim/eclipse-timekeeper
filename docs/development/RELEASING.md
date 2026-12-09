@@ -72,8 +72,8 @@ the testing repository and published release channels, and uploads the complete
 `website-update-site` artifact on main pushes. `timekeeper-site.json` records
 its source/run and p2 identity. Code builds do not substitute a previous main build.
 
-**Select validation jobs** compares a PR with its merge base, or a main push
-with its previous head. If every changed path is a Markdown file or under
+**Select validation jobs** compares the tested PR merge commit with the target
+branch tip, or a main push with its previous head. If every changed path is a Markdown file or under
 `docs/`, the platform matrix, API, server, web, installed-client and container
 jobs are skipped. Only the small packaging/channel tests and website assembly
 run. Documentation publication reuses the latest available fully tested main
@@ -81,8 +81,12 @@ p2 artifact and released channels; it does not create or promote new binaries.
 The site receipt records the new documentation commit/run separately from the
 retained p2 commit/run. Pages retains that prepared documentation and p2 content,
 then appends separately verified Synology distribution channels.
-Tags, manually dispatched container builds, mixed code/documentation changes,
-workflow changes and unavailable diff history retain full validation.
+Server-only changes skip the Linux, macOS and Windows desktop matrix. Sensitive
+server changes still select the Linux installed-client integration job.
+The published OpenAPI document selects contract and Linux installed-client
+checks. Eclipse, shared Java source and root build inputs select the matrix.
+Tags, manual and scheduled builds, the `ci:full` PR label, and unavailable
+diff history select the full matrix.
 
 PR updates cancel superseded runs of the same workflow. Main pushes can start
 validation immediately; they do not wait for an older container workflow to

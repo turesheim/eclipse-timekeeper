@@ -44,6 +44,10 @@ keys remain `timekeeper` for compatibility. See
   A quick syntax check, skipped test or unavailable environment is not a passing
   behavioral test. Match evidence to the current source state.
 
+Before opening a PR, run `python3 scripts/quality.py --pre-pr --plan` and
+then `python3 scripts/quality.py --pre-pr` on the committed branch. See the
+[agent workflow](docs/development/AGENT-WORKFLOW.md) for prerequisites and coverage.
+
 ## Scope
 
 Local hooks assist the agent. CI remains the merge gate. Implementation requests

@@ -20,6 +20,9 @@ for remote-client changes and `REMOTE-MYLYN.md` for Mylyn changes.
   exceptions documented for the current release.
 - Use Java 21 and `./mvnw`; root builds use Tycho and may need a graphical
   session/Xvfb. Shared changes also require the independent server reactor.
+- PR preflight runs desktop tests for the host OS when CI selects the matrix.
+  Linux installed-client tests can also be selected independently for server
+  integration. See [dagsverk-change](../dagsverk-change/SKILL.md).
 - Choose focused unit/UI tests first. For remote state, Mylyn tracking or
   lifecycle changes, use the documented installed-client scenarios, including
   retained-workspace restart where relevant. State when display/native/runtime

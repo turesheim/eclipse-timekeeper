@@ -52,6 +52,41 @@ class RoutingTest(unittest.TestCase):
 
 
 class GitStateTest(RepositoryTest):
+    def test_pre_pr_plan_includes_committed_server_changes_without_desktop_matrix(self):
+        base = self.git("rev-parse", "HEAD").decode().strip()
+        self.write("server/app/pom.xml", "<project/>")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Change server build")
+        with patch.object(quality, "ROOT", self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(quality.main(["--pre-pr", "--base", base, "--plan"]), 0)
+        plan = output.getvalue()
+        self.assertIn("Desktop CI matrix: skipped", plan)
+        self.assertIn("server: ", plan)
+        self.assertIn("instance-restore: ", plan)
+        self.assertIn("browser-1/", plan)
+        self.assertNotIn("\neclipse:", plan)
+
+    def test_pre_pr_excludes_shared_changes_already_landed_on_target(self):
+        base = self.git("rev-parse", "HEAD").decode().strip()
+        self.write("common/api/openapi.json", "{}")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Shared contract")
+        self.git("branch", "feature")
+        self.git("commit", "--amend", "-qm", "Squashed contract")
+        target = self.git("rev-parse", "HEAD").decode().strip()
+        self.git("switch", "feature")
+        self.write("server/app/pom.xml", "<project/>")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Server build")
+        self.assertEqual(quality.pre_pr_paths(self.root, target, base), ["server/app/pom.xml"])
+
+    def test_web_only_pre_pr_builds_fixture_and_runs_selected_browser_specs(self):
+        checks, jobs = quality.pre_pr_commands(self.root, ["server/web/src/today.js"])
+        self.assertFalse(jobs["eclipse"])
+        self.assertNotIn("server", checks)
+        self.assertIn("-DskipTests", checks["server-fixture"])
+        self.assertIn("today.spec.js", checks["browser-1/1"])
+
     def test_staged_unstaged_untracked_and_deleted_paths(self):
         self.write("staged.py", "x = 1\n")
         self.git("add", "staged.py")
@@ -86,7 +121,7 @@ class GitStateTest(RepositoryTest):
 
     def test_explicit_scope_selects_task_checks_without_unrelated_components(self):
         self.write("unrelated/source.java", "class Example {}\n")
-        self.write("server/web/src/example.js", "const value = 1;\n")
+        self.write("server/web/tests/example.py", "pass\n")
         output = io.StringIO()
         with patch.object(quality, "ROOT", self.root), redirect_stdout(output):
             self.assertEqual(quality.main(["--paths", "server/web/src/example.js", "--plan"]), 0)
@@ -121,7 +156,7 @@ class GitStateTest(RepositoryTest):
         self.assertEqual(quality.quick_check(self.root, ["valid.py"]), [])
 
     def test_cli_records_success_and_failure_and_rejects_edits_during_validation(self):
-        self.write("server/web/src/example.js", "const value = 1;\n")
+        self.write("server/web/tests/example.py", "pass\n")
         with patch.object(quality, "ROOT", self.root), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             for body, expected in [("pass", 0), ("raise SystemExit(7)", 1),
                                    ("from pathlib import Path; Path('README.md').write_text('Changed during check')", 1)]:
