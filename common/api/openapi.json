@@ -39159,6 +39159,10 @@
               },
               "calendars": {
                 "type": "boolean"
+              },
+              "email": {
+                "type": "boolean",
+                "description": "Request Google Mail access using the existing provider sign-in."
               }
             },
             "required": [
@@ -39180,6 +39184,16 @@
                     "const": true
                   }
                 }
+              },
+              {
+                "properties": {
+                  "email": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "email"
+                ]
               }
             ]
           },
@@ -39748,6 +39762,10 @@
             ],
             "additionalProperties": false,
             "description": "Current active-mode connection readiness. Contains no OAuth registration details. Existing connected data is returned even while new authorization is unavailable."
+          },
+          "googleMail": {
+            "type": "boolean",
+            "description": "Email is available for Google Internet Accounts."
           }
         },
         "required": [
@@ -40741,6 +40759,9 @@
           },
           "writableTasks": {
             "type": "boolean"
+          },
+          "email": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -41423,6 +41444,10 @@
           },
           "version": {
             "$ref": "#/components/schemas/Version"
+          },
+          "managed": {
+            "type": "boolean",
+            "description": "Changes to this account are managed in Internet Accounts."
           }
         },
         "required": [

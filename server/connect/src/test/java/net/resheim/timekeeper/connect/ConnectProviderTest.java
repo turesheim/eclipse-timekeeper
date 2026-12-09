@@ -21,6 +21,14 @@ class ConnectProviderTest {
         var tokens=provider.exchange("google",APP,services,"code",random());assertEquals("person@example.test",tokens.path("name").asText());assertEquals("account",tokens.path("remoteAccountId").asText());assertEquals(2,calls.get());
         assertEquals("account",provider.refresh("google",APP,services,tokens).path("remoteAccountId").asText());assertEquals(3,calls.get());
     }
+    @Test void mailOnlyServiceSurvivesManagedConnectWithoutChangingLegacyPayloads(){
+        var mail=new Services(false,false,false,true);
+        assertEquals(mail,Services.read(mail.json()));
+        assertTrue(mail.json().path("email").asBoolean());
+        assertFalse(new Services(true,false,false).json().has("email"));
+        assertTrue(ConnectProvider.scopes("google",mail).contains("https://mail.google.com/"));
+    }
+
     @Test void refusedRefreshAndMissingPermissionHaveRecoverableCodesWithoutProviderBodies(){
         var refused=new ConnectProvider(new TaskProviderHttp(Set.of("oauth2.googleapis.com"),request->reply(400,"{\"error\":\"invalid_grant\",\"error_description\":\"private-provider-detail\"}")));
         var previous=object().put("refreshToken","private-provider-refresh");var failure=assertThrows(ConnectFailure.class,()->refused.refresh("google",APP,new Services(true,false,false),previous));assertEquals(409,failure.status);assertEquals("RECONNECT_REQUIRED",failure.code);assertFalse(failure.getMessage().contains("private-provider-detail"));

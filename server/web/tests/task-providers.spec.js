@@ -22,7 +22,7 @@ function connection(owner,overrides={}){
   return {id:randomUUID(),ownerId:owner,providerId:'google',remoteAccountId:'fixture-account',name:'Fixture account',enabled:true,version:1,configurationVersion:1,direction:'IMPORT',paused:false,imports:[],identityReviews:[],reviewAdditions:true,projectMappings:{},syncing:false,pendingCount:0,listErrors:{},lastAttempt:null,lastSuccess:null,nextRefresh:'2026-11-09T12:00:00Z',lastError:null,
     selectedLists:['work'],availableLists:[{id:'work',name:'Work',kind:'STANDARD',shared:false,owner:true},{id:'home',name:'Home',kind:'STANDARD',shared:false,owner:true}],...overrides};
 }
-async function providerFixture(page,owner,{rows=[connection(owner)],providers={google:true,microsoft:true},calendarSynchronization=true,readiness={},authorizationFailure=null,authorization=null,authorizationOrigin=null,clients=[],projects=[],tasks=[],lists=[],jobs=[],candidates=[],reviews=[],identities=[]}={}){
+async function providerFixture(page,owner,{rows=[connection(owner)],providers={google:true,microsoft:true},calendarSynchronization=true,googleMail=false,readiness={},authorizationFailure=null,authorization=null,authorizationOrigin=null,clients=[],projects=[],tasks=[],lists=[],jobs=[],candidates=[],reviews=[],identities=[]}={}){
   const model={rows,providers,readiness,authorizationFailure,settingsFailure:null,writes:[],reads:0,completed:0,cancelled:0,previewVersion:3,jobs,candidates,candidateVersion:1,providerWrites:0,reviews,reviewVersion:1,identities,identityVersion:1,nativeVersion:1,tasks};
   for(const [path,items]of [['clients',clients],['projects',projects],['tasks',tasks],['task-lists',lists]])if(items.length)await page.route('**/api/v1/'+path+'?*',async route=>{
     const response=await route.fetch();if(!response.ok())return route.fulfill({response});
@@ -36,7 +36,7 @@ async function providerFixture(page,owner,{rows=[connection(owner)],providers={g
     const headers={'Content-Type':'application/json','Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(owner).toString('base64url')};
     const reply=(body,status=200)=>route.fulfill({status,headers:{...headers,ETag:`"provider-${body?.version??0}"`},...(status===204?{}:{body:JSON.stringify(body)})});
     if(method!=='GET')model.writes.push({path,method,input,headers:request.headers()});else model.reads++;
-    if(path==='')return reply({items:model.rows,providers:model.providers,readiness:model.readiness,refreshMinutes:15,calendarSynchronization});
+    if(path==='')return reply({items:model.rows,providers:model.providers,readiness:model.readiness,refreshMinutes:15,calendarSynchronization,googleMail});
     if(path.endsWith('/authorize')&&model.authorizationFailure)return reply({code:model.authorizationFailure.code,status:model.authorizationFailure.status},model.authorizationFailure.status);
     if(path.endsWith('/authorize'))return reply({authorizationUrl:authorization||`https://${path.startsWith('/google')?'accounts.google.com/o/oauth2/v2/auth':'login.microsoftonline.com/common/oauth2/v2.0/authorize'}?state=${state}`,expiresAt:'2026-11-09T12:10:00Z',...(authorizationOrigin?{authorizationOrigin}:{})});
     if(path==='/complete'){model.completed++;expect(input).toEqual({state,code});expect(new URL(page.url()).search).toBe('');expect(request.headers().referer).not.toContain(code);expect(request.headers().referer).not.toContain(state);return reply(model.rows[0]);}
@@ -435,6 +435,27 @@ for(const language of ['en-GB','nb-NO'])test(`account rows and the provider choo
 test('service switches require explicit reconnection before changing provider access',async({page,request})=>{
   const owner=await signIn(page,request),row=connection(owner,{services:{calendars:true,tasks:true,writableTasks:false}}),model=await providerFixture(page,owner,{rows:[row]});await page.route('https://accounts.google.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Provider consent fixture</title>'}));await open(page);
   await card(page,row.id).getByRole('switch',{name:'Tasks',exact:true}).uncheck();expect(model.writes).toEqual([]);await card(page,row.id).getByRole('button',{name:'Apply changes',exact:true}).click();await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\//);expect(model.writes.find(value=>value.path==='/google/authorize').input).toEqual({services:{calendars:true,tasks:false},language:'en',direction:'IMPORT'});
+});
+
+test('Google Email is a service on the existing account',async({page,request})=>{
+  await page.setViewportSize({width:1440,height:1000});
+  const owner=await signIn(page,request);
+  const row=connection(owner,{services:{calendars:true,tasks:true,writableTasks:false}});
+  const model=await providerFixture(page,owner,{rows:[row],googleMail:true});
+  await page.route('https://accounts.google.com/**',route=>route.fulfill({contentType:'text/html',body:'<title>Google consent fixture</title>'}));
+  await open(page);
+  const panel=card(page,row.id);
+  const email=panel.getByRole('switch',{name:'Email',exact:true});
+  await expect(email).not.toBeChecked();
+  await email.check();
+  await expect(panel.getByRole('switch',{name:'Calendars',exact:true})).toBeChecked();
+  await expect(panel.getByRole('switch',{name:'Tasks',exact:true})).toBeChecked();
+  await expect(page.locator('.mail-account-form')).not.toBeVisible();
+  await captureScreenshot(page,{path:'test-results/google-email-service.png'});
+  await panel.getByRole('button',{name:'Apply changes',exact:true}).click();
+  await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\//);
+  expect(model.writes.find(value=>value.path==='/google/authorize').input.services)
+    .toEqual({calendars:true,tasks:true,email:true});
 });
 
 test('closing the provider chooser cancels pending authorization without a late redirect',async({page,request})=>{

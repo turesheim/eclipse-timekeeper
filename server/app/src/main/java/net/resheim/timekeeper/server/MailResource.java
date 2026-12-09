@@ -17,6 +17,7 @@ public class MailResource {
     @Inject RequestIdentity identity;
     @Inject ServerStore store;
     @Inject MailAccounts accounts;
+    @Inject GoogleMailAccounts googleMail;
     @Inject ContractInputs inputs;
 
     @GET @Path("/accounts")
@@ -26,6 +27,12 @@ public class MailResource {
             var response = object().put("available", accounts.available());
             var items = response.putArray("items");
             store.list(MailAccounts.KIND).forEach(item -> items.add(MailAccounts.visible(item)));
+            if (googleMail.enabled()) {
+                for (var connection : store.list("TASK_CONNECTION")) {
+                    googleMail.find(ContractInputs.pathId(connection.path("id").asText()))
+                        .ifPresent(grant -> items.add(googleMail.visible(grant)));
+                }
+            }
             return privateResponse(Response.ok(response));
         });
     }
@@ -79,7 +86,7 @@ public class MailResource {
         var account = mailbox(id);
         byte[] content = MailTransport.attachment(account, folder(account, folder), validity, uid, part);
         return store.authenticatedReadSnapshot(identity, () -> {
-            accounts.required(ContractInputs.pathId(id));
+            requireConnected(ContractInputs.pathId(id));
             return privateResponse(Response.ok(content).type("application/octet-stream")
                 .header("Content-Disposition", "attachment").header("X-Content-Type-Options", "nosniff"));
         });
@@ -109,14 +116,52 @@ public class MailResource {
 
     private Response stillConnected(String id, Object result) {
         return store.authenticatedReadSnapshot(identity, () -> {
-            accounts.required(ContractInputs.pathId(id));
+            requireConnected(ContractInputs.pathId(id));
             return privateResponse(Response.ok(result));
         });
     }
 
     private MailTransport.Mailbox mailbox(String id) {
         browser();
-        return store.authenticatedReadSnapshot(identity, () -> accounts.mailbox(accounts.required(ContractInputs.pathId(id))));
+        UUID key = ContractInputs.pathId(id);
+        var setup = store.authenticatedReadSnapshot(identity, () -> {
+            var plain = store.find(MailAccounts.KIND, key);
+            if (plain.isPresent()) return new MailSetup(accounts.mailbox(plain.get()), null, null, store.now());
+            var grant = googleMail.find(key).orElseThrow(ApiFailure::notFound);
+            var connection = store.find("TASK_CONNECTION", key).orElseThrow(ApiFailure::notFound);
+            return new MailSetup(null, grant, connection.path("remoteAccountId").asText(), store.now());
+        });
+        if (setup.plain() != null) return setup.plain();
+        TaskProviderOAuth.Tokens tokens;
+        try {
+            tokens = googleMail.tokens(setup.grant(), setup.now(), setup.remoteId());
+        } catch (TaskProviderHttp.Failure failure) {
+            throw new ApiFailure(failure.status == 409 ? 409 : 502, failure.status == 409
+                ? "TASK_PROVIDER_RECONNECT_REQUIRED" : "MAIL_CONNECTION_FAILED");
+        }
+        return store.authenticated(identity, () -> {
+            var latest = googleMail.find(key).orElseThrow(ApiFailure::notFound);
+            if (!latest.path("generation").equals(setup.grant().path("generation"))) throw ApiFailure.conflict();
+            if (!latest.path("tokenExpires").equals(setup.grant().path("tokenExpires")))
+                throw new ApiFailure(409, "MAIL_CREDENTIAL_CHANGED");
+            if (!latest.path("accessToken").asText().equals(tokens.access())) {
+                var renewed = ((com.fasterxml.jackson.databind.node.ObjectNode) latest).deepCopy();
+                renewed.put("accessToken", tokens.access()).put("refreshToken", tokens.refresh())
+                    .put("tokenExpires", tokens.expires().toString());
+                var scopes = renewed.putArray("scopes");
+                tokens.scopes().stream().sorted().forEach(scopes::add);
+                new TaskProviderConnections(store).save(TaskProviderConnections.AUTH, renewed);
+            }
+            return googleMail.mailbox(latest, tokens);
+        });
+    }
+
+    private record MailSetup(MailTransport.Mailbox plain, JsonNode grant, String remoteId, java.time.Instant now) {
+        @Override public String toString() { return "Authorized Mail setup"; }
+    }
+
+    private void requireConnected(UUID id) {
+        if (store.find(MailAccounts.KIND, id).isEmpty() && googleMail.find(id).isEmpty()) throw ApiFailure.notFound();
     }
 
     private void browser() {

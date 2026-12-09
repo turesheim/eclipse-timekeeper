@@ -104,7 +104,7 @@ export async function renderMailAccounts(view, chooser, choices) {
     if (plainAccount.hidden) form.hidden = true;
     cards.replaceChildren();
     if (!data.available) feedback.textContent = t('mail.error_MAIL_UNAVAILABLE');
-    for (const account of data.items) {
+    for (const account of data.items.filter(item => !item.managed)) {
       const row = create('div', '', 'list-group-item d-flex gap-2 justify-content-between align-items-center');
       row.append(create('span', account.name + ' · ' + account.address));
       if (view.canWrite) row.append(button(t('mail.disconnect'), async event => {
@@ -362,7 +362,7 @@ export function mailWorkspace(root) {
         if (version !== generation || session !== active) return;
         account.replaceChildren(...data.items.map(item => new Option(item.name + ' · ' + item.address, item.id)));
         if ([...account.options].some(option => option.value === previous)) account.value = previous;
-        feedback.textContent = data.available ? t('mail.no_accounts') : t('mail.error_MAIL_UNAVAILABLE');
+        feedback.textContent = data.available || data.items.length ? t('mail.no_accounts') : t('mail.error_MAIL_UNAVAILABLE');
         await loadMessages();
       } catch (error) {
         if (version === generation) feedback.textContent = mailError(error);

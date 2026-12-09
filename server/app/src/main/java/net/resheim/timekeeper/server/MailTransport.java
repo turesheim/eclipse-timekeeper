@@ -229,6 +229,15 @@ final class MailTransport {
         try (var store = session("imap", endpoint, credentials).getStore("imap")) {
             store.connect(endpoint.host(), endpoint.port(), credentials.username(), credentials.secret());
             var folder = store.getFolder(folderName);
+            if (credentials.oauth() && folderName.equals(account.sentFolder()) && !folder.exists()) {
+                for (var candidate : store.getDefaultFolder().list("*")) {
+                    if (candidate instanceof org.eclipse.angus.mail.imap.IMAPFolder imap
+                        && Arrays.stream(imap.getAttributes()).anyMatch("\\Sent"::equalsIgnoreCase)) {
+                        folder = candidate;
+                        break;
+                    }
+                }
+            }
             if (!folder.exists()) throw ApiFailure.notFound();
             if (!(folder instanceof UIDFolder uids)) throw new ApiFailure(502, "MAIL_FOLDER_UNSUPPORTED");
             folder.open(Folder.READ_ONLY);

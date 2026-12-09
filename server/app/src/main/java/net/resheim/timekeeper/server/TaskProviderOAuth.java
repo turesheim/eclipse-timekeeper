@@ -91,13 +91,13 @@ final class TaskProviderOAuth {
             var supplied=value.get("scope");if(!supplied.isTextual()||supplied.asText().isBlank()||supplied.asText().length()>16384)throw failure("TASK_PROVIDER_INVALID_RESPONSE");
             scopes=new HashSet<>(Arrays.asList(supplied.asText().trim().split(" +")));
         }else if(previous!=null)scopes=previous.scopes();else throw failure("TASK_PROVIDER_PERMISSION_REQUIRED");
-        if(!ProviderScopes.granted(provider.name().toLowerCase(Locale.ROOT),scopes,services.path("tasks").asBoolean(),services.path("calendars").asBoolean(),services.path("writableTasks").asBoolean()))throw failure("TASK_PROVIDER_PERMISSION_REQUIRED");
+        if(!ProviderScopes.granted(provider.name().toLowerCase(Locale.ROOT),scopes,services.path("tasks").asBoolean(),services.path("calendars").asBoolean(),services.path("writableTasks").asBoolean(),services.path("email").asBoolean()))throw failure("TASK_PROVIDER_PERMISSION_REQUIRED");
         return new Tokens(access,refresh,now.plusSeconds(seconds),scopes);
     }
     private static boolean hasGraphScope(Set<String> scopes,String name){return scopes.contains(name)||scopes.contains("https://graph.microsoft.com/"+name);}
     boolean canWrite(Set<String> scopes){return provider==TaskCloudProvider.Provider.GOOGLE?scopes.contains(GOOGLE_WRITE):hasGraphScope(scopes,"Tasks.ReadWrite");}
     private static JsonNode services(boolean writable){return JsonValues.object().put("tasks",true).put("calendars",false).put("writableTasks",writable);}
-    private String requestedScopes(JsonNode services){return ProviderScopes.requested(provider.name().toLowerCase(Locale.ROOT),services.path("tasks").asBoolean(),services.path("calendars").asBoolean(),services.path("writableTasks").asBoolean());}
+    private String requestedScopes(JsonNode services){return ProviderScopes.requested(provider.name().toLowerCase(Locale.ROOT),services.path("tasks").asBoolean(),services.path("calendars").asBoolean(),services.path("writableTasks").asBoolean(),services.path("email").asBoolean());}
     private String authorize(){return provider==TaskCloudProvider.Provider.GOOGLE?"https://accounts.google.com/o/oauth2/v2/auth":"https://login.microsoftonline.com/common/oauth2/v2.0/authorize";}
     private String token(){return provider==TaskCloudProvider.Provider.GOOGLE?"https://oauth2.googleapis.com/token":"https://login.microsoftonline.com/common/oauth2/v2.0/token";}
     static String challenge(String verifier){

@@ -49,12 +49,13 @@ final class ConnectProtocol {
     static String form(Map<String,String> values){return values.entrySet().stream().map(entry->encode(entry.getKey())+"="+encode(entry.getValue())).collect(java.util.stream.Collectors.joining("&"));}
     static String encode(String value){return URLEncoder.encode(value,StandardCharsets.UTF_8);}
     static String html(String value){return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
-    record Services(boolean tasks,boolean calendars,boolean writable){
-        Services{if(!tasks&&!calendars||writable&&!tasks)throw new ConnectFailure(400,"INVALID_SERVICES");}
+    record Services(boolean tasks,boolean calendars,boolean writable,boolean email){
+        Services(boolean tasks,boolean calendars,boolean writable){this(tasks,calendars,writable,false);}
+        Services{if(!tasks&&!calendars&&!email||writable&&!tasks)throw new ConnectFailure(400,"INVALID_SERVICES");}
         static Services read(JsonNode value){
-            fields(value,"tasks","calendars","writableTasks");for(String key:List.of("tasks","calendars","writableTasks"))if(value.has(key)&&!value.get(key).isBoolean())throw new ConnectFailure(400,"INVALID_SERVICES");
-            return new Services(value.path("tasks").asBoolean(),value.path("calendars").asBoolean(),value.path("writableTasks").asBoolean());
+            fields(value,"tasks","calendars","writableTasks","email");for(String key:List.of("tasks","calendars","writableTasks","email"))if(value.has(key)&&!value.get(key).isBoolean())throw new ConnectFailure(400,"INVALID_SERVICES");
+            return new Services(value.path("tasks").asBoolean(),value.path("calendars").asBoolean(),value.path("writableTasks").asBoolean(),value.path("email").asBoolean());
         }
-        ObjectNode json(){return object().put("tasks",tasks).put("calendars",calendars).put("writableTasks",writable);}
+        ObjectNode json(){var value=object().put("tasks",tasks).put("calendars",calendars).put("writableTasks",writable);if(email)value.put("email",true);return value;}
     }
 }

@@ -92,6 +92,8 @@ final class TaskProviderConnections {
         var value=previous.map(node->((ObjectNode)node).deepCopy()).orElseGet(JsonValues::object);
         value.put("accessToken",tokens.access()).put("refreshToken",tokens.refresh()).put("tokenExpires",tokens.expires().toString()).put("settingsHash",expectedHash);
         if(grant.broker()!=null)value.put("brokerEndpoint",grant.broker());else value.remove("brokerEndpoint");value.set("services",grant.services().deepCopy());
+        if(grant.services().path("email").asBoolean())value.put("mailAddress",account.name());
+        else value.remove("mailAddress");
         if(!value.has("calendarSelected"))value.putArray("calendarSelected");if(!value.has("calendarCatalog"))value.putArray("calendarCatalog");if(!value.has("calendarMappings"))value.putObject("calendarMappings");
         if(!grant.services().path("calendars").asBoolean())value.put("calendarPending",false).putNull("calendarRetryUntil");
         value.put("calendarConfigurationVersion",value.path("calendarConfigurationVersion").asLong()+1);

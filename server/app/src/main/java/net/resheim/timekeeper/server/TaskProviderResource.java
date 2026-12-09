@@ -30,10 +30,11 @@ public class TaskProviderResource {
     private Response tx(Supplier<ApiReplies> work){return store.authenticated(identity,()->work.get().response());}
     private void queries(){ContractInputs.queries(uri.getQueryParameters());}
     private String browser(){return BrowserCookies.read(headers.getRequestHeader("Cookie")).requireBrowser();}
+    @Inject GoogleMailAccounts googleMail;
     @GET public Response list(@QueryParam("check") @DefaultValue("false") String check){
         ContractInputs.queries(uri.getQueryParameters(),"check");if(!Set.of("true","false").contains(check))throw ApiFailure.validation();
         var result=store.authenticated(identity,()->connections().list());
-        var readiness=setup.readiness(check.equals("true"));result.put("refreshMinutes",15).put("calendarSynchronization",true);result.set("readiness",readiness);
+        var readiness=setup.readiness(check.equals("true"));result.put("refreshMinutes",15).put("calendarSynchronization",true);result.set("readiness",readiness);if(googleMail.enabled())result.put("googleMail",true);
         var providers=result.putObject("providers");for(String provider:List.of("google","microsoft"))providers.put(provider,readiness.path(provider).asText().equals("READY"));
         return new ApiReplies(200,result,null,null).response();
     }
@@ -43,9 +44,11 @@ public class TaskProviderResource {
     @POST @Path("/{provider}/authorize") public Response authorize(@PathParam("provider")String provider,JsonNode body){
         var input=inputs.validate("TaskProviderAuthorizeInput",body);queries();var kind=TaskProviderConfiguration.provider(provider);String browser=browser();
         boolean writable=input.path("direction").asText("TWO_WAY").equals("TWO_WAY")&&(!input.path("services").isObject()||input.path("services").path("tasks").asBoolean());
-        var services=input.path("services").isObject()?((com.fasterxml.jackson.databind.node.ObjectNode)input.get("services")).deepCopy():object().put("tasks",true).put("calendars",false);services.put("writableTasks",writable);SharedConnectClient.services(services);
+        var selected=input.path("services").isObject()?((com.fasterxml.jackson.databind.node.ObjectNode)input.get("services")).deepCopy():object().put("tasks",true).put("calendars",false);selected.put("writableTasks",writable);var services=SharedConnectClient.services(selected);
         store.authenticated(identity,()->null);boolean verifying=input.path("verification").asBoolean();
         if(verifying)administrators.require(identity.principal());
+        if(services.path("email").asBoolean()&&(kind!=TaskCloudProvider.Provider.GOOGLE||!googleMail.enabled()||verifying))
+            throw ApiFailure.validation();
         setup.require(kind);
         if(shared.enabled()){
             var endpoint=shared.endpoint();var pending=store.authenticated(identity,()->connections().beginShared(kind,endpoint,browser,services,verifying));
@@ -76,6 +79,7 @@ public class TaskProviderResource {
                 tokens=clients.oauth(grant.provider()).exchange(settings,input.path("code").asText(),grant.verifier(),clock.now(),grant.services());
             }
             var provider=clients.cloud(grant.provider());var account=provider.account(tokens.access());
+            if(grant.services().path("email").asBoolean())googleMail.requireGrant(grant.provider(),account,tokens);
             if(reply!=null&&!account.id().equals(reply.path("remoteAccountId").asText()))throw new ApiFailure(409,"TASK_PROVIDER_ACCOUNT_CHANGED");
             List<TaskCloudProvider.RemoteList> observed=List.of();RuntimeException taskCatalogFailure=null;
             if(grant.services().path("tasks").asBoolean())try{observed=provider.catalog(tokens.access());}catch(RuntimeException failure){observed=null;taskCatalogFailure=failure;}

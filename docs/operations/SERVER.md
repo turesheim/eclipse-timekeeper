@@ -255,3 +255,12 @@ host list.
 Choose the mailbox’s Sent folder and whether Dagsverk should save a copy
 there after submission. Turn off this option when the provider saves its own
 Sent copy. Dagsverk fetches messages and attachments on demand.
+
+For a Google registration approved for Gmail’s OAuth mail scope, enable the
+Email checkbox with `TIMEKEEPER_MAIL_GOOGLE_ENABLED=true`. Managed Connect
+deployments need a Connect version that supports the Email service before
+enabling this setting. Users can select Email on a new or existing Google
+Internet Account and apply the selection through the existing Google consent
+screen. Dagsverk uses Google’s IMAP and SMTP endpoints with OAuth. The approved
+host list and the separate credential encryption key apply to plain mail
+accounts.
