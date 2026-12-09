@@ -9,13 +9,7 @@ const message = {
 };
 
 async function captureMail(page, testInfo, name, fullPage = false) {
-  const image = await captureScreenshot(page, {
-    path: testInfo.outputPath(name + '.jpg'), fullPage, quality: 74
-  });
-  if (process.env.CI === 'true') {
-    const chunks = image.toString('base64').match(/.{1,2048}/g);
-    chunks.forEach((chunk, index) => console.log(`MAIL-SCREENSHOT ${name} ${index}/${chunks.length} ${chunk}`));
-  }
+  await captureScreenshot(page, {path: testInfo.outputPath(name + '.jpg'), fullPage, quality: 74});
 }
 
 async function signIn(page) {
