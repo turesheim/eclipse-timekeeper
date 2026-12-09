@@ -32,7 +32,7 @@ import {dateNavigation} from './date-navigation.js';
 import { shiftMonth } from './month-model.js';
 import {focusedSnapshot,focusedCurrentSession,focusIncludesActivity} from './focus-model.js';
 import {renderFocusSettings} from './focus-settings.js';
-import {dailyNoteDate,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
+import {dailyNoteDate,dailyNoteHref,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
 import {openAbout} from './about.js';
 import {desktopGuide} from './desktop-guide.js';
 import {renderMarkdown} from './assets/milkdown/markdown-preview.js';
@@ -108,7 +108,7 @@ document.addEventListener(vaultNoteNavigation,async event=>{
   if(detail.maximize){noteSearch.hide(false);today.closeEvent();calendar.subscriptions.details.close();}
   if(detail.maximize&&detail.entry.kind==='DAY'){
     const date=dailyNoteDate(detail.entry.sourceKey);if(!date)return;
-    if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'','?day='+date);$('today-title').focus({preventScroll:true});}return;
+    if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'',dailyNoteHref(date));$('today-title').focus({preventScroll:true});}return;
   }
   if(await tab('notes')===false||session!==api)return;if(detail.searchFolder){await notes.revealFolder(detail.entry);return;}await notes.select(detail.entry.id,!!detail.maximize);
   if(detail.heading)await notes.markdown.showFormatted(false);notes.markdown.scrollToHeading?.(detail.heading);
@@ -138,7 +138,7 @@ document.addEventListener(dayNoteNavigation,async event=>{
   event.preventDefault();++calendarNavigation;const session=api,date=dailyNoteDate(event.detail?.date);if(!date||!session||!snapshot)return;
   if(!await navigationGuards(event.detail.guards,session)||!await notes.canLeave()||!await canLeaveSearchEvents()||!today.isDayOpen(date)&&!await today.canLeaveJournal()||session!==api)return;
   event.detail.leave.forEach(leave=>leave());today.closeEvent();calendar.subscriptions.details.close();
-  if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'','?day='+date);$('today-title').focus({preventScroll:true});}
+  if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'',dailyNoteHref(date));$('today-title').focus({preventScroll:true});}
 });
 const undoNotice = new UndoNotice($('undo-notice'), {
   available: (session) => session === api && connected && canWrite && !editor,

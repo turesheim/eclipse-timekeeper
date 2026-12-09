@@ -6,9 +6,8 @@ service or CDN. Use Node 24 for development and the pinned npm lockfile.
 
 ## Desktop and Mobile entry points
 
-Desktop is available explicitly at `/web/desktop.html`. During the split,
-`/web/` continues to open the existing workspace. Both URLs serve the same
-Desktop document and keep its sign-in and direct-link behavior.
+Desktop stays at `/web` (served at `/web/`), with its existing sign-in and
+direct-link behavior.
 
 The initial Mobile app is planned for `/mobile`, with two destinations,
 Today and Tasks:
@@ -28,17 +27,15 @@ Mobile scope. Full account settings stay in Desktop. Future Mail and the Email
 service option in Internet Accounts belong to Desktop, under the separate Mail
 work.
 
-Once Mobile is ready, the legacy `/web/` entry will select a client on launch
-from a saved choice or a phone-sized viewport. Explicit URLs will bypass
-automatic selection. Preserve the query and fragment so existing bookmarks,
-home-screen shortcuts, and daily note links still work. Preserve the selected
-entry and its URL through sign-in. Send setup and recovery links and known
-Desktop-only routes to Desktop with their original query and fragment. If
-Mobile encounters a Desktop-only destination in the workspace, offer an Open
-in Desktop link to the same destination.
+Existing bookmarks and home-screen shortcuts at `/web/` will continue to open
+Desktop. Once Mobile is ready, offer an Open in Mobile link on Desktop so
+phone users can bookmark or save `/mobile` to their home screen. Preserve the
+chosen entry, query and fragment through sign-in. Setup and recovery links
+continue to open Desktop. If Mobile encounters a Desktop-only destination,
+offer an Open in Desktop link that preserves the destination.
 
 Acceptance needs a phone-browser check for sign-in, timers, the agenda, task
-completion, journal persistence, and legacy shortcut and direct-link routing.
+completion, journal persistence, and home-screen shortcuts and direct links.
 Check the Desktop sign-in and workspace scenarios against the same server.
 Inspect Mobile's module requests to verify it loads only its supported features.
 
