@@ -252,6 +252,7 @@ for (const button of document.querySelectorAll('[data-tab]')) button.addEventLis
 
 const desktopNavigation=matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)');
 const navigationToggle=$('workspace-nav-toggle');
+const mailNavigation = $('mail-navigation');
 const paintNavigation=()=>{
   const wide=desktopNavigation.matches,expanded=navigationToggle.getAttribute('aria-expanded')==='true';
   $('workspace-shell').dataset.navigation=wide?'side':'bottom';
@@ -268,7 +269,14 @@ const paintNavigation=()=>{
     (nav.querySelector('[aria-current="page"]')||nav).focus();
   }
   navigationToggle.hidden=!wide;
-  $('mail-navigation').hidden=!wide;
+  if (wide) {
+    if (!mailNavigation.isConnected) $('workspace-view-links').insertBefore(mailNavigation, document.querySelector('[data-tab=notes]'));
+    mailNavigation.hidden = false;
+  } else {
+    const wasFocused = document.activeElement === mailNavigation;
+    mailNavigation.remove();
+    if (wasFocused) document.querySelector('[data-tab=today]').focus();
+  }
   if (!wide && $('workspace').dataset.view === 'mail') void tab('today');
   iconButton(navigationToggle,expanded?'layout-sidebar-inset':'layout-sidebar',i18nText(expanded?'ui.collapse_navigation':'ui.expand_navigation'));
 };

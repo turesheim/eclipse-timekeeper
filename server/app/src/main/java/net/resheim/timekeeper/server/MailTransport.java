@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
+import javax.net.ssl.SSLSocketFactory;
 
 /** Blocking mail operations. Endpoints supply authorized accounts with trusted hosts. */
 final class MailTransport {
@@ -24,7 +25,11 @@ final class MailTransport {
     private static final int MAX_BODY_BYTES = 1024 * 1024;
     private static final int MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
-    record Endpoint(String host, int port, boolean implicitTls) {}
+    record Endpoint(String host, int port, boolean implicitTls, SSLSocketFactory socketFactory) {
+        Endpoint(String host, int port, boolean implicitTls) {
+            this(host, port, implicitTls, null);
+        }
+    }
 
     record Credentials(String username, String secret, boolean oauth) {
         @Override
@@ -203,6 +208,10 @@ final class MailTransport {
         var properties = new Properties();
         properties.setProperty(prefix + "ssl.enable", Boolean.toString(endpoint.implicitTls()));
         properties.setProperty(prefix + "ssl.checkserveridentity", "true");
+        if (endpoint.socketFactory() != null) {
+            properties.put(prefix + "ssl.socketFactory", endpoint.socketFactory());
+            properties.setProperty(prefix + "socketFactory.fallback", "false");
+        }
         properties.setProperty(prefix + "starttls.enable", Boolean.toString(!endpoint.implicitTls()));
         properties.setProperty(prefix + "starttls.required", Boolean.toString(!endpoint.implicitTls()));
         properties.setProperty(prefix + "connectiontimeout", "5000");

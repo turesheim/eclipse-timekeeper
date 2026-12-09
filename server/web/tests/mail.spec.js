@@ -85,7 +85,7 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   await page.getByRole('button', {name: 'Reply', exact: true}).click();
   const composer = page.getByRole('dialog', {name: 'Compose'});
   await expect(composer.getByLabel('To', {exact: true})).toHaveValue('elias@example.invalid');
-  await composer.getByRole('button', {name: 'Markdown', exact: false}).last().click();
+  await composer.getByRole('button', {name: 'Markdown source', exact: true}).click();
   await composer.getByRole('textbox', {name: 'Message body'}).fill('Hi Elias,\n\nI’ll bring the revised layouts on **Thursday**.');
   await expect(composer.getByLabel('Send format')).toHaveValue('rich');
   await captureScreenshot(page, {path: testInfo.outputPath('mail-markdown-compose.png')});

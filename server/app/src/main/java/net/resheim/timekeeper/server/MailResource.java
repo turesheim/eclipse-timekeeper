@@ -17,6 +17,7 @@ public class MailResource {
     @Inject RequestIdentity identity;
     @Inject ServerStore store;
     @Inject MailAccounts accounts;
+    @Inject ContractInputs inputs;
 
     @GET @Path("/accounts")
     public Response list() {
@@ -33,7 +34,7 @@ public class MailResource {
     public Response create(JsonNode input) {
         browser();
         var owner = store.authenticatedReadSnapshot(identity, store::owner);
-        var candidate = accounts.prepare(input, UUID.randomUUID(), owner);
+        var candidate = accounts.prepare(inputs.validate("MailAccountInput", input), UUID.randomUUID(), owner);
         var mailbox = accounts.mailbox(candidate);
         MailTransport.verifyIncoming(mailbox);
         MailTransport.verifyOutgoing(mailbox);
@@ -87,8 +88,7 @@ public class MailResource {
     @POST @Path("/accounts/{id}/send")
     public Response send(@PathParam("id") String id, JsonNode input) {
         var account = mailbox(id);
-        if (input == null || !input.path("markdown").isTextual() || !input.path("richText").isBoolean())
-            throw ApiFailure.validation();
+        input = inputs.validate("MailSendInput", input);
         String markdown = input.path("markdown").textValue();
         if (markdown.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 200_000)
             throw ApiFailure.validation();
