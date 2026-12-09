@@ -123,6 +123,8 @@ database baseline.
   pickers in the account's time zone, with explicit choices for repeated DST times.
 - Added Recent notes to the Tasks right sidebar, with the same document popup
   as Today and Notes (#715).
+- Keep Recent notes focused on ordinary and event notes. Open daily and weekly
+  journals from the calendar (#781).
 - Added independent work sessions in Eclipse and the web client: start/stop,
   retrospective editing, taskless activities and reports of exact tracked,
   covered and unallocated time derived from owner-scoped interval overlap.

@@ -743,12 +743,10 @@ archives without the field use 7. The preference is included in full account
 archives, but not notes-only ZIP exports.
 
 `GET /api/v1/notes/recent` returns owner-private index metadata rather than
-document or attachment bodies. It includes active ordinary, event and daily/weekly
-journal notes edited from the first local midnight through the end of today,
-excluding assets, folders, trash and the daily journal note for the current
-account-local date. Other journal dates use the edit instant for eligibility.
-The exclusion uses the canonical source identity, so a custom journal folder or
-an ordinary document with the same filename does not change it. Results sort by edit
+document or attachment bodies. It includes active ordinary and event notes edited
+from the first local midnight through the end of today. The index kind determines
+whether a note is a daily or weekly journal, including under custom journal
+folders. Ordinary documents with date-like filenames remain eligible. Results sort by edit
 instant descending, then normalized path and identity. The pagination snapshot
 binds the collection generation, day range, time zone and preference; subsequent
 pages require it in `If-Match`. The selection policy is versioned in the opaque

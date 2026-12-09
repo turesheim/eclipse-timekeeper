@@ -1299,15 +1299,12 @@ metadata and remap client and optional project IDs with the imported work graph.
 these associations; an existing different association is an import conflict.
 Note-only ZIPs do not contain business-client records or these associations.
 
-`GET /notes/recent` includes ordinary, event and daily/weekly journal note metadata
-within the configured account-local recent-edit window. It excludes today's
-daily journal note, identified by its canonical date in the account time zone,
-as well as folders, attachments and trash. The exclusion applies before paging,
-independently of the selected Today date or the configured journal folder.
-Results use stable edit-time ordering and guarded snapshot
-pagination; upgrading the selection policy also invalidates an older snapshot.
-An unused account stays uninitialized; existing canonical event/journal notes
-are indexed on the first recent-list read when needed.
+`GET /notes/recent` lists ordinary and event note metadata within the configured
+account-local recent-edit window. Daily and weekly journals, folders, attachments
+and trash are filtered before paging. Results use stable edit-time ordering and
+guarded snapshot pagination. A change in selection policy invalidates an earlier
+snapshot. Existing canonical event notes are indexed on the first recent-list
+read if needed.
 
 `GET /notes/storage` requires read permission and returns owner-private logical
 usage without initializing an unused collection. It includes effective `limits`,
