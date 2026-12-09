@@ -8,6 +8,8 @@ database baseline.
 
 ### Highlights
 
+- Open the link address prompt with Cmd+K or Ctrl+K in the formatted Markdown editor (#778).
+
 - Prefilled new calendar event notes with the event’s date, time, location and
   attendees, and inherited the associated client and project when available (#764).
 
