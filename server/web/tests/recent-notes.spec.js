@@ -293,6 +293,8 @@ test('journal popups retain custom asset paths and maximize saved daily and week
   await api('PUT','/notes/files?'+new URLSearchParams({path:'journal/'+day+'.md'}),Buffer.from(body),{'Content-Type':'application/octet-stream','If-None-Match':'*'});
   await api('PUT','/notes/files?'+new URLSearchParams({path:'journal/'+week+'.md'}),Buffer.from('# Weekly\n'),{'Content-Type':'application/octet-stream','If-None-Match':'*'});
   await page.reload();
+  await expect(page.locator('#status')).toHaveAttribute('data-state','ready');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
   await page.locator('[data-tab=track]').click();await page.locator('#track-month').fill('2020-01');
   await page.locator(`[data-track-week-note="${week}"]`).click();const weekly=page.locator('#track-week-note-editor');
   await expect(weekly.locator('.ProseMirror')).toContainText('Weekly');await weekly.getByRole('button',{name:'Markdown source',exact:true}).click();await page.locator('#track-weekly-journal-body').fill('# Weekly\n\nChanged from weekly popup.\n');await weekly.getByRole('button',{name:'Open in workspace',exact:true}).click();
