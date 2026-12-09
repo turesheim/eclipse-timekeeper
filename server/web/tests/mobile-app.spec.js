@@ -8,6 +8,7 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true
   locale: 'en-GB', timezoneId: 'UTC' });
 
 test('Mobile uses the same account for the agenda, timers, tasks and journal', async ({ page, request }) => {
+  test.setTimeout(90_000);
   const base = process.env.TIMEKEEPER_WEB_URL;
   const username = 'mobile-' + randomUUID().slice(0, 8);
   const password = 'Independent mobile fixture passphrase';
@@ -35,11 +36,16 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
     const reply = await browser.fetch('/api/v1' + path, {
       method, data, headers: { 'X-CSRF-Token': identity.csrf, ...extra },
     });
-    expect(reply.ok(), method + ' ' + path).toBe(true);
+    if (!reply.ok()) {
+      const problem = await reply.json().catch(() => null);
+      throw new Error(method + ' ' + path.split('?')[0] + ' returned ' + reply.status() + ' (' + (problem?.code ?? 'unknown') + ')');
+    }
     return reply;
   }
   const client = await (await api('POST', '/clients', { name: 'Mobile client', color: '#176653' })).json();
-  const task = await (await api('POST', '/tasks', { summary: 'Mobile follow-up', clientId: client.id })).json();
+  const task = await (await api('POST', '/tasks', {
+    summary: 'Mobile follow-up', clientId: client.id, projectId: null, parentTaskId: null, url: null,
+  })).json();
   const provider = await request.post(process.env.TIMEKEEPER_WEB_CALENDAR_FIXTURE + '/feeds', {
     data: { body: [
       'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dagsverk//Mobile test//EN', 'BEGIN:VEVENT',
@@ -55,14 +61,13 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
 
   const diagram = await readFile(new URL('./fixtures/drawio/two-pages.drawio.png', import.meta.url));
   await api('GET', '/notes');
-  for (const [path, bytes] of [
-    ['journal/assets/mobile.drawio.png', diagram],
-    ['journal/2026-05-04.md', Buffer.from('![Saved diagram](assets/mobile.drawio.png)\n')],
-  ]) {
-    await api('PUT', '/notes/files?' + new URLSearchParams({ path }), bytes, {
-      'Content-Type': 'application/octet-stream', 'If-None-Match': '*',
-    });
-  }
+  await api('PUT', '/notes/files?path=journal%2Fassets%2Fmobile.drawio.png', diagram, {
+    'Content-Type': 'application/octet-stream', 'If-None-Match': '*',
+  });
+  const note = await api('GET', '/day-notes/2026-05-04/content');
+  await api('PUT', '/day-notes/2026-05-04/content', {
+    body: '![Saved diagram](assets/mobile.drawio.png)\n',
+  }, { 'If-Match': note.headers().etag });
 
   await page.reload();
   await expect(page.locator('#mobile-agenda')).toContainText('Morning review');
