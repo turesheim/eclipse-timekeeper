@@ -82,7 +82,8 @@ class MailAccounts {
 
     static ObjectNode visible(JsonNode value) {
         return object().put("id", value.path("id").asText())
-            .put("address", value.path("address").asText()).put("name", value.path("name").asText());
+            .put("address", value.path("address").asText()).put("name", value.path("name").asText())
+            .put("version", value.path("version").asLong());
     }
 
     MailTransport.Mailbox mailbox(JsonNode value) {

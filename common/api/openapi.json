@@ -22650,6 +22650,12 @@
           },
           "502": {
             "description": "Mail server error or an unconfirmed submission outcome."
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
           }
         },
         "parameters": [
@@ -22664,6 +22670,9 @@
           },
           {
             "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ]
       }
@@ -41411,12 +41420,16 @@
           },
           "address": {
             "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
           }
         },
         "required": [
           "id",
           "name",
-          "address"
+          "address",
+          "version"
         ],
         "additionalProperties": false
       },

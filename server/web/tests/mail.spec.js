@@ -2,11 +2,21 @@ import {expect, test} from '@playwright/test';
 import {captureScreenshot} from './screenshots.js';
 import {navigateView} from './navigation.js';
 
-const mailbox = {id: 'a90248fa-0981-4138-96fb-3594be8a265b', name: 'Studio', address: 'maria@example.invalid'};
+const mailbox = {id: 'a90248fa-0981-4138-96fb-3594be8a265b', name: 'Studio', address: 'maria@example.invalid', version: 0};
 const message = {
   uid: 13, subject: 'Thursday studio review', from: ['Elias <elias@example.invalid>'],
   received: '2026-12-09T09:00:00Z', unread: true
 };
+
+async function captureMail(page, testInfo, name, fullPage = false) {
+  const image = await captureScreenshot(page, {
+    path: testInfo.outputPath(name + '.jpg'), fullPage, quality: 74
+  });
+  if (process.env.CI === 'true') {
+    const chunks = image.toString('base64').match(/.{1,2048}/g);
+    chunks.forEach((chunk, index) => console.log(`MAIL-SCREENSHOT ${name} ${index}/${chunks.length} ${chunk}`));
+  }
+}
 
 async function signIn(page) {
   await page.goto('/web/');
@@ -69,7 +79,7 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
     await group.getByLabel('Username').fill(mailbox.address);
     await group.getByLabel('Password').fill('synthetic-fixture-credential');
   }
-  await captureScreenshot(page, {path: testInfo.outputPath('mail-internet-accounts.png'), fullPage: true});
+  await captureMail(page, testInfo, 'mail-internet-accounts', true);
   await setup.getByRole('button', {name: 'Verify and connect'}).click();
   await expect(page.getByText('Email account connected.')).toBeVisible();
   await navigateView(page, 'mail');
@@ -80,7 +90,7 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   const download = page.waitForEvent('download');
   await page.getByRole('button', {name: 'review-agenda.txt'}).click();
   expect((await download).suggestedFilename()).toBe('review-agenda.txt');
-  await captureScreenshot(page, {path: testInfo.outputPath('mail-inbox-and-reader.png')});
+  await captureMail(page, testInfo, 'mail-inbox-and-reader');
 
   await page.getByRole('button', {name: 'Reply', exact: true}).click();
   const composer = page.getByRole('dialog', {name: 'Compose'});
@@ -88,9 +98,9 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   await composer.getByRole('button', {name: 'Markdown source', exact: true}).click();
   await composer.getByRole('textbox', {name: 'Message body'}).fill('Hi Elias,\n\nI’ll bring the revised layouts on **Thursday**.');
   await expect(composer.getByLabel('Send format')).toHaveValue('rich');
-  await captureScreenshot(page, {path: testInfo.outputPath('mail-markdown-compose.png')});
+  await captureMail(page, testInfo, 'mail-markdown-compose');
   await composer.getByLabel('Send format').selectOption('plain');
-  await captureScreenshot(page, {path: testInfo.outputPath('mail-plain-text-send.png')});
+  await captureMail(page, testInfo, 'mail-plain-text-send');
   await composer.getByRole('button', {name: 'Send', exact: true}).click();
   await expect(page.getByText('Message sent.', {exact: true})).toBeVisible();
   expect(mailRequests.some(([method, path]) => method === 'POST' && path.endsWith('/send'))).toBe(true);

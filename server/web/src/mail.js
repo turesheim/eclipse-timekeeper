@@ -96,7 +96,7 @@ export async function renderMailAccounts(view) {
         const control = event.currentTarget;
         control.disabled = true;
         try {
-          await view.session.request('/mail/accounts/' + account.id, {method: 'DELETE'});
+          await view.session.request('/mail/accounts/' + account.id, {method: 'DELETE', etag: `"${account.version}"`});
           await load();
         } catch (error) {
           if (view.valid()) feedback.textContent = mailError(error);

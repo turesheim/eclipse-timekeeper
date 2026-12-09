@@ -422,6 +422,8 @@ class ContractTest(unittest.TestCase):
                     continue
                 if path == '/admin/instance' or path.startswith('/admin/instance/'):
                     self.assertEqual([{'browserSession': [], 'instanceDownloadGrant': []}] if path == '/admin/instance/operations/{id}/content' else [{'browserSession': []}], operation['security'])
+                elif path.startswith('/mail/'):
+                    self.assertEqual([{'browserSession': []}], operation['security'])
                 else:
                     self.assertNotIn('security', operation)
                 self.assertEqual(('write' if path.startswith('/admin/') else 'read') if method == 'get' else ('read' if path in ('/auth/logout', '/auth/token-login') else 'write'),
@@ -906,6 +908,8 @@ class ContractTest(unittest.TestCase):
 
     def test_every_reference_and_relation_workflow_is_present(self):
         expected = {
+            'listMailAccounts', 'createMailAccount', 'deleteMailAccount', 'listMailMessages',
+            'getMailMessage', 'downloadMailAttachment', 'sendMailMessage',
             'listDayNotes', 'getDayNote', 'saveDayNote', 'deleteDayNote',
             'listDayLabels', 'getDayLabel', 'saveDayLabel', 'clearDayLabel',
             'getDayNoteHistory', 'getDayNoteContent', 'saveDayNoteContent', 'deleteDayNoteContent', 'getDayEntry', 'editDayEntry',

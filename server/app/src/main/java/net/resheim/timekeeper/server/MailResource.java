@@ -42,11 +42,11 @@ public class MailResource {
     }
 
     @DELETE @Path("/accounts/{id}")
-    public Response remove(@PathParam("id") String id) {
+    public Response remove(@PathParam("id") String id, @HeaderParam("If-Match") String match) {
         browser();
         UUID key = ContractInputs.pathId(id);
         return store.authenticated(identity, () -> {
-            accounts.required(key);
+            ApiReplies.match(accounts.required(key), match);
             store.delete(MailAccounts.KIND, key);
             return privateResponse(Response.noContent());
         });
