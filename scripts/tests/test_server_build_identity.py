@@ -5,9 +5,34 @@ import unittest
 from pathlib import Path
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'server/scripts'))
-from package_server import verify_build_identity, verify_preboot
+from package_server import verify_build_identity, verify_preboot, verify_web_entry_points
 
 class ServerBuildIdentityTest(unittest.TestCase):
+    def test_desktop_and_mobile_shells_are_packaged_at_separate_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'src'
+            source.mkdir()
+            (source / 'index.html').write_text('Desktop')
+            (source / 'mobile').mkdir()
+            (source / 'mobile/index.html').write_text('Mobile')
+            jars = root / 'app'
+            jars.mkdir()
+            jar_path = jars / 'server.jar'
+            with zipfile.ZipFile(jar_path, 'w') as jar:
+                jar.writestr('META-INF/resources/web/index.html', 'Desktop')
+                jar.writestr('META-INF/resources/web/mobile/index.html', 'Mobile')
+            with self.assertRaisesRegex(ValueError, 'mobile/index.html'):
+                verify_web_entry_points(root, source)
+            with zipfile.ZipFile(jar_path, 'w') as jar:
+                jar.writestr('META-INF/resources/web/index.html', 'Desktop')
+                jar.writestr('META-INF/resources/mobile/index.html', 'Mobile')
+            verify_web_entry_points(root, source)
+            with zipfile.ZipFile(jar_path, 'a') as jar:
+                jar.writestr('META-INF/resources/web/mobile/index.html', 'Mobile')
+            with self.assertRaisesRegex(ValueError, 'web/mobile/index.html'):
+                verify_web_entry_points(root, source)
+
     def test_embedded_identity_must_match_the_clean_source(self):
         with tempfile.TemporaryDirectory() as directory:
             app=Path(directory);(app/'app').mkdir()

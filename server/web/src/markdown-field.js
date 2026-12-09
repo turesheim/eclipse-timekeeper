@@ -1,7 +1,6 @@
 import {snippetAt,sourceSnippetAt} from './snippets.js';
 import {NoteBookmark} from './note-bookmark.js';
 import {NoteClient} from './note-client.js';
-import {DrawioTools} from './drawio-tools.js';
 import {NoteTaskControls} from './note-task-controls.js';
 import {MarkdownCaret} from './markdown-caret.js';
 import {buildExperience} from './markdown-experience.js';
@@ -14,6 +13,8 @@ import {calloutIcons,toolbarCalloutTypes} from './markdown-callouts.js';
 import {dailyBannerTools} from './daily-banner-tools.js';
 import {icon,iconButton} from './icons.js';
 
+const {DrawioTools} = globalThis.document?.documentElement.hasAttribute('data-diagram-rendering-only')
+  ? {} : await import('./drawio-tools.js');
 const node=(tag,text,className)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(className)value.className=className;return value;};
 const button=text=>{const value=node('button',text,'btn btn-outline-secondary');value.type='button';return value;};
 const textStyles=[
@@ -25,7 +26,7 @@ const textStyles=[
 let engine,attempt=0,stylePromise;
 function loadStyle(){
   if(!stylePromise)stylePromise=new Promise((resolve,reject)=>{
-    const link=document.createElement('link');link.rel='stylesheet';link.href='./assets/milkdown/milkdown.css';link.onload=resolve;
+    const link=document.createElement('link');link.rel='stylesheet';link.href=new URL('./assets/milkdown/milkdown.css',import.meta.url).href;link.onload=resolve;
     link.onerror=()=>{link.remove();stylePromise=null;reject(new Error('Editor style unavailable'));};document.head.append(link);
   });
   return stylePromise;
@@ -170,7 +171,7 @@ export class MarkdownField {
     this.text.addEventListener('paste',event=>{const files=[...(event.clipboardData?.files||[])];if(files.length&&!this.readOnly&&this.onUpload){event.preventDefault();void this.uploadFiles(files);}});
     if(resources?.bookmark)this.bookmark=new NoteBookmark(root,resources.bookmark);
     this.insertControl=new MarkdownInsert(this);
-    buildExperience(this);dailyBannerTools(this);if(resources?.noteClient)this.client=new NoteClient(this,resources.noteClient);this.caret=new MarkdownCaret(this);this.clearFileDrop=bindMarkdownFileDrop(this);if(resources?.readAsset)this.drawio=new DrawioTools(this);if(resources?.readTaskSource)this.taskControls=new NoteTaskControls(this);
+    buildExperience(this);dailyBannerTools(this);if(resources?.noteClient)this.client=new NoteClient(this,resources.noteClient);this.caret=new MarkdownCaret(this);this.clearFileDrop=bindMarkdownFileDrop(this);if(DrawioTools&&resources?.readAsset)this.drawio=new DrawioTools(this);if(resources?.readTaskSource)this.taskControls=new NoteTaskControls(this);
     this.text.addEventListener('input',()=>{this.unterminated=false;this.status.textContent='';this.onChange();});this.clear();
   }
   closeSourceTyping(){

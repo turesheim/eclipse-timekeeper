@@ -1,0 +1,25 @@
+.mobile-app { --workspace-nav-height: 0px; }
+.mobile-app .mobile-header,
+.mobile-app main { width: min(100% - 2rem, 42rem); margin-inline: auto; }
+.mobile-app main { padding: 0 0 1.5rem; }
+.mobile-header { display: flex; align-items: center; gap: .75rem; padding-block: 1rem; }
+.mobile-header > :first-child { margin-inline-end: auto; }
+.mobile-header img { width: min(30vw, 9rem); height: auto; }
+.mobile-app nav,
+.mobile-task-actions,
+#mobile-journal-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mobile-app nav { margin-block-end: 1rem; }
+.mobile-app nav [aria-current="page"] { background: var(--bs-primary); color: var(--bs-white); }
+.mobile-section { padding-block: 1rem; border-block-start: 1px solid var(--bs-border-color); }
+.mobile-section h1 { font-size: 1.5rem; }
+.mobile-section h2 { font-size: 1.125rem; }
+:is(#mobile-agenda, #mobile-task-list) { list-style: none; padding: 0; margin: 0; }
+:is(#mobile-agenda, #mobile-task-list) > li { padding-block: .75rem; border-block-end: 1px solid var(--bs-border-color); overflow-wrap: anywhere; }
+:is(#mobile-agenda > li, #mobile-task-list summary) > span { display: block; color: var(--bs-secondary-color); }
+.mobile-task-actions { margin-block-start: .75rem; }
+#mobile-journal-actions { margin-block-end: .5rem; }
+.mobile-app .journal-inline :is(.ProseMirror, textarea) { min-height: 10rem; }
+.mobile-app .journal-inline > form > .dialog-actions { position: static; }
+#work-session-time, #activity-time { font-variant-numeric: tabular-nums; }
+#work-session-start:not([hidden]) { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; }
+#work-session-start .form-label { margin: 0; }

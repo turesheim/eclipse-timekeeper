@@ -58,7 +58,12 @@
       <resource>
         <directory>${project.basedir}/../web/src</directory>
         <targetPath>META-INF/resources/web</targetPath>
-        <excludes><exclude>admin/**</exclude><exclude>**/__pycache__/**</exclude></excludes>
+        <excludes><exclude>admin/**</exclude><exclude>mobile/**</exclude><exclude>**/__pycache__/**</exclude></excludes>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/../web/src/mobile</directory>
+        <targetPath>META-INF/resources/mobile</targetPath>
+        <excludes><exclude>**/__pycache__/**</exclude></excludes>
       </resource>
       <resource>
         <directory>${project.basedir}/../../docs</directory>

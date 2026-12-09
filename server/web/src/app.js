@@ -10,7 +10,7 @@ import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
-import { canDiscardAccountChanges, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
+import { canDiscardAccountChanges, closeAccount, connectAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
 import { icon, iconButton, projectIcon } from './icons.js';
 import { WeekCalendar } from './calendar.js';
@@ -269,8 +269,7 @@ navigationToggle.addEventListener('click',()=>{
 });
 paintNavigation();
 
-const auth = authentication({
-  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canDiscardAccountChanges(),
+const desktopAccount = {
   beforeNavigate:async()=>{++calendarNavigation;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents())return false;notePopup.close(true);calendarSearchPopup.close(true);return true;},
   renderFocus:view=>renderFocusSettings(view,()=>refresh().catch(()=>{})),
   renderCalendars:view=>calendar.subscriptions.mount(view),
@@ -284,6 +283,21 @@ const auth = authentication({
     if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
     view.cleanup.add(()=>{panel.hidden=true;$('account-labels-home').append(panel);});
   },
+  refreshProfile(profile) {
+    // The preference write is already committed. New editors must use that
+    // confirmed zone even while hidden reports are still being refreshed.
+    if (profile && snapshot) snapshot.profile = profile;
+    return refresh();
+  }
+};
+const auth = authentication({
+  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canDiscardAccountChanges(),
+  mountAccount(session, account, signOut, changePassword) {
+    const {refreshProfile, renderCalendars, renderLabels, renderFocus, renderCatalog, beforeNavigate} = desktopAccount;
+    return connectAccount(session, account, signOut, paintAccount, refreshProfile, renderCalendars,
+      renderLabels, renderFocus, renderCatalog, beforeNavigate, changePassword);
+  },
+  unmountAccount:closeAccount,
   async connect(session, account) {
     api = session;paintAccount(account);canWrite = account.permissions.includes('write');
     const profileReply = await session.initializeTimeZone(), profile = profileReply.data;
@@ -292,7 +306,8 @@ const auth = authentication({
     if (localeForPreference(profile.locale) !== getLocale()) {location.reload();return false;}
     $('week-date').value = dateInZone(Date.now(), profile.zoneId);
     today.initialize(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),profile.zoneId));
-    await tab('today');
+    const requestedTab = location.hash.slice(1);
+    await tab(['track', 'calendar', 'activities', 'notes', 'tasks'].includes(requestedTab) ? requestedTab : 'today');
     $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
     try {
       await refresh();
@@ -301,14 +316,11 @@ const auth = authentication({
       if (!['BUSY', 'CURSOR_EXPIRED'].includes(error.code)) throw error;
       return;
     }
+    if (requestedTab === 'notes' && $('workspace').dataset.view === 'notes') {
+      const note = new URLSearchParams(location.search).get('note');
+      if (note && /^[a-zA-Z0-9_-]{1,200}$/.test(note)) await notes.select(note);
+    }
     startWatch(session);
-  },
-  updateAccount:paintAccount,
-  refreshProfile: (profile) => {
-    // The preference write is already committed. New editors must use that
-    // confirmed zone even while hidden reports are still being refreshed.
-    if (profile && snapshot) snapshot.profile = profile;
-    return refresh();
   },
   clear({restoring = false} = {}) {
     editorPreferences.reset();

@@ -4,6 +4,48 @@ The bundled client at `/web/` uses native browser modules and Bootstrap 5.3.8.
 Maven includes `server/web/src` in the server JAR; production needs no Node
 service or CDN. Use Node 24 for development and the pinned npm lockfile.
 
+## Desktop and Mobile entry points
+
+Desktop stays at `/web` (served at `/web/`), with its existing sign-in and
+direct-link behavior.
+
+Mobile opens at `/mobile` with two destinations, Today and Tasks:
+
+| Workflow | Initial Mobile scope |
+| --- | --- |
+| Time tracking | Start or stop a work session and start or stop activity tracking from a task. Keep historical editing and reports in Desktop. |
+| Today | Open the current account day by default. Use a date picker to reach another day and show the agenda and journal in one column. |
+| Tasks | See upcoming and overdue tasks, open details, and complete writable tasks. Keep bulk changes and provider management in Desktop. |
+| Calendar | Read events in the Today agenda. Keep the full calendar, event editing, and subscription management in Desktop. |
+| Quick notes | Write in the daily journal with the shared editor and the simplified phone controls from #700. Keep the Notes workspace and vault search in Desktop. |
+
+Mobile loads its own shell and module graph. Both clients share the
+same-origin browser session, API, account time zone, and owned records.
+Reuse authentication and feature components where their dependencies fit the
+Mobile scope. Full account settings stay in Desktop. Future Mail and the Email
+service option in Internet Accounts belong to Desktop, under the separate Mail
+work.
+
+Keep the Mobile shell and its modules under `server/web/src/mobile/`. Maven
+packages that directory at `/mobile/` and keeps the Desktop shell and shared
+assets at `/web/`. The Build workflow verifies both shells in the server package.
+
+Mobile renders saved draw.io diagrams inline in notes. Diagram creation and
+editing stay in Desktop, so Mobile does not load the draw.io editor.
+
+Existing bookmarks and home-screen shortcuts at `/web/` open Desktop. Use the
+Mobile link in Desktop navigation to open `/mobile`, then bookmark it or add it
+to your home screen. Sign-in preserves the entry, query and fragment. Setup and
+recovery links open Desktop. Mobile offers an Open in Desktop link for
+Desktop-only destinations and preserves the destination in the link.
+
+Acceptance needs a phone-browser check for sign-in, timers, the agenda, task
+completion, journal persistence, and home-screen shortcuts and direct links.
+Check the Desktop sign-in and workspace scenarios against the same server.
+Inspect Mobile's module requests to verify it loads only its supported features.
+Open a saved draw.io diagram on Mobile and verify it renders without requests
+to the draw.io editor.
+
 For user workflows, see the [web client guide](../operations/WEB-CLIENT.md).
 For build, package and Playwright commands, see [browser acceptance](WEB-ACCEPTANCE.md).
 The [repository guide](REPOSITORY.md) covers the two Java reactors.

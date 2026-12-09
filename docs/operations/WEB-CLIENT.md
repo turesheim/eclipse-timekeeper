@@ -1,8 +1,19 @@
 # Dagsverk web client
 
-Open `/web/` on your Dagsverk server. Use the same account as Eclipse to share
-work records between clients. First installation, password recovery, passkeys
+Open `/web/` for Desktop or `/mobile` for Mobile on your Dagsverk server. Use
+the same account as Eclipse to share work records between clients. First
+installation, password recovery, passkeys
 and API tokens are covered in [Accounts](ACCOUNTS.md).
+
+On Mobile, use **Today** to see the day's calendar and write in your daily
+journal. Use **Tasks** to review and complete tasks or track time on a task.
+The work-session and activity timers are available from both views. Saved
+draw.io diagrams display inline. Open Desktop to create or edit diagrams.
+
+Existing bookmarks and home-screen shortcuts at `/web/` still open Desktop.
+Use the **Mobile** link in Desktop navigation to switch, then save `/mobile` as
+your phone shortcut. If a link opens a Desktop-only view from Mobile, follow
+**Open in Desktop** to reach it with the same sign-in.
 
 ## Track work
 
