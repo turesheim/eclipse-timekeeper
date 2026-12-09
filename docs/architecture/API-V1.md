@@ -1612,3 +1612,26 @@ one per second and 500 per UTC day, keeps use moderate. Capacity/usage limits
 return 429 `WEATHER_LOCATION_RATE_LIMITED`; provider failure returns 503
 `WEATHER_LOCATION_UNAVAILABLE`, preserving manual coordinate entry. Search is
 user-triggered and never runs while typing.
+
+### Desktop Mail
+
+The desktop web app uses session-authenticated `/api/v1/mail` routes. The
+server applies normal account ownership checks and CSRF protection. Mail
+credentials are encrypted in the account-scoped server store. Response
+representations and portable account archives omit them.
+
+- `GET /mail/accounts` returns feature availability and account summaries.
+  `POST /mail/accounts` verifies separate IMAP and SMTP settings before saving.
+  `DELETE /mail/accounts/{id}` disconnects the mailbox.
+- `GET /mail/accounts/{id}/messages?folder=inbox&offset=0` returns a page, the
+  IMAP UID validity, and an optional next offset. The other supported folder
+  selector is `sent`. Include the page’s UID validity in the message and
+  attachment requests.
+- `GET /mail/accounts/{id}/messages/{uid}` reads the message and lists
+  downloadable MIME parts. `GET /mail/accounts/{id}/messages/{uid}/attachments/{part}`
+  returns a bounded binary download. Both accept `folder` and `validity`.
+- `POST /mail/accounts/{id}/send` accepts `to`, `subject`, `markdown`, and
+  `richText`. An optional `reply` identifies the original message by
+  `folder`, `validity`, and `uid`. SMTP outcomes that cannot be confirmed
+  return `MAIL_SEND_UNCERTAIN`. A successful result includes `sentCopySaved`,
+  so a failed IMAP copy does not turn a delivered message into a send failure.

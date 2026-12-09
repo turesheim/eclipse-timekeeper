@@ -236,3 +236,22 @@ For release packaging, also supply `--tag <actual-tag>`; it must resolve to that
 commit. See [release procedures](../development/RELEASING.md) for publication.
 For a DSM installation use `synology-installer` from **Server containers**, rather
 than the standalone Java ZIP.
+
+### Desktop Mail
+
+Enable generic IMAP/SMTP connections with
+`TIMEKEEPER_MAIL_HOSTS`, a comma-separated list of approved mail server
+hostnames, and `TIMEKEEPER_MAIL_CREDENTIALS_KEY`, a Base64-encoded 32-byte
+random encryption key. Protect and retain this key separately from database
+backups. Existing mail credentials require the same key after a restore.
+
+Desktop users configure Email under Internet Accounts. The server checks the
+IMAP and SMTP settings before saving a connection. It requires a trusted
+certificate and verified TLS for both connections. IMAP uses port 993 for
+implicit TLS or 143 for STARTTLS. SMTP submission uses port 465 for implicit
+TLS or 587 for STARTTLS. Both configured hosts must appear in the approved
+host list.
+
+Choose the mailbox’s Sent folder and whether Dagsverk should save a copy
+there after submission. Turn off this option when the provider saves its own
+Sent copy. Dagsverk fetches messages and attachments on demand.
