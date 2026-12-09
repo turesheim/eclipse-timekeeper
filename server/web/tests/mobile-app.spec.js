@@ -7,9 +7,7 @@ import { captureScreenshot } from './screenshots.js';
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
   locale: 'en-GB', timezoneId: 'UTC' });
 
-test('Mobile uses the same account for the agenda, timers, tasks and journal', async ({ page, request }) => {
-  test.setTimeout(90_000);
-  const base = process.env.TIMEKEEPER_WEB_URL;
+async function openMobile(page, request) {
   const username = 'mobile-' + randomUUID().slice(0, 8);
   const password = 'Independent mobile fixture passphrase';
   const created = await request.post('/api/v1/admin/users', {
@@ -18,8 +16,6 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
   });
   expect(created.status()).toBe(201);
 
-  const paths = new Set();
-  page.on('request', request => paths.add(new URL(request.url()).pathname));
   const response = await page.goto('/mobile?day=2026-05-04#today');
   expect(response.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(response.headers()['content-security-policy']).not.toContain('frame-src');
@@ -32,7 +28,7 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
 
   const browser = browserRequest(page);
   const identity = await (await browser.get('/api/v1/auth/session')).json();
-  async function api(method, path, data, extra = {}) {
+  return async function api(method, path, data, extra = {}) {
     const reply = await browser.fetch('/api/v1' + path, {
       method, data, headers: { 'X-CSRF-Token': identity.csrf, ...extra },
     });
@@ -41,11 +37,12 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
       throw new Error(method + ' ' + path.split('?')[0] + ' returned ' + reply.status() + ' (' + (problem?.code ?? 'unknown') + ')');
     }
     return reply;
-  }
+  };
+}
+
+test('Mobile shows the account calendar for the selected day', async ({ page, request }) => {
+  const api = await openMobile(page, request);
   const client = await (await api('POST', '/clients', { name: 'Mobile client', color: '#176653' })).json();
-  const task = await (await api('POST', '/tasks', {
-    summary: 'Mobile follow-up', clientId: client.id, projectId: null, parentTaskId: null, url: null,
-  })).json();
   const provider = await request.post(process.env.TIMEKEEPER_WEB_CALENDAR_FIXTURE + '/feeds', {
     data: { body: [
       'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dagsverk//Mobile test//EN', 'BEGIN:VEVENT',
@@ -55,10 +52,32 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
   });
   expect(provider.status()).toBe(201);
   const feed = await provider.json();
-  await api('POST', '/calendar-subscriptions', {
+  const subscription = await (await api('POST', '/calendar-subscriptions', {
     name: 'Mobile calendar', clientId: client.id, url: feed.url, visible: true,
-  }, { 'Idempotency-Key': randomUUID() });
+  }, { 'Idempotency-Key': randomUUID() })).json();
+  const path = '/calendar-subscriptions/' + subscription.id;
+  const browser = browserRequest(page);
+  const session = await (await browser.get('/api/v1/auth/session')).json();
+  // Request an initial download or join the asynchronous download already scheduled on creation.
+  const refresh = await browser.post('/api/v1' + path + '/refresh', { headers: { 'X-CSRF-Token': session.csrf } });
+  expect([200, 202, 429]).toContain(refresh.status());
+  await expect.poll(async () => {
+    const subscription = await (await api('GET', path)).json();
+    return subscription.lastError || (subscription.lastSuccess ? 'ready' : 'pending');
+  }).toBe('ready');
+  const cached = await (await api('GET', '/calendar-events?fromDate=2026-05-04&toDate=2026-05-05')).json();
+  expect(cached.items.map(event => event.title)).toContain('Morning review');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('#mobile-agenda')).toContainText('Morning review');
+  await page.locator('#mobile-date').fill('2026-05-05');
+  await expect(page.locator('#mobile-agenda')).toContainText('No calendar events');
+  await expect(page).toHaveURL(/day=2026-05-05/);
+});
 
+test('Mobile saves quick notes and renders diagrams without loading the Desktop editor', async ({ page, request }) => {
+  const paths = new Set();
+  page.on('request', request => paths.add(new URL(request.url()).pathname));
+  const api = await openMobile(page, request);
   const diagram = await readFile(new URL('./fixtures/drawio/two-pages.drawio.png', import.meta.url));
   await api('GET', '/notes');
   await api('PUT', '/notes/files?path=journal%2Fassets%2Fmobile.drawio.png', diagram, {
@@ -70,7 +89,6 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
   }, { 'If-Match': note.headers().etag });
 
   await page.reload();
-  await expect(page.locator('#mobile-agenda')).toContainText('Morning review');
   const journal = page.locator('#mobile-journal .ProseMirror');
   const preview = journal.getByRole('img', { name: 'Saved diagram' });
   await expect.poll(() => preview.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
@@ -83,6 +101,23 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
   }).toContain('Quick note from Mobile');
   await captureScreenshot(page, { path: 'test-results/mobile-today.png' });
 
+  await page.locator('#mobile-date').fill('2026-05-05');
+  await expect(page.locator('#mobile-agenda')).toContainText('No calendar events');
+  await expect(page).toHaveURL(/day=2026-05-05/);
+  await page.locator('#mobile-date').fill('2026-05-04');
+  await expect(journal).toContainText('Quick note from Mobile');
+  expect(paths.has('/mobile/app.js')).toBe(true);
+  for (const path of ['/web/app.js', '/web/account-page.js', '/web/calendar.js', '/web/notes.js',
+    '/web/drawio-tools.js', '/web/drawio-editor.js', '/web/drawio-origin']) expect(paths.has(path), path).toBe(false);
+});
+
+test('Mobile starts and stops both timers and completes native tasks', async ({ page, request }) => {
+  const api = await openMobile(page, request);
+  const client = await (await api('POST', '/clients', { name: 'Mobile client', color: '#176653' })).json();
+  const task = await (await api('POST', '/tasks', {
+    summary: 'Mobile follow-up', clientId: client.id, projectId: null, parentTaskId: null, url: null,
+  })).json();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await page.locator('#work-client').selectOption(client.id);
   await page.getByRole('button', { name: 'Start work session', exact: true }).click();
   await expect(page.locator('#work-session-time')).toContainText('Mobile client');
@@ -98,16 +133,10 @@ test('Mobile uses the same account for the agenda, timers, tasks and journal', a
   expect((await (await api('GET', '/tasks/' + task.id)).json()).status).toBe('COMPLETED');
   await page.locator('#work-session-stop').click();
   await expect(page.locator('#work-session-time')).toHaveText('Stopped');
-  await page.getByRole('link', { name: 'Today', exact: true }).click();
-  await page.locator('#mobile-date').fill('2026-05-05');
-  await expect(page.locator('#mobile-agenda')).toContainText('No calendar events');
-  await expect(page).toHaveURL(/day=2026-05-05/);
-  await page.locator('#mobile-date').fill('2026-05-04');
-  await expect(journal).toContainText('Quick note from Mobile');
-  expect(paths.has('/mobile/app.js')).toBe(true);
-  for (const path of ['/web/app.js', '/web/account-page.js', '/web/calendar.js', '/web/notes.js',
-    '/web/drawio-tools.js', '/web/drawio-editor.js', '/web/drawio-origin']) expect(paths.has(path), path).toBe(false);
+});
 
+test('Desktop-only links from Mobile keep the same signed-in account', async ({ page, request }) => {
+  await openMobile(page, request);
   // A Desktop-only link preserves the date and destination using the same cookie.
   await page.goto('/mobile?day=2026-05-04#account/profile');
   await page.getByRole('link', { name: 'Open in Desktop', exact: true }).click();
