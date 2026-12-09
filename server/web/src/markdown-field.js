@@ -98,13 +98,11 @@ export class MarkdownField {
       ['inline_code','code'],['code_block','code-square'],
       ['link','link-45deg'],['quote','quote'],['table','table'],['hr','hr']
     ]){
-      const action=iconButton(button(),glyph,t('markdown.'+name));action.dataset.command=name;const shortcuts={bold:'Mod+B',italic:'Mod+I',undo:'Mod+Z',redo:'Mod+Shift+Z'};if(shortcuts[name])action.title+=' ('+shortcuts[name]+')';
+      const action=iconButton(button(),glyph,t('markdown.'+name));action.dataset.command=name;const shortcuts={bold:'Mod+B',italic:'Mod+I',link:'Mod+K',undo:'Mod+Z',redo:'Mod+Shift+Z'};if(shortcuts[name])action.title+=' ('+shortcuts[name]+')';
       action.addEventListener('mousedown',event=>event.preventDefault());action.addEventListener('click',()=>{
         if(this.readOnly||this.loading||!this.editor)return;
-        if(name==='link'){
-          const value=prompt(t('markdown.link_url'),this.editor.linkHref()||'https://');if(value===null)return;
-          if(!this.editor.command(name,value.trim()))this.status.textContent=t('markdown.invalid_link');else this.status.textContent='';
-        }else this.editor.command(name);
+        if(name==='link')this.editLink();
+        else this.editor.command(name);
       });this.tools.append(action);
     }
     this.tableButton=this.tools.querySelector('[data-command="table"]');
@@ -123,6 +121,12 @@ export class MarkdownField {
     this.toolbar=node('div',undefined,'btn-toolbar align-items-center gap-2 markdown-toolbar');this.toolbar.setAttribute('role','toolbar');this.toolbar.setAttribute('aria-label',t('markdown.formatting'));this.toolbar.append(this.modes,this.tools);
     this.banner=new MarkdownBanner();root.append(this.banner.dom,this.toolbar,this.status,this.rich,this.plain,this.metadata,this.blockMenu,this.listMenu,this.calloutMenu);
     this.toolbar.addEventListener('keydown',event=>this.historyShortcut(event));
+    this.rich.addEventListener('keydown',event=>{
+      if(event.defaultPrevented||event.isComposing||event.repeat||event.altKey||event.shiftKey||
+        !(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='k'||!event.target.matches('.ProseMirror')||
+        this.readOnly||this.loading||this.bannerBusy||!this.editor)return;
+      event.preventDefault();this.editLink();
+    });
     this.rich.addEventListener('timekeeper:markdown-link-error',event=>this.status.textContent=event.detail);
     this.rich.addEventListener('focusin',()=>this.controls());this.rich.addEventListener('focusout',()=>queueMicrotask(()=>{
       if(!this.rich.contains(document.activeElement)&&!this.suggestions?.contains(document.activeElement))this.editor?.finishWiki();
@@ -168,6 +172,13 @@ export class MarkdownField {
     return true;
   }
   focus(){if(this.rich.hidden)this.text.focus({preventScroll:true});else this.editor?.focus();}
+  editLink(){
+    if(this.readOnly||this.loading||this.bannerBusy||!this.editor)return;
+    if(this.rich.contains(document.activeElement))this.editor.syncSelection();
+    const value=prompt(t('markdown.link_url'),this.editor.linkHref()||'https://');
+    if(value===null)return;
+    this.status.textContent=this.editor.command('link',value.trim())?'':t('markdown.invalid_link');
+  }
   historyShortcut(event){
     if(event.defaultPrevented||event.isComposing||event.altKey||!(event.ctrlKey||event.metaKey)||!this.editor||this.readOnly||this.loading||!event.target.closest?.('button,[role=menuitem]'))return false;
     const key=event.key.toLowerCase();if(key!=='z'&&key!=='y')return false;

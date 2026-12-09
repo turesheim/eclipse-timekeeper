@@ -127,6 +127,28 @@ async function pasteText(page,text,{html='',plain=false}={}){
     root.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
   },{text,html,plain});
 }
+test('Cmd or Ctrl+K opens the link address prompt for the formatted selection',async({page})=>{
+  await field(page,'Selected words');
+  const host=page.locator('#experience-field'),rich=host.locator('.ProseMirror');
+  await rich.click();await page.keyboard.press('ControlOrMeta+a');
+  await captureScreenshot(page,{path:'test-results/link-shortcut-before.png',fullPage:true});
+  page.once('dialog',async dialog=>{
+    expect(dialog.type()).toBe('prompt');
+    expect(dialog.defaultValue()).toBe('https://');
+    await dialog.accept('https://example.org/guide');
+  });
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(rich.getByRole('link',{name:'Selected words'})).toHaveAttribute('href','https://example.org/guide');
+  await captureScreenshot(page,{path:'test-results/link-shortcut-after.png',fullPage:true});
+  await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowRight');
+  page.once('dialog',async dialog=>{expect(dialog.defaultValue()).toBe('https://example.org/guide');await dialog.dismiss();});
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(rich.getByRole('link',{name:'Selected words'})).toHaveAttribute('href','https://example.org/guide');
+  await page.evaluate(()=>globalThis.field.setReadOnly(true));
+  const blocked=await rich.evaluate(node=>node.dispatchEvent(new KeyboardEvent('keydown',{key:'k',metaKey:true,bubbles:true,cancelable:true})));
+  expect(blocked).toBe(true);
+});
+
 test('pasted URLs retain their spelling and remain links through rich edits and source replacement',async({page})=>{
   const url='https://example.org/a_b/one_(two)?name[0]=value&next=a_b#part_one';
   await engine(page,'Before.\n');await page.locator('#experience-editor p').click();await page.keyboard.press('End');await page.keyboard.insertText(' ');
