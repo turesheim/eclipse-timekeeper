@@ -27,6 +27,9 @@ Mobile scope. Full account settings stay in Desktop. Future Mail and the Email
 service option in Internet Accounts belong to Desktop, under the separate Mail
 work.
 
+Mobile renders saved draw.io diagrams inline in notes. Diagram creation and
+editing stay in Desktop, so Mobile does not load the draw.io editor.
+
 Existing bookmarks and home-screen shortcuts at `/web/` will continue to open
 Desktop. Once Mobile is ready, offer an Open in Mobile link on Desktop so
 phone users can bookmark or save `/mobile` to their home screen. Preserve the
@@ -38,6 +41,8 @@ Acceptance needs a phone-browser check for sign-in, timers, the agenda, task
 completion, journal persistence, and home-screen shortcuts and direct links.
 Check the Desktop sign-in and workspace scenarios against the same server.
 Inspect Mobile's module requests to verify it loads only its supported features.
+Open a saved draw.io diagram on Mobile and verify it renders without requests
+to the draw.io editor.
 
 For user workflows, see the [web client guide](../operations/WEB-CLIENT.md).
 For build, package and Playwright commands, see [browser acceptance](WEB-ACCEPTANCE.md).
