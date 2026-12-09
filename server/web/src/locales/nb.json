@@ -1443,6 +1443,8 @@
   "tasks.new": "Ny oppgave",
   "tasks.refresh": "Oppdater oppgaver",
   "tasks.categories": "Kategorier",
+  "tasks.clients_projects": "Kunder/prosjekter",
+  "tasks.toggle_projects": "Prosjekter for {{client}}",
   "tasks.project_categories": "Prosjekter og kategorier",
   "tasks.all": "Alle",
   "tasks.today": "I dag",

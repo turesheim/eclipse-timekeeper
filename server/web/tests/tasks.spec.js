@@ -161,17 +161,38 @@ test('a completion click cannot overwrite a task changed after the displayed sna
   const saved=await(await api('GET','/tasks/'+native.local.id)).json();expect(saved.status).toBe('WAITING');expect(saved.scheduledDate).toBe('2026-12-01');
 });
 
-test('Tasks browses all sources by client/category, today and urgency and creates and edits local tasks',async({page,request})=>{
+test('Tasks browses all sources by client/project, today and urgency and creates and edits local tasks',async({page,request})=>{
   const {api,native}=await setup(page,request);await expect(page.locator('#tasks-hide-completed')).toBeChecked();await expect(page.locator('#tasks-list > li')).toHaveCount(7);await page.locator('#tasks-hide-completed').uncheck();await expect(page.locator('#tasks-list > li')).toHaveCount(10);await expect(row(page,'M-42: Imported review')).toBeVisible();await expect(row(page,'Calendar future')).toBeVisible();
   await page.locator('#tasks-hide-completed').check();await expect(page.locator('#tasks-list > li')).toHaveCount(7);await expect(row(page,'Calendar completed')).toHaveCount(0);await expect(row(page,'Calendar cancelled')).toHaveCount(0);await page.locator('#tasks-hide-completed').uncheck();await expect(page.locator('#tasks-list > li')).toHaveCount(10);
   await filter(page,'Today').click();await expect(page.locator('#tasks-list > li')).toHaveCount(2);await expect(row(page,'Local task')).toBeVisible();await expect(row(page,'Calendar today')).toBeVisible();
   await filter(page,'Time critical').click();await expect(page.locator('#tasks-list > li')).toHaveCount(4);await expect(row(page,'Urgent task')).toBeVisible();await expect(row(page,'Finished task')).toHaveCount(0);await expect(row(page,'Calendar completed')).toHaveCount(0);
   await filter(page,'Client A').click();await expect(page.locator('#tasks-list > li')).toHaveCount(1);await expect(row(page,'M-42: Imported review')).toBeVisible();
-  for(const category of ['Review','Mylyn category']){await filter(page,category).click();await expect(page.locator('#tasks-list > li')).toHaveCount(1);}
-  await filter(page,'Team').click();await expect(row(page,'Calendar undated')).toBeVisible();await filter(page,'All').click();await row(page,'Calendar old').click();await expect(page.locator('#task-details')).toContainText('1999-01-01');await expect(page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeHidden();await page.keyboard.press('Escape');
+  await filter(page,'Projects for Client A').click();await filter(page,'Mylyn category').click();await expect(page.locator('#tasks-list > li')).toHaveCount(1);
+  await filter(page,'Client B').click();await expect(row(page,'Calendar undated')).toBeVisible();await filter(page,'All').click();await row(page,'Calendar old').click();await expect(page.locator('#task-details')).toContainText('1999-01-01');await expect(page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeHidden();await page.keyboard.press('Escape');
   await page.locator('#tasks-panel').getByRole('button',{name:'New task',exact:true}).click();await page.locator('#field-summary').fill('Created in Tasks');await page.locator('#save').click();await expect(page.locator('#editor')).toBeHidden();await expect(row(page,'Created in Tasks')).toBeVisible();
   await row(page,'Local task').click();await page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true}).click();await page.locator('#field-summary').fill('Edited in Tasks');await page.locator('#save').click();await expect(row(page,'Edited in Tasks')).toBeVisible();expect((await(await api('GET','/tasks/'+native.local.id)).json()).summary).toBe('Edited in Tasks');
   expect((await(await api('GET','/tasks?limit=500')).json()).items).toHaveLength(5);
+});
+
+test('Tasks nests projects by client and keeps same-name and unassigned projects distinct',async({page,request})=>{
+  const {api,clientB}=await setup(page,request,{remoteCount:0});
+  const folders=page.locator('#tasks-navigation > details');
+  await expect(folders.locator('summary')).toHaveText(['Categories','Clients/Projects']);
+  await expect(folders.first().getByRole('button')).toHaveText([/^Today/,/^All/,/^Time critical/]);
+  for(const [clientId,summary] of [[clientB.id,'Client B project task'],[undefined,'General project task']]){
+    const project=await(await api('POST','/projects',{name:'Mylyn category',clientId,icon:'code'})).json();
+    await api('POST','/tasks',{summary,projectId:project.id,parentTaskId:null,url:null});
+  }
+  await page.locator('#tasks-panel').getByRole('button',{name:'Refresh tasks',exact:true}).click();
+  await expect(row(page,'General project task')).toBeVisible();
+  const clientBranch=name=>folders.last().locator(':scope > ul > li').filter({has:page.getByRole('button',{name,exact:true})});
+  await expect(filter(page,'Mylyn category')).toHaveCount(0);
+  for(const [client,title] of [['Client A','M-42: Imported review'],['Client B','Client B project task'],['General','General project task']]){
+    const toggle=filter(page,'Projects for '+client),project=clientBranch(client).getByRole('button',{name:'Mylyn category',exact:true});
+    await toggle.press('Enter');await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(toggle).toBeFocused();
+    await project.click();await expect(row(page,title)).toBeVisible();await expect(page.locator('#tasks-list > li')).toHaveCount(1);
+    await toggle.press('Space');await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(project).toBeHidden();
+  }
 });
 
 test('calendar deadline details distinguish the two occurrences of a repeated account-zone hour',async({page,request})=>{

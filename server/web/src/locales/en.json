@@ -1443,6 +1443,8 @@
   "tasks.new": "New task",
   "tasks.refresh": "Refresh tasks",
   "tasks.categories": "Categories",
+  "tasks.clients_projects": "Clients/Projects",
+  "tasks.toggle_projects": "Projects for {{client}}",
   "tasks.project_categories": "Projects and categories",
   "tasks.all": "All",
   "tasks.today": "Today",

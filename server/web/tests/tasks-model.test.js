@@ -15,7 +15,7 @@ test('the task catalog combines local, linked and all dated/undated calendar tas
   assert.deepEqual(rows.filter(row=>taskMatches(row,{kind:'smart',value:'today'},'2026-06-01')).map(row=>row.id),['local']);
   assert.deepEqual(rows.filter(row=>taskMatches(row,{kind:'smart',value:'critical'},'2026-06-01')).map(row=>row.id),['imported']);
   assert.deepEqual(rows.filter(row=>taskMatches(row,{kind:'client',value:'c'},'2026-06-01')).map(row=>row.id),['imported','remote','done']);
-  assert.equal(rows.filter(row=>taskMatches(row,{kind:'category',value:'Team'},'2026-06-01')).length,1);
+  assert.deepEqual(rows.filter(row=>taskMatches(row,{kind:'project',value:'p'},'2026-06-01')).map(row=>row.id),['imported']);
 });
 test('smart categories use the account day and reject invented instants at DST gaps/overlaps or unknown zones',()=>{
   assert.deepEqual(taskMomentDate({kind:'DATE',date:'2026-06-01'},'America/Los_Angeles'),{date:'2026-06-01',unresolved:false});
@@ -35,4 +35,15 @@ test('direct clients, emoji titles and completed filtering apply to both task so
   assert.equal(rows[0].clientId,'client-only');assert.equal(rows[0].title,'Review 😃');
   assert.equal(taskMatches(rows[0],{kind:'client',value:'client-only'},'2026-11-10'),true);
   assert.deepEqual(rows.filter(row=>taskMatches(row,{kind:'smart',value:'all'},'2026-11-10',{hideCompleted:true})).map(row=>row.id),['calendar-open']);
+});
+
+test('project filters use IDs for same-name projects and retain legacy clientless projects',()=>{
+  const projects=[{id:'a',clientId:'one',name:'Delivery'},{id:'b',clientId:'two',name:'Delivery'},{id:'c',name:'Delivery'}];
+  const tasks=projects.map(project=>({id:project.id,summary:'Task '+project.id,projectId:project.id}));
+  const rows=taskRows({...data,projects,tasks},[{id:'feed',summary:'Feed task',categories:['Delivery']}]);
+  for(const project of projects){
+    const matches=rows.filter(row=>taskMatches(row,{kind:'project',value:project.id},'2026-06-01'));
+    assert.deepEqual(matches.map(row=>row.id),[project.id]);
+  }
+  assert.equal(rows.find(row=>row.id==='c').clientId,null);
 });
