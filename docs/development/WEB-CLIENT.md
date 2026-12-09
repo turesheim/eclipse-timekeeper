@@ -10,7 +10,7 @@ Desktop is available explicitly at `/web/desktop.html`. During the split,
 `/web/` continues to open the existing workspace. Both URLs serve the same
 Desktop document and keep its sign-in and direct-link behavior.
 
-The initial Mobile app is planned for `/web/mobile.html`, with two destinations,
+The initial Mobile app is planned for `/mobile`, with two destinations,
 Today and Tasks:
 
 | Workflow | Initial Mobile scope |
