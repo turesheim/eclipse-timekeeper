@@ -1,4 +1,4 @@
-const formatting=new Set(['strong','emphasis','delete','highlight','subscript','superscript']);
+const formatting=new Set(['strong','emphasis','delete','highlight','underline','subscript','superscript']);
 const ordinaryText=node=>node.type==='text'&&Object.keys(node).every(key=>['type','value','position'].includes(key));
 
 /** ProseMirror stores one mark of each type; flatten redundant authored nesting. */

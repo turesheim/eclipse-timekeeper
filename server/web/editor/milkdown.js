@@ -68,7 +68,7 @@ const safeDocument=(doc,assetAllowed=safeAsset,linkAllowed=safeLink)=>{
 const unsupported=(node,assetAllowed=safeAsset,linkAllowed=safeLink)=>node.type==='code'&&!!node.meta||!['code','inlineCode'].includes(node.type)&&(sourceNodes.has(node.type)||node.type==='image'&&!assetAllowed(node.url)||node.type==='link'&&!linkAllowed(node.url)||node.type==='text'&&hasUnsupportedSyntax(node.value.replace(/\[![A-Za-z]+\][+-]?/g,''))||Boolean(node.children?.some(child=>unsupported(child,assetAllowed,linkAllowed))));
 // Presentation choices (blank-line spacing, bullet markers) can normalize on an
 // actual rich edit. All semantic fields must survive the initial round trip.
-const inlineFormatting=new Set(['strong','emphasis','delete','highlight','subscript','superscript']);
+const inlineFormatting=new Set(['strong','emphasis','delete','highlight','underline','subscript','superscript']);
 const semantic=value=>{
   if(Array.isArray(value))return value.map(semantic);
   // Inline format order does not change the text's meaning. ProseMirror keeps
@@ -76,7 +76,7 @@ const semantic=value=>{
   if(value&&inlineFormatting.has(value.type)){
     const marks=[value.type];let leaf=value;
     while(leaf.children?.length===1&&inlineFormatting.has(leaf.children[0].type)){leaf=leaf.children[0];marks.push(leaf.type);}
-    if(marks.length>1&&marks.some(name=>['highlight','subscript','superscript'].includes(name)))return {type:'inlineFormatting',marks:marks.sort(),children:semantic(leaf.children)};
+    if(marks.length>1&&marks.some(name=>['highlight','underline','subscript','superscript'].includes(name)))return {type:'inlineFormatting',marks:marks.sort(),children:semantic(leaf.children)};
   }
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!['position','spread'].includes(key)).sort(([left],[right])=>left<right?-1:left>right?1:0).map(([key,entry])=>[key,semantic(entry)]));
   return typeof value==='string'?value.replace(/\r\n?/g,'\n'):value;
@@ -325,6 +325,16 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
         if(!calloutIcons.has(payload))return false;
         const marker='[!'+payload.toUpperCase()+']';
         if(!wrapIn(view.state.schema.nodes.callout,{marker})(view.state,view.dispatch))return false;
+      }else if(name==='clear_formatting'){
+        const {from,to,empty}=view.state.selection;
+        const marks=['strong','emphasis','underline','strike_through','inlineCode','highlight','subscript','superscript'];
+        const transaction=view.state.tr;
+        for(const mark of marks){
+          const type=view.state.schema.marks[mark];
+          if(empty)transaction.removeStoredMark(type);
+          else transaction.removeMark(from,to,type);
+        }
+        view.dispatch(transaction);
       }else if(name==='link'){
         if(!linkAllowed(payload))return false;
         if(!editor.action(callCommand(updateLinkCommand.key,{href:payload}))){

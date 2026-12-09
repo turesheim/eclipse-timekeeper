@@ -46,6 +46,7 @@ export function remarkInlineStyles(){
       const value=delimiter+state.containerPhrasing(node,{...info,before:delimiter,after:delimiter})+delimiter;leave();return value;
     };
   }
+  handlers.underline=(node,_parent,state,info)=>'<u>'+state.containerPhrasing(node,{...info,before:'>',after:'<'})+'</u>';
   (data.micromarkExtensions??=[]).push({text});
   (data.fromMarkdownExtensions??=[]).push({enter,exit});
   (data.toMarkdownExtensions??=[]).push({handlers,unsafe:[{character:'=',after:'=',inConstruct:'phrasing'},{character:'~',inConstruct:'phrasing'},{character:'^',inConstruct:'phrasing'}]});

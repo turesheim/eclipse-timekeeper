@@ -19,7 +19,7 @@ export function noteTaskLines(source){
     for(const child of node.children||[])visit(child);
   };visit(parser.parse(source));return items;
 }
-const tags={strong:'strong',emphasis:'em',delete:'del',highlight:'mark',subscript:'sub',superscript:'sup',paragraph:'p',blockquote:'blockquote',listItem:'li',table:'table',tableRow:'tr',tableCell:'td'};
+const tags={strong:'strong',emphasis:'em',delete:'del',highlight:'mark',underline:'u',subscript:'sub',superscript:'sup',paragraph:'p',blockquote:'blockquote',listItem:'li',table:'table',tableRow:'tr',tableCell:'td'};
 /** References in prose only; code, HTML and escaped examples remain inert. */
 export function markdownImages(source,{ranges=false}={}){
   const tree=parser.runSync(parser.parse(source)),images=[],definitions=new Map(tree.children.filter(node=>node.type==='definition').map(node=>[node.identifier,node.url]));

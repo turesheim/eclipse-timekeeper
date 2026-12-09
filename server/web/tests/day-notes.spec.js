@@ -385,7 +385,7 @@ test('journal saves formatted bodies independently from labels and updates separ
     await signIn(page,await fresh(request));const api=await apiFor(page);await month(page);const total=await page.locator('#track-total').innerText();
     await expect(note(page).locator('.bi-journal-plus')).toHaveCount(1);
     await menu(page);const rich=page.locator('#journal-formatted .ProseMirror');await expect(rich).toBeVisible();
-    await rich.fill('Daily body');await rich.press('ControlOrMeta+A');await dialog(page).getByRole('button',{name:'Bold',exact:true}).click();await expect(rich.locator('strong')).toHaveText('Daily body');
+    await rich.fill('Daily body');await rich.press('ControlOrMeta+A');await dialog(page).getByRole('button',{name:'Text formatting',exact:true}).click();await dialog(page).getByRole('menuitemcheckbox',{name:'Bold',exact:true}).click();await expect(rich.locator('strong')).toHaveText('Daily body');
     await save(page);await put(api,'2026-05-17','Planning');await expect(note(page).locator('.badge')).toHaveText('Planning');await expect(note(page).locator('.bi-journal-text')).toBeVisible();
     const first=await(await api('GET','/day-notes/2026-05-17')).json();expect(first.body).toContain('**Daily body**');
     await page.mouse.move(0,0);await page.locator('#track-month').focus();await expect(note(page)).toHaveCSS('opacity','1');expect(await note(page).locator('.badge .bi-journal-text').count()).toBe(0);
@@ -536,9 +536,10 @@ test('journal toolbar creates the full evaluated Markdown subset and validates l
   try{
     await signIn(page,await fresh(request));await month(page);await menu(page);const rich=page.locator('#journal-formatted .ProseMirror');await expect(rich).toBeVisible();await expect(page.locator('#journal-markdown-normalization')).toHaveCount(0);await expect(rich).not.toHaveAttribute('aria-describedby',/normalization/);
     const action=name=>dialog(page).getByRole('button',{name,exact:true});
+    const style=async name=>{await action('Text formatting').click();await dialog(page).getByRole('menuitemcheckbox',{name,exact:true}).click();};
     async function draft(text){await expect(rich).toBeVisible();await action('Markdown source').click();await page.locator('#journal-body').fill(text);await action('Formatted').click();await expect(rich).toBeVisible();await rich.press('ControlOrMeta+A');}
-    await draft('Done');await action('Strikethrough').click();await expect(rich.locator('del')).toHaveText('Done');
-    await draft('value');await action('Inline code').click();await expect(rich.locator('code')).toHaveText('value');
+    await draft('Done');await style('Strikethrough');await expect(rich.locator('del')).toHaveText('Done');
+    await draft('value');await style('Inline code');await expect(rich.locator('code')).toHaveText('value');
     await draft('const value = 1;');await action('Code block').click();await expect(rich.locator('pre code')).toHaveText('const value = 1;');
     await draft('First item');await action('Lists').click();await dialog(page).getByRole('menuitemradio',{name:'Numbered list',exact:true}).click();await expect(rich.locator('ol li')).toHaveText('First item');
     await draft('Follow up');await action('Lists').click();await dialog(page).getByRole('menuitemradio',{name:'Task list',exact:true}).click();await expect(rich.getByRole('checkbox')).not.toBeChecked();await rich.getByRole('checkbox').check();await action('Markdown source').click();await expect(page.locator('#journal-body')).toHaveValue(/\[x\] Follow up/);
