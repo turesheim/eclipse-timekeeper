@@ -185,6 +185,11 @@ Use **Markdown source** to edit the diagram text. The diagram is an atomic edito
 node, so navigation cannot enter hidden code. Its complete original fenced source
 is retained through mode changes and saves. External diagram resources are rejected.
 
+Use **Text formatting** in the formatted toolbar for bold, italic, underline,
+strikethrough, inline code, subscript, superscript and highlight. The menu shows
+the keyboard shortcuts. **Clear formatting** removes inline styles from the
+selection while keeping the text and its links.
+
 Use the main toolbar for lists and tables. Tab in a table moves between cells.
 Tab-separated clipboard data can create a table. To use advanced table operations
 without extra controls, select a cell, press Escape to leave the text area, then

@@ -38,7 +38,8 @@ test('typed inline styles and their toolbar controls stay editable with undo and
   await expect(rich.locator('sub')).toHaveText('2');await expect(rich.locator('sup')).toHaveText('2');await expect(rich.locator('mark')).toHaveText('Øving');await expect(rich.locator('del')).toHaveText('old');
   expect((await page.evaluate(()=>globalThis.field.value())).trim()).toBe('H~2~O X^2^ ==Øving== ~~old~~');
   await field(page,'water');const host=page.locator('#experience-field');await page.locator('#experience-formatted .ProseMirror').focus();await page.keyboard.press('ControlOrMeta+a');
-  await host.getByRole('button',{name:'Highlight',exact:true}).click();await expect(host.locator('mark')).toHaveText('water');
+  await host.getByRole('button',{name:'Text formatting',exact:true}).click();
+  await host.getByRole('menuitemcheckbox',{name:'Highlight',exact:true}).click();await expect(host.locator('mark')).toHaveText('water');
   await page.keyboard.press('ControlOrMeta+z');await expect(host.locator('mark')).toHaveCount(0);await page.keyboard.press('ControlOrMeta+Shift+z');await expect(host.locator('mark')).toHaveText('water');
   await page.evaluate(()=>globalThis.field.setReadOnly(true));await expect(host.locator('[data-command=highlight]')).toBeDisabled();
 });
@@ -127,6 +128,31 @@ async function pasteText(page,text,{html='',plain=false}={}){
     root.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
   },{text,html,plain});
 }
+test('text formatting menu and shortcuts edit and clear the selected marks',async({page})=>{
+  await field(page,'Selected words');
+  const host=page.locator('#experience-field'),rich=host.locator('.ProseMirror');
+  const trigger=host.getByRole('button',{name:'Text formatting',exact:true}),menu=host.getByRole('menu',{name:'Text formatting'});
+  await rich.click();await page.keyboard.press('ControlOrMeta+a');
+  await trigger.click();await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(8);
+  await captureScreenshot(page,{path:'test-results/text-formatting-menu.png',fullPage:true});
+  await expect(menu.getByRole('menuitemcheckbox',{name:'Bold',exact:true})).toBeFocused();
+  await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+  await expect(rich.locator('u')).toHaveText('Selected words');await expect(menu).toBeHidden();
+  expect(await page.evaluate(()=>globalThis.field.value())).toContain('<u>Selected words</u>');
+  await host.getByRole('button',{name:'Markdown source',exact:true}).click();
+  await host.getByRole('button',{name:'Formatted',exact:true}).click();await expect(rich.locator('u')).toHaveText('Selected words');
+  await rich.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('ControlOrMeta+u');
+  await expect(rich.locator('u')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+u');await expect(rich.locator('u')).toHaveText('Selected words');
+  for(const [shortcut,tag] of [['b','strong'],['i','em'],['Shift+s','del'],['Shift+,','sub'],['Shift+.','sup'],['Shift+m','code']]){
+    await rich.click();await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+'+shortcut);await expect(rich.locator(tag)).toHaveText('Selected words');
+  }
+  await rich.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('ControlOrMeta+Backslash');
+  await expect(rich.locator('u,strong,em,del,sub,sup,code')).toHaveCount(0);await expect(rich).toHaveText('Selected words');
+  await page.keyboard.press('ControlOrMeta+z');await expect(rich.locator('code')).toHaveText('Selected words');
+});
+
 test('pasted URLs retain their spelling and remain links through rich edits and source replacement',async({page})=>{
   const url='https://example.org/a_b/one_(two)?name[0]=value&next=a_b#part_one';
   await engine(page,'Before.\n');await page.locator('#experience-editor p').click();await page.keyboard.press('End');await page.keyboard.insertText(' ');

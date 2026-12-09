@@ -16,6 +16,12 @@ import {icon,iconButton} from './icons.js';
 
 const node=(tag,text,className)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(className)value.className=className;return value;};
 const button=text=>{const value=node('button',text,'btn btn-outline-secondary');value.type='button';return value;};
+const textStyles=[
+  ['bold','type-bold','B'],['italic','type-italic','I'],['underline','type-underline','U'],
+  ['strike','type-strikethrough','Shift+S'],['inline_code','code','Shift+M'],
+  ['subscript','subscript','Shift+,'],['superscript','superscript','Shift+.'],
+  ['highlight','highlighter'],['clear_formatting','eraser','\\']
+];
 let engine,attempt=0,stylePromise;
 function loadStyle(){
   if(!stylePromise)stylePromise=new Promise((resolve,reject)=>{
@@ -79,7 +85,7 @@ export class MarkdownField {
       });
       this.calloutMenu.append(choice);
     }
-    this.bindCalloutMenu();
+    this.bindFormattingMenu(this.calloutTrigger,this.calloutMenu);
     this.listTrigger=iconButton(button(),'list-ul',t('markdown.lists'));this.listTrigger.append(icon('down'));
     this.listTrigger.setAttribute('aria-haspopup','menu');this.listTrigger.setAttribute('aria-expanded','false');this.listTrigger.setAttribute('aria-controls',prefix+'-list-menu');
     this.listMenu=node('div',undefined,'dropdown-menu markdown-block-menu shadow');this.listMenu.id=prefix+'-list-menu';this.listMenu.popover='auto';this.listMenu.setAttribute('role','menu');this.listMenu.setAttribute('aria-label',t('markdown.lists'));
@@ -92,10 +98,33 @@ export class MarkdownField {
     this.listMenu.addEventListener('beforetoggle',event=>this.listTrigger.setAttribute('aria-expanded',String(event.newState==='open')));
     this.listMenu.addEventListener('keydown',event=>{const choices=[...this.listMenu.children],current=choices.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();choices[event.key==='Home'?0:event.key==='End'?choices.length-1:(current+(event.key==='ArrowDown'?1:-1)+choices.length)%choices.length].focus();}else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.closeListMenu();this.listTrigger.focus();}else if(event.key==='Tab'){this.closeListMenu();this.listTrigger.focus();}});
     document.addEventListener('scroll',()=>this.positionListMenu(),true);window.addEventListener('resize',()=>this.positionListMenu());this.tools.append(this.listTrigger,this.calloutTrigger);
+    this.formatTrigger=iconButton(button(),'type',t('markdown.text_formatting'));this.formatTrigger.append(icon('down'));
+    this.formatMenu=node('div',undefined,'dropdown-menu markdown-block-menu markdown-format-menu shadow');
+    this.formatMenu.id=prefix+'-format-menu';this.formatMenu.popover='auto';this.formatMenu.setAttribute('role','menu');
+    this.formatMenu.setAttribute('aria-label',t('markdown.text_formatting'));
+    this.formatTrigger.setAttribute('aria-haspopup','menu');this.formatTrigger.setAttribute('aria-expanded','false');
+    this.formatTrigger.setAttribute('aria-controls',this.formatMenu.id);
+    const mac=/Mac|iPhone|iPad/.test(navigator.platform),modifier=mac?'Meta':'Control';
+    for(const [name,glyph,shortcut] of textStyles){
+      const choice=button();choice.className='dropdown-item';choice.dataset.command=name;choice.tabIndex=-1;
+      choice.setAttribute('role',name==='clear_formatting'?'menuitem':'menuitemcheckbox');
+      if(name!=='clear_formatting')choice.setAttribute('aria-checked','false');
+      choice.append(icon(glyph),node('span',t('markdown.'+name)));
+      if(shortcut){
+        choice.setAttribute('aria-keyshortcuts',modifier+'+'+shortcut);
+        const keys=node('kbd',mac?'⌘'+shortcut.replace('Shift+','⇧'):'Ctrl+'+shortcut,'ms-auto text-body-secondary bg-transparent');
+        keys.setAttribute('aria-hidden','true');choice.append(keys);
+      }
+      choice.addEventListener('click',()=>{
+        if(this.readOnly||this.loading||this.bannerBusy||!this.editor)return;
+        this.closeFormatMenu();this.editor.command(name);
+      });
+      this.formatMenu.append(choice);
+    }
+    this.bindFormattingMenu(this.formatTrigger,this.formatMenu);
+    this.tools.append(this.formatTrigger);
     for(const [name,glyph] of [
-      ['bold','type-bold'],['italic','type-italic'],['strike','type-strikethrough'],
-      ['highlight','highlighter'],['subscript','subscript'],['superscript','superscript'],
-      ['inline_code','code'],['code_block','code-square'],
+      ['code_block','code-square'],
       ['link','link-45deg'],['quote','quote'],['table','table'],['hr','hr']
     ]){
       const action=iconButton(button(),glyph,t('markdown.'+name));action.dataset.command=name;const shortcuts={bold:'Mod+B',italic:'Mod+I',undo:'Mod+Z',redo:'Mod+Shift+Z'};if(shortcuts[name])action.title+=' ('+shortcuts[name]+')';
@@ -121,8 +150,17 @@ export class MarkdownField {
     this.text=node('textarea',undefined,'form-control');this.text.id=prefix+'-body';this.text.rows=14;this.text.spellcheck=false;this.text.setAttribute('aria-description',t('markdown.tab_help'));this.plain.append(label,this.text);
     this.formatted.setAttribute('aria-controls',this.rich.id);this.source.setAttribute('aria-controls',this.text.id);
     this.toolbar=node('div',undefined,'btn-toolbar align-items-center gap-2 markdown-toolbar');this.toolbar.setAttribute('role','toolbar');this.toolbar.setAttribute('aria-label',t('markdown.formatting'));this.toolbar.append(this.modes,this.tools);
-    this.banner=new MarkdownBanner();root.append(this.banner.dom,this.toolbar,this.status,this.rich,this.plain,this.metadata,this.blockMenu,this.listMenu,this.calloutMenu);
+    this.banner=new MarkdownBanner();root.append(this.banner.dom,this.toolbar,this.status,this.rich,this.plain,this.metadata,this.blockMenu,this.listMenu,this.calloutMenu,this.formatMenu);
     this.toolbar.addEventListener('keydown',event=>this.historyShortcut(event));
+    this.rich.addEventListener('keydown',event=>{
+      if(event.defaultPrevented||event.isComposing||event.repeat||event.altKey||!(event.ctrlKey||event.metaKey)
+        ||!event.target.matches('.ProseMirror')||this.readOnly||this.loading||this.bannerBusy||!this.editor)return;
+      const key={Comma:',',Period:'.',Backslash:'\\'}[event.code]||event.key.toUpperCase();
+      const shortcut=(event.shiftKey?'Shift+':'')+key;
+      const style=textStyles.find(([, , keys])=>keys===shortcut);
+      if(!style)return;
+      event.preventDefault();this.editor.syncSelection();this.editor.command(style[0]);
+    },true);
     this.rich.addEventListener('timekeeper:markdown-link-error',event=>this.status.textContent=event.detail);
     this.rich.addEventListener('focusin',()=>this.controls());this.rich.addEventListener('focusout',()=>queueMicrotask(()=>{
       if(!this.rich.contains(document.activeElement)&&!this.suggestions?.contains(document.activeElement))this.editor?.finishWiki();
@@ -257,17 +295,18 @@ export class MarkdownField {
   closeBlockMenu(){if(this.blockMenu.matches(':popover-open'))this.blockMenu.hidePopover();}
   showListMenu(last=false){if(this.readOnly||this.loading||!this.editor)return;this.closeActions();this.closeBlockMenu();this.paintBlockStyle();this.listMenu.showPopover();this.positionListMenu();(last?this.listMenu.lastElementChild:this.listMenu.querySelector('[aria-checked="true"]')||this.listMenu.firstElementChild).focus();}
   positionListMenu(){this.positionFormattingMenu(this.listTrigger,this.listMenu);}
-  bindCalloutMenu(){
-    const trigger=this.calloutTrigger,menu=this.calloutMenu,choices=[...menu.children];
+  bindFormattingMenu(trigger,menu){
+    const choices=[...menu.children];
     const position=()=>this.positionFormattingMenu(trigger,menu);
     const open=(last=false)=>{
-      if(trigger.disabled||!this.editor)return;
+      if(trigger.disabled||this.bannerBusy||!this.editor)return;
+      if(this.rich.contains(document.activeElement))this.editor.syncSelection();
       if(!menu.matches(':popover-open'))menu.showPopover();
       position();
       choices[last?choices.length-1:0].focus();
     };
     trigger.addEventListener('mousedown',event=>event.preventDefault());
-    trigger.addEventListener('click',()=>menu.matches(':popover-open')?this.closeCalloutMenu():open());
+    trigger.addEventListener('click',()=>menu.matches(':popover-open')?menu.hidePopover():open());
     trigger.addEventListener('keydown',event=>{
       if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();open(event.key==='ArrowUp');}
     });
@@ -284,10 +323,11 @@ export class MarkdownField {
         choices[event.key==='Home'?0:event.key==='End'?choices.length-1:(current+(event.key==='ArrowDown'?1:-1)+choices.length)%choices.length].focus();
       }else if(event.key==='Escape'||event.key==='Tab'){
         if(event.key==='Escape'){event.preventDefault();event.stopPropagation();}
-        this.closeCalloutMenu();trigger.focus();
+        menu.hidePopover();trigger.focus();
       }
     });
   }
+  closeFormatMenu(){if(this.formatMenu.matches(':popover-open'))this.formatMenu.hidePopover();}
   closeCalloutMenu(){if(this.calloutMenu.matches(':popover-open'))this.calloutMenu.hidePopover();}
   closeListMenu(){if(this.listMenu.matches(':popover-open'))this.listMenu.hidePopover();}
   controls(){
@@ -298,7 +338,8 @@ export class MarkdownField {
     for(const action of this.tools.children)action.disabled=this.readOnly||this.loading||fragmentFocus;
     for(const choice of this.blockMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
     for(const choice of this.listMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
-    if(this.readOnly||this.loading||this.rich.hidden||fragmentFocus){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();}
+    for(const choice of this.formatMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
+    if(this.readOnly||this.loading||this.rich.hidden||fragmentFocus){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();this.closeFormatMenu();}
     this.tools.hidden=this.rich.hidden||this.readOnly;
     this.formatted.disabled=this.loading;this.source.disabled=this.loading;this.onState?.();
   }
@@ -306,7 +347,7 @@ export class MarkdownField {
     this.clearFileDrop?.();
     if(formatted)this.banner.update(this.frontmatter,this.resources);else this.banner.clear({keepMetadata:true});
     this.resetCompletions?.();
-    if(!formatted){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();}
+    if(!formatted){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();this.closeFormatMenu();}
     this.rich.hidden=!formatted;this.tools.hidden=!formatted;this.plain.hidden=formatted;
     this.formatted.classList.toggle('active',formatted);this.source.classList.toggle('active',!formatted);
     this.formatted.setAttribute('aria-pressed',String(formatted));this.source.setAttribute('aria-pressed',String(!formatted));

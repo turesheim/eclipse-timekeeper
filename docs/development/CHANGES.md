@@ -116,6 +116,8 @@ database baseline.
 - Kept the workspace toolbar and navigation available in My Account (#765).
 - Added note, tip, important, warning and caution callouts to the wiki editor’s
   formatting toolbar (#714).
+- Group inline text styles in a Formatting menu with shortcuts, underline,
+  and a clear formatting command (#780).
 - Preserved password-change confirmation when another browser request receives
   the session revocation first.
 - Added Bootstrap 5.3.8 styling, Track month views and calendar session

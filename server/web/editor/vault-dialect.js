@@ -15,12 +15,22 @@ export function vaultDialect({unsupported,resources,readOnly,linkAllowed,emptyMa
     const url=element.getAttribute('href');if(!linkAllowed(url))return null;
     return {type:'link',url,title:element.getAttribute('title')||null,children:[{type:'text',value:element.textContent}]};
   };
-  const inlineLinks=children=>{
+  const inlineHtml=children=>{
     const result=[];
     for(let i=0;i<children.length;i++){
       const child=children[i],link=child.type==='html'?anchor(child.value):null;
-      const end=link?children.findIndex((value,index)=>index>i&&value.type==='html'&&/^<\/a\s*>$/i.test(value.value)):-1;
-      if(end>i){result.push({...link,children:children.slice(i+1,end),position:{start:child.position.start,end:children[end].position.end}});i=end;}else result.push(child);
+      const underline=child.type==='html'&&/^<u>$/i.test(child.value);
+      let end=-1;
+      if(underline){
+        let depth=1;
+        for(end=i+1;end<children.length;end++){
+          if(children[end].type!=='html')continue;
+          if(/^<u>$/i.test(children[end].value))depth++;
+          if(/^<\/u>$/i.test(children[end].value)&&--depth===0)break;
+        }
+        if(end===children.length)end=-1;
+      }else if(link)end=children.findIndex((value,index)=>index>i&&value.type==='html'&&/^<\/a\s*>$/i.test(value.value));
+      if(end>i){result.push({...link,type:underline?'underline':'link',children:inlineHtml(children.slice(i+1,end)),position:{start:child.position.start,end:children[end].position.end}});i=end;}else result.push(child);
     }
     return result;
   };
@@ -60,7 +70,7 @@ export function vaultDialect({unsupported,resources,readOnly,linkAllowed,emptyMa
     if(node.type==='table')node={...node,children:node.children.map(row=>({...row,children:[...row.children,
       ...Array.from({length:Math.max(0,node.align.length-row.children.length)},()=>({type:'tableCell',children:[]}))]}))};
     if(block&&node.type==='html'&&/<\/a\s*>\s*$/i.test(node.value)){const link=anchor(node.value,true);if(link)return {type:'paragraph',children:[link],position:node.position};}
-    if(node.children)node={...node,children:inlineLinks(node.children.map(child=>node.type==='paragraph'&&child.type==='html'&&/^<br\s*\/?>$/i.test(child.value.trim())
+    if(node.children)node={...node,children:inlineHtml(node.children.map(child=>node.type==='paragraph'&&child.type==='html'&&/^<br\s*\/?>$/i.test(child.value.trim())
       ?{type:'inlineBreak',position:child.position}:convert(child)))};
     if(node.type!=='blockquote'||node.children?.[0]?.type!=='paragraph')return node;
     const first=node.children[0],text=first.children?.[0];if(text?.type!=='text')return node;

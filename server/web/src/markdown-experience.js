@@ -92,6 +92,7 @@ export function buildExperience(field){
     f.historyButton.disabled=!f.resources?.revisions;
     f.syncActions();
     for(const button of f.tools.children){const name=button.dataset.command;if(name)button.setAttribute('aria-pressed',String(!!f.editor?.active(name)));}
+    for(const choice of f.formatMenu.querySelectorAll('[role=menuitemcheckbox]'))choice.setAttribute('aria-checked',String(!!f.editor?.active(choice.dataset.command)));
     const tableKeys=!!f.editor?.context().table&&!f.readOnly&&!f.loading;
     if(f.tableButton.dataset.tableKeys!==String(tableKeys)){
       f.tableButton.dataset.tableKeys=String(tableKeys);f.tableButton.title=t(tableKeys?'markdown.table_keys':'markdown.table');
