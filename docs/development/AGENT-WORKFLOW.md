@@ -68,6 +68,45 @@ HEAD, staged blob identities and hashes/modes of dirty and untracked source file
 invalidates it; edits during execution cause the run to fail. Receipts describe
 executed command groups, not proof that acceptance criteria are met.
 
+## Before opening a PR
+
+Run the preflight from the repository root:
+
+```sh
+python3 scripts/quality.py --pre-pr --plan
+python3 scripts/quality.py --pre-pr
+```
+
+Preflight computes the changes your branch would introduce into local
+`origin/main`, excluding changes already present there. If the simulated
+merge conflicts, selection falls back to the branch diff from its merge base. Fetch the target branch first for an up-to-date plan. Use
+`--base <target-ref>` for a different PR target and `--ci-full` to match a PR
+with the `ci:full` label. The plan includes committed and uncommitted changes
+and reports whether CI will select the desktop matrix. Commit the changes
+before executing a preflight that packages the server. Package provenance
+requires a clean checkout, and preflight uses the release packagers directly.
+
+Use the [build prerequisites](REPOSITORY.md). For web or installed-client
+checks, also install the Node test dependencies and Chromium:
+
+```sh
+npm ci --ignore-scripts --prefix server/web
+cd server/web
+npx playwright install chromium
+```
+
+On Linux, Playwright may need system dependencies (`npx playwright install
+--with-deps chromium`). Install Xvfb and xdotool for headless installed-client
+testing. The preflight uses Xvfb when it is available and no display is set.
+
+Preflight runs packaging/tooling tests and the selected API, server, web
+and acceptance suites. It sequences the browser shards locally and runs
+desktop tests for the host OS when the matrix is selected. The packaged
+server is shared by the HTTP, browser and Linux installed-client checks.
+Docker/PostgreSQL and Synology certification have their own fixtures in the
+[container workflow](../../.github/workflows/server-containers.yml). Hosted
+CI also covers the other desktop operating systems and publication jobs.
+
 ## Codex hooks
 
 `.codex/hooks.json` resolves the scripts from the Git root, so starting Codex

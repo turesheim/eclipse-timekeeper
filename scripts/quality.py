@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,7 @@ import time
 import tomllib
 import xml.etree.ElementTree as ET
 
-from ci_changes import agent_tooling, documentation, validation_jobs
+from ci_changes import agent_tooling, documentation, jobs_for_paths, validation_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,6 +30,20 @@ def changed_paths(root, base="HEAD"):
     staged = git(root, "diff", "--cached", "--no-renames", "--name-only", "-z", base)
     untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z")
     return sorted(set(os.fsdecode(p) for p in (tracked + staged + untracked).split(b"\0") if p))
+
+
+def pre_pr_paths(root, target, base):
+    # Match GitHub's effective merge diff even when the target already contains
+    # some branch changes under different commit IDs. On conflicts, broaden the
+    # plan to all paths changed since the merge base.
+    merge = subprocess.run(["git", "merge-tree", "--write-tree", target, "HEAD"],
+                           cwd=root, capture_output=True)
+    if merge.returncode:
+        return changed_paths(root, base)
+    tree = merge.stdout.decode().strip()
+    committed = git(root, "diff", "--no-renames", "--name-only", "-z", target, tree)
+    return sorted(set(changed_paths(root)) |
+                  {os.fsdecode(path) for path in committed.split(b"\0") if path})
 
 
 def file_digest(root, name):
@@ -99,6 +115,73 @@ def select_checks(paths, mode="affected"):
     return [c for c in ("quick", "tooling", "contract", "web", "server", "eclipse") if c in checks]
 
 
+def eclipse_command(maven, *options):
+    command = [maven, "-B", "-ntp", "clean", "verify", "-Dtycho.localArtifacts=ignore", *options]
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
+        return ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x900x24", *command]
+    return command
+
+
+def pre_pr_commands(root, paths, full=False):
+    from ci_browser import command as browser_command
+
+    jobs = jobs_for_paths(paths, override=full)
+    available = commands(root)
+    maven = available["eclipse"][0]
+    distribution_dir = "server/target/distribution"
+    distribution = distribution_dir + "/timekeeper-server.zip"
+    steps = {"tooling": available["tooling"]}
+    if jobs["api"]:
+        steps["contract"] = available["contract"]
+        steps["webdav-unit"] = [sys.executable, "-m", "unittest", "discover", "-s",
+                                "server/scripts/tests", "-p", "test_webdav_sync.py", "-v"]
+    if jobs["web"]:
+        steps["web"] = available["web"]
+    if jobs["server"]:
+        commit = git(root, "rev-parse", "HEAD").decode().strip()
+        build = ["verify"] if jobs["server_tests"] else ["package", "-DskipTests"]
+        steps["server" if jobs["server_tests"] else "server-fixture"] = [
+            maven, "-B", "-ntp", "-f", "server/pom.xml", "clean", *build]
+        steps["server-distribution"] = [sys.executable, "server/scripts/package_server.py",
+                                         "--output", distribution_dir, "--commit", commit]
+        if jobs["server_tests"]:
+            for name, script in (("instance-restore", "instance_restore_acceptance.py"),
+                                 ("server-http", "acceptance.py")):
+                steps[name] = [sys.executable, "server/scripts/" + script, "--distribution", distribution]
+        steps["connect-distribution"] = [sys.executable, "server/scripts/package_connect.py",
+                                          "--output", "server/target/connect-distribution", "--commit", commit]
+    if jobs["web"]:
+        for row in jobs["browser_matrix"]["include"]:
+            shard = f"{row['shard']}/{row['shards']}"
+            steps[f"browser-{shard}"] = browser_command(jobs["browser_specs"], shard)
+        if jobs["full"]:
+            https = [*browser_command([]), "--https"]
+            steps["webdav-https"] = [sys.executable, "server/scripts/webdav_sync_acceptance.py",
+                                     "--distribution", distribution]
+            steps["mail-https"] = [*https, "--mail", "--grep", "first administrator|email recovery"]
+            steps["notes-https"] = [*https, "--grep", "Notes shows WebDAV|read-only accounts can view the WebDAV connection|instance backup Administration"]
+            steps["passkeys-https"] = [*https, "--passkeys", "--spec", "passkeys.spec.js"]
+            steps["restore-https"] = [*https, "--restore", "--grep", "instance restore preparation"]
+    if jobs["eclipse"]:
+        if sys.platform.startswith("linux"):
+            options = ["-Pother-os,jira-connector-tests"]
+        elif os.name == "nt":
+            options = ["-Pother-os", "-Didle-platform-tests"]
+        else:
+            options = ["-Didle-platform-tests"]
+        steps["eclipse"] = eclipse_command(maven, *options, "-Dorg.eclipse.swtbot.search.timeout=20000")
+    if jobs["remote_eclipse"] and sys.platform.startswith("linux"):
+        # Match the installed-client reactor subset so ordinary desktop tests stay deselected.
+        modules = [".", "common/timekeeper-domain", "common/timekeeper-service-api",
+                   "common/timekeeper-http-client", *(f"eclipse/net.resheim.eclipse.timekeeper{suffix}"
+                   for suffix in (".db", ".ui", "-feature", ".mylyn", ".mylyn-feature",
+                                  ".remote-test", ".remote-mylyn-test"))]
+        steps["installed-client"] = eclipse_command(
+            maven, "-Premote-client-tests", "-pl", ",".join(modules), "-Dtimekeeper.native.dialog-tests=true",
+            "-Dtimekeeper.remote.distribution=" + str(root / distribution))
+    return steps, jobs
+
+
 def quick_check(root, paths, base="HEAD"):
     errors = []
     diff = subprocess.run(["git", "diff", "--check", base, "--", *paths], cwd=root,
@@ -150,7 +233,7 @@ def write_json(path, value):
 
 def verified(root, required):
     identity = fingerprint(root)
-    for mode in ("affected", "full", "quick"):
+    for mode in ("affected", "full", "quick", "pre-pr"):
         try:
             receipt = json.loads(receipt_path(root, mode).read_text())
             if receipt.get("fingerprint") == identity and receipt.get("passed") and set(required) <= set(receipt["checks"]):
@@ -166,30 +249,53 @@ def main(argv=None):
     modes.add_argument("--quick", action="store_true", help="Only syntax and diff checks")
     modes.add_argument("--affected", action="store_true", help="Affected command groups (default)")
     modes.add_argument("--full", action="store_true", help="All repository command groups; CI also runs acceptance")
-    parser.add_argument("--base", default="HEAD", help="Compare against this Git revision, including local edits")
+    modes.add_argument("--pre-pr", action="store_true", help="Run locally available PR suites against the target branch")
+    parser.add_argument("--ci-full", action="store_true", help="With --pre-pr, simulate the ci:full label")
+    parser.add_argument("--base", help="Comparison revision (PR target defaults to origin/main, otherwise HEAD)")
     parser.add_argument("--plan", action="store_true", help="Print selected checks without executing")
     parser.add_argument("--paths", nargs="+", help="Explicit repository-relative task paths; omit unrelated pre-existing work")
     args = parser.parse_args(argv)
-    mode = "quick" if args.quick else "full" if args.full else "affected"
+    mode = "pre-pr" if args.pre_pr else "quick" if args.quick else "full" if args.full else "affected"
+    if not args.pre_pr and args.ci_full:
+        parser.error("--ci-full requires --pre-pr")
+    if args.pre_pr and args.paths:
+        parser.error("--pre-pr checks the entire PR diff")
+    base = args.base or ("origin/main" if args.pre_pr else "HEAD")
     try:
-        paths = changed_paths(ROOT, args.base)
+        if args.pre_pr:
+            target = git(ROOT, "rev-parse", "--verify", base + "^{commit}").decode().strip()
+            base = git(ROOT, "merge-base", target, "HEAD").decode().strip()
+            paths = pre_pr_paths(ROOT, target, base)
+        else:
+            paths = changed_paths(ROOT, base)
         if args.paths:
             if any(Path(p).is_absolute() or ".." in Path(p).parts for p in args.paths):
                 raise ValueError("--paths must stay inside the repository")
             paths = sorted(set(args.paths))
-        checks = select_checks(paths, mode)
-        available = commands(ROOT)
+        if args.pre_pr:
+            available, jobs = pre_pr_commands(ROOT, paths, args.ci_full)
+            checks = ["quick", *available]
+            print("Desktop CI matrix: " + ("selected" if jobs["eclipse"] else "skipped"))
+            if jobs["containers"]:
+                print("Container and Synology suites require separate deployment fixtures.")
+            if jobs["remote_eclipse"] and "installed-client" not in available:
+                print("Installed-client CI requires Linux with a display or Xvfb.")
+        else:
+            checks = select_checks(paths, mode)
+            available = commands(ROOT)
         print("Dagsverk quality: " + ", ".join(checks), flush=True)
         if args.plan:
             for check in checks:
-                print(check + ": " + ("syntax and diff checks" if check == "quick" else " ".join(available[check])))
+                print(check + ": " + ("syntax and diff checks" if check == "quick" else (subprocess.list2cmdline(available[check]) if os.name == "nt" else shlex.join(available[check]))))
             return 0
+        if args.pre_pr and jobs["server"] and git(ROOT, "status", "--porcelain"):
+            raise ValueError("Packaged acceptance requires a clean committed checkout. Commit the changes before running --pre-pr.")
         before = fingerprint(ROOT)
         results = []
         for check in checks:
             print("Checking " + check, flush=True)
             if check == "quick":
-                errors = quick_check(ROOT, paths, args.base)
+                errors = quick_check(ROOT, paths, base)
                 for error in errors:
                     print(error, file=sys.stderr)
                 code = int(bool(errors))
@@ -204,7 +310,7 @@ def main(argv=None):
                 break
         unchanged = before == fingerprint(ROOT)
         passed = unchanged and len(results) == len(checks) and all(r["exit_code"] == 0 for r in results)
-        write_json(receipt_path(ROOT, mode), {"fingerprint": before, "base": args.base,
+        write_json(receipt_path(ROOT, mode), {"fingerprint": before, "base": base,
                    "mode": mode, "checks": [r["check"] for r in results], "passed": passed,
                    "results": results, "created_at": time.time()})
         if not unchanged:

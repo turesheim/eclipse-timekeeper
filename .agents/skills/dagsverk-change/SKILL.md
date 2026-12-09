@@ -37,6 +37,12 @@ Paths in this skill are relative to the repository root.
 - Run `python3 scripts/quality.py --affected --plan`, then the selected checks.
   Add scenario checks appropriate to the behavior. A test command appearing
   in a plan or a successful syntax check does not establish acceptance.
+- Before opening a PR, run `python3 scripts/quality.py --pre-pr --plan` and
+  then `python3 scripts/quality.py --pre-pr` on the committed branch. The plan
+  uses the effective diff against local `origin/main`. Use `--base <target-ref>`
+  for another target and `--ci-full` when the PR carries that label. See the
+  [preflight guide](../../../docs/development/AGENT-WORKFLOW.md#before-opening-a-pr)
+  for prerequisites and coverage. Report checks blocked by the local environment.
 - Review the final diff against each acceptance criterion and the agreed scope.
   Report the resulting behavior, executed checks and any remaining uncertainty.
   Preserve the user's authorization boundaries throughout.

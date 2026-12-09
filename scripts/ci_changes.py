@@ -38,7 +38,12 @@ def changed_paths(event, event_name, ref, head):
     if event_name not in ('push', 'pull_request') or ref.startswith('refs/tags/'):
         return None
     if event_name == 'pull_request':
-        comparison = f"{event['pull_request']['base']['sha']}...{head}"
+        base = event.get("pull_request", {}).get("base", {}).get("sha")
+        if not base:
+            return None
+        # The workflow tests GitHub's merge commit. Compare its tree to the
+        # target tip to exclude changes already landed by squash or cherry-pick.
+        comparison = f"{base}..{head}"
     else:
         base = event.get('before', '')
         if not base or set(base) == {'0'}:
@@ -49,8 +54,7 @@ def changed_paths(event, event_name, ref, head):
                             capture_output=True, check=False)
     if result.returncode:
         return None
-    paths = result.stdout.decode().rstrip('\0').split('\0')
-    return paths if paths[0] else None
+    return [os.fsdecode(path) for path in result.stdout.split(b'\0') if path]
 
 
 LAYOUT_SPECS = ['design.spec.js', 'themes.spec.js', 'today.spec.js', 'mobile-navigation.spec.js']
@@ -104,13 +108,19 @@ def desktop_path(path):
     # Server and CI/deployment tooling do not compile into the Eclipse client.
     # Shared code, root build inputs and unknown product paths still select all
     # desktop platforms. Release/nightly/manual/full overrides do so separately.
-    return not path.startswith(('server/', 'scripts/', '.github/'))
+    # The published OpenAPI contract has its own validation and Linux
+    # installed-client coverage. Tycho does not consume this file.
+    return path != 'common/api/openapi.json' and not path.startswith(('server/', 'scripts/', '.github/'))
 
 
 def select_jobs(event, event_name, ref, head):
     paths = changed_paths(event, event_name, ref, head)
-    product = product_paths(paths or [])
     override = any(label.get('name') == 'ci:full' for label in event.get('pull_request', {}).get('labels', []))
+    return jobs_for_paths(paths, event_name, ref, override)
+
+
+def jobs_for_paths(paths, event_name='pull_request', ref='', override=False):
+    product = product_paths(paths or [])
     sensitive = any(sensitive_path(p) for p in product)
     # Main uses the same selection as PRs. Nightly/manual/tag runs certify everything.
     certify_all = paths is None or override

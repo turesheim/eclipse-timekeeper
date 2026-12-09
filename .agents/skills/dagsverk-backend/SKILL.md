@@ -28,3 +28,7 @@ Use `docs/development/HTTP-CLIENT.md` when changing the remote Java client.
   changes need both reactors. Use `server/scripts/acceptance.py` and the
   component acceptance guides when runtime, authorization or restart behavior
   changes. Report any checks that could not execute.
+- Server-only changes and edits to the published `common/api/openapi.json`
+  can skip the desktop matrix. Contract and sensitive server changes still
+  select API and Linux installed-client coverage. Use the PR preflight in
+  [dagsverk-change](../dagsverk-change/SKILL.md) to see the effective selection.

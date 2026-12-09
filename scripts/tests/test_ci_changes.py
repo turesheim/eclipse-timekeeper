@@ -95,7 +95,7 @@ class ChangesTest(unittest.TestCase):
         for path in ('server/app/src/main/java/net/AuthenticationFilter.java',
                      'server/app/src/main/java/net/VaultDavResource.java',
                      'server/app/src/test/java/net/SchemaTest.java', 'server/app/pom.xml',
-                     'server/core-domain/pom.xml', 'server/web/package-lock.json',
+                     'server/core-domain/pom.xml', 'common/api/openapi.json', 'server/web/package-lock.json',
                      'server/web/src/api.js', 'server/synology/INFO',
                      '.github/workflows/build.yml', '.github/workflows/server-containers.yml',
                      'scripts/ci_result.py', 'scripts/tests/test_browser_tls_fixture.py'):
@@ -143,11 +143,12 @@ class ChangesTest(unittest.TestCase):
                 if selected['remote_eclipse']:self.assertTrue(selected['server_tests'])
                 if selected['server_tests']:self.assertTrue(selected['api'])
 
-    def test_bad_or_empty_history_cannot_skip_validation(self):
-        for response in (subprocess.CompletedProcess([],128,b'',b''),subprocess.CompletedProcess([],0,b'',b'')):
-            with patch.object(ci.subprocess,'run',return_value=response):
-                selected = ci.select_jobs({'before':'abc'},'push','refs/heads/main','def')
-                for key in ('full', 'eclipse', 'remote_eclipse'):self.assertTrue(selected[key], key)
+    def test_failed_history_certifies_all_and_empty_diff_skips_product_jobs(self):
+        for status in (0, 128):
+            with patch.object(ci.subprocess, 'run', return_value=subprocess.CompletedProcess([], status, b'', b'')):
+                selected = ci.select_jobs({'before': 'abc'}, 'push', 'refs/heads/main', 'def')
+                for key in ('full', 'eclipse', 'remote_eclipse'):
+                    self.assertEqual(status != 0, selected[key], key)
 
     def test_main_web_merge_does_not_repeat_platform_or_database_certification(self):
         paths=['server/web/editor/structured-commands.js','server/web/src/markdown-field.js',
@@ -176,10 +177,10 @@ class ChangesTest(unittest.TestCase):
             self.assertEqual(list(range(1,expected+1)),[row['shard'] for row in rows])
             self.assertEqual({expected},{row['shards'] for row in rows})
 
-    def test_pr_compares_merge_base_and_push_previous_head_without_renames(self):
+    def test_pr_compares_target_to_tested_merge_and_push_previous_head_without_renames(self):
         with patch.object(ci.subprocess,'run',return_value=subprocess.CompletedProcess([],0,b'README.md\0',b'')) as git:
-            ci.select_jobs({'pull_request':{'base':{'sha':'abc'}}},'pull_request','refs/pull/1/merge','def')
-            self.assertEqual('abc...def',git.call_args.args[0][-1]);self.assertIn('--no-renames',git.call_args.args[0])
+            ci.select_jobs({'pull_request':{'base':{'sha':'abc'}}},'pull_request','refs/pull/1/merge','synthetic-merge')
+            self.assertEqual('abc..synthetic-merge',git.call_args.args[0][-1]);self.assertIn('--no-renames',git.call_args.args[0])
             ci.select_jobs({'before':'abc'},'push','refs/heads/main','def')
             self.assertEqual('abc..def',git.call_args.args[0][-1])
 
@@ -192,7 +193,9 @@ class ChangesTest(unittest.TestCase):
                 git('init','-q');git('config','user.name','CI fixture');git('config','user.email','fixture@example.invalid')
                 Path('Example.java').write_text('class Example {}');git('add','.');git('commit','-qm','Baseline');base=git('rev-parse','HEAD')
                 Path('docs').mkdir();Path('Example.java').rename('docs/Example.java');git('add','.');git('commit','-qm','Move code')
-                self.assertTrue(ci.select_jobs({'pull_request':{'base':{'sha':base}}},'pull_request','refs/pull/1/merge',git('rev-parse','HEAD'))['full'])
+                head = git('rev-parse', 'HEAD')
+                event = {'pull_request': {'base': {'sha': base}}}
+                self.assertTrue(ci.select_jobs(event, 'pull_request', 'refs/pull/1/merge', head)['full'])
             finally:os.chdir(original)
 
     def test_browser_arguments_are_bounded_and_unknown_specs_fail(self):
