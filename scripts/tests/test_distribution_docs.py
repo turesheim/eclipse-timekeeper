@@ -77,6 +77,7 @@ class DistributionDocumentationTest(unittest.TestCase):
                          'server/app/target/quarkus-app/app/fixture.jar',
                          'server/app/target/quarkus-app/lib/fixture.jar',
                          'server/app/target/quarkus-app/quarkus/fixture.jar',
+                         'server/web/src/index.html', 'server/web/src/mobile/index.html',
                          'common/api/openapi.json','server/scripts/create_token.py', 'server/scripts/configure_accounts.py','server/scripts/webdav_sync.py','LICENSE'):
                 path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('Packaging fixture')
             with zipfile.ZipFile(root/'server/app/target/quarkus-app/quarkus-run.jar','w') as jar:
@@ -85,6 +86,8 @@ class DistributionDocumentationTest(unittest.TestCase):
             with zipfile.ZipFile(root/'server/app/target/quarkus-app/app/fixture.jar','w') as jar:
                 jar.writestr('net/resheim/timekeeper/server/InstancePreboot.class',b'Fixture bootstrap')
                 jar.writestr('timekeeper-build.properties', f'commit={COMMIT}\ndirty=false\n')
+                jar.writestr('META-INF/resources/web/index.html', 'Packaging fixture')
+                jar.writestr('META-INF/resources/mobile/index.html', 'Packaging fixture')
             for name in ('day-notes-desktop.png','day-notes-editor.png','journal-editor-mobile.png','mermaid-editor.png','font-sizes.png','notes-workspace-expanded.png','notes-workspace-collapsed.png','about-references-desktop.png','work-session-editor-delete-confirm.png','holiday-preferences-mobile.png',
                          'public-holidays-desktop.png','public-holidays-details-mobile.png',
                          'calendar-subscriptions-desktop.png','calendar-subscriptions-details-mobile.png',

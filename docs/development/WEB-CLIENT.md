@@ -27,6 +27,11 @@ Mobile scope. Full account settings stay in Desktop. Future Mail and the Email
 service option in Internet Accounts belong to Desktop, under the separate Mail
 work.
 
+Keep the Mobile shell and its modules under `server/web/src/mobile/`. Maven
+packages that directory at `/mobile/` and keeps the Desktop shell and shared
+assets at `/web/`. The Build workflow verifies the packaged Desktop shell and
+requires the separate Mobile shell as soon as the Mobile source directory exists.
+
 Mobile renders saved draw.io diagrams inline in notes. Diagram creation and
 editing stay in Desktop, so Mobile does not load the draw.io editor.
 

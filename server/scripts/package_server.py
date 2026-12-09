@@ -46,6 +46,27 @@ def verify_preboot(app):
         raise ValueError('Packaged startup recovery is missing or invalid') from failure
 
 
+def verify_web_entry_points(app, source):
+    """Match each packaged HTML shell to its source and public asset path."""
+    mobile = source / 'mobile'
+    expected = {
+        'web/index.html': (source / 'index.html').read_bytes(),
+        'mobile/index.html': (mobile / 'index.html').read_bytes() if mobile.is_dir() else None,
+        'web/mobile/index.html': None,
+    }
+    copies = {entry: [] for entry in expected}
+    for jar in (app / 'app').glob('*.jar'):
+        with zipfile.ZipFile(jar) as archive:
+            names = set(archive.namelist())
+            for entry in copies:
+                path = 'META-INF/resources/' + entry
+                if path in names:
+                    copies[entry].append(archive.read(path))
+    for entry, content in expected.items():
+        if copies[entry] != ([] if content is None else [content]):
+            raise ValueError(f'Packaged web entry point does not match the source layout: {entry}')
+
+
 def package(output, tag, commit):
     if tag is not None and not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', tag):
         raise ValueError('Expected a semantic release/candidate tag')
@@ -64,6 +85,7 @@ def package(output, tag, commit):
             raise ValueError('Build the complete Quarkus JVM distribution before packaging')
     verify_build_identity(app, commit)
     verify_preboot(app)
+    verify_web_entry_points(app, ROOT / 'server/web/src')
     output.mkdir(parents=True, exist_ok=True)
     archive = output / 'timekeeper-server.zip'
     manifest = {'format': 1, 'kind': 'candidate' if tag is None else 'release', 'tag': tag, 'commit': commit, 'java': 21,

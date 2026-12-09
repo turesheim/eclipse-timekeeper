@@ -114,7 +114,7 @@ jobs:
     - name: Package server fixture for web-only changes
       if: needs.Changes.outputs.server_tests != 'true'
       run: ./mvnw -B -ntp -f server/pom.xml clean package -DskipTests
-    - name: Package candidate server distribution
+    - name: Package candidate server distribution and verify web entry points
       run: python server/scripts/package_server.py --output server/target/distribution --commit "$GITHUB_SHA"
     - name: Verify shipped offline instance recovery and completed retry
       if: needs.Changes.outputs.server_tests == 'true'
