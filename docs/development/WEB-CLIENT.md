@@ -4,6 +4,44 @@ The bundled client at `/web/` uses native browser modules and Bootstrap 5.3.8.
 Maven includes `server/web/src` in the server JAR; production needs no Node
 service or CDN. Use Node 24 for development and the pinned npm lockfile.
 
+## Desktop and Mobile entry points
+
+Desktop is available explicitly at `/web/desktop.html`. During the split,
+`/web/` continues to open the existing workspace. Both URLs serve the same
+Desktop document and keep its sign-in and direct-link behavior.
+
+The initial Mobile app is planned for `/web/mobile.html`, with two destinations,
+Today and Tasks:
+
+| Workflow | Initial Mobile scope |
+| --- | --- |
+| Time tracking | Start or stop a work session and start or stop activity tracking from a task. Keep historical editing and reports in Desktop. |
+| Today | Open the current account day by default. Use a date picker to reach another day and show the agenda and journal in one column. |
+| Tasks | See upcoming and overdue tasks, open details, and complete writable tasks. Keep bulk changes and provider management in Desktop. |
+| Calendar | Read events in the Today agenda. Keep the full calendar, event editing, and subscription management in Desktop. |
+| Quick notes | Write in the daily journal with the shared editor and the simplified phone controls from #700. Keep the Notes workspace and vault search in Desktop. |
+
+Mobile will load its own shell and module graph. Both clients share the
+same-origin browser session, API, account time zone, and owned records.
+Reuse authentication and feature components where their dependencies fit the
+Mobile scope. Full account settings stay in Desktop. Future Mail and the Email
+service option in Internet Accounts belong to Desktop, under the separate Mail
+work.
+
+Once Mobile is ready, the legacy `/web/` entry will select a client on launch
+from a saved choice or a phone-sized viewport. Explicit URLs will bypass
+automatic selection. Preserve the query and fragment so existing bookmarks,
+home-screen shortcuts, and daily note links still work. Preserve the selected
+entry and its URL through sign-in. Send setup and recovery links and known
+Desktop-only routes to Desktop with their original query and fragment. If
+Mobile encounters a Desktop-only destination in the workspace, offer an Open
+in Desktop link to the same destination.
+
+Acceptance needs a phone-browser check for sign-in, timers, the agenda, task
+completion, journal persistence, and legacy shortcut and direct-link routing.
+Check the Desktop sign-in and workspace scenarios against the same server.
+Inspect Mobile's module requests to verify it loads only its supported features.
+
 For user workflows, see the [web client guide](../operations/WEB-CLIENT.md).
 For build, package and Playwright commands, see [browser acceptance](WEB-ACCEPTANCE.md).
 The [repository guide](REPOSITORY.md) covers the two Java reactors.

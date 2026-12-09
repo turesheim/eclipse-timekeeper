@@ -2,6 +2,7 @@ package net.resheim.timekeeper.server;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +24,18 @@ class ServerBootstrapTest {
                 .body("openapi", equalTo("3.1.1"))
                 .body("info.version", equalTo("1.1.0"))
                 .body("servers.url", hasItem("/api/v1"));
+    }
+
+    @Test
+    void servesTheDesktopWorkspaceAtItsExplicitAndLegacyUrls() {
+        var legacy = given().get("/web/index.html").then().statusCode(200).extract().response();
+        given().redirects().follow(false).queryParam("day", "2026-12-09")
+                .get("/web/desktop.html").then().statusCode(200).contentType("text/html")
+                .header("Content-Security-Policy", equalTo(legacy.header("Content-Security-Policy")))
+                .body(containsString("data-timekeeper-entry=\"/web/app.js\""))
+                .body(equalTo(legacy.asString()));
+        given().redirects().follow(false).head("/web/desktop.html").then().statusCode(200)
+                .contentType("text/html");
     }
 
     @Test

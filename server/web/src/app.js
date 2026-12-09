@@ -10,7 +10,7 @@ import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
-import { canDiscardAccountChanges, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
+import { canDiscardAccountChanges, closeAccount, connectAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
 import { icon, iconButton, projectIcon } from './icons.js';
 import { WeekCalendar } from './calendar.js';
@@ -32,7 +32,7 @@ import {dateNavigation} from './date-navigation.js';
 import { shiftMonth } from './month-model.js';
 import {focusedSnapshot,focusedCurrentSession,focusIncludesActivity} from './focus-model.js';
 import {renderFocusSettings} from './focus-settings.js';
-import {dailyNoteDate,dailyNoteHref,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
+import {dailyNoteDate,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
 import {openAbout} from './about.js';
 import {desktopGuide} from './desktop-guide.js';
 import {renderMarkdown} from './assets/milkdown/markdown-preview.js';
@@ -108,7 +108,7 @@ document.addEventListener(vaultNoteNavigation,async event=>{
   if(detail.maximize){noteSearch.hide(false);today.closeEvent();calendar.subscriptions.details.close();}
   if(detail.maximize&&detail.entry.kind==='DAY'){
     const date=dailyNoteDate(detail.entry.sourceKey);if(!date)return;
-    if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'',dailyNoteHref(date));$('today-title').focus({preventScroll:true});}return;
+    if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'','?day='+date);$('today-title').focus({preventScroll:true});}return;
   }
   if(await tab('notes')===false||session!==api)return;if(detail.searchFolder){await notes.revealFolder(detail.entry);return;}await notes.select(detail.entry.id,!!detail.maximize);
   if(detail.heading)await notes.markdown.showFormatted(false);notes.markdown.scrollToHeading?.(detail.heading);
@@ -138,7 +138,7 @@ document.addEventListener(dayNoteNavigation,async event=>{
   event.preventDefault();++calendarNavigation;const session=api,date=dailyNoteDate(event.detail?.date);if(!date||!session||!snapshot)return;
   if(!await navigationGuards(event.detail.guards,session)||!await notes.canLeave()||!await canLeaveSearchEvents()||!today.isDayOpen(date)&&!await today.canLeaveJournal()||session!==api)return;
   event.detail.leave.forEach(leave=>leave());today.closeEvent();calendar.subscriptions.details.close();
-  if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'',dailyNoteHref(date));$('today-title').focus({preventScroll:true});}
+  if(await today.select(date,{confirmed:true})){await tab('today');await today.journal.reloadEditor();history.replaceState(history.state,'','?day='+date);$('today-title').focus({preventScroll:true});}
 });
 const undoNotice = new UndoNotice($('undo-notice'), {
   available: (session) => session === api && connected && canWrite && !editor,
@@ -269,8 +269,7 @@ navigationToggle.addEventListener('click',()=>{
 });
 paintNavigation();
 
-const auth = authentication({
-  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canDiscardAccountChanges(),
+const desktopAccount = {
   beforeNavigate:async()=>{++calendarNavigation;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents())return false;notePopup.close(true);calendarSearchPopup.close(true);return true;},
   renderFocus:view=>renderFocusSettings(view,()=>refresh().catch(()=>{})),
   renderCalendars:view=>calendar.subscriptions.mount(view),
@@ -284,6 +283,21 @@ const auth = authentication({
     if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
     view.cleanup.add(()=>{panel.hidden=true;$('account-labels-home').append(panel);});
   },
+  refreshProfile(profile) {
+    // The preference write is already committed. New editors must use that
+    // confirmed zone even while hidden reports are still being refreshed.
+    if (profile && snapshot) snapshot.profile = profile;
+    return refresh();
+  }
+};
+const auth = authentication({
+  beforeSignOut:async()=>await notes.canLeave()&&await today.canLeaveJournal()&&await notePopup.canLeave()&&await canLeaveSearchEvents()&&canDiscardAccountChanges(),
+  mountAccount(session, account, signOut, changePassword) {
+    const {refreshProfile, renderCalendars, renderLabels, renderFocus, renderCatalog, beforeNavigate} = desktopAccount;
+    return connectAccount(session, account, signOut, paintAccount, refreshProfile, renderCalendars,
+      renderLabels, renderFocus, renderCatalog, beforeNavigate, changePassword);
+  },
+  unmountAccount:closeAccount,
   async connect(session, account) {
     api = session;paintAccount(account);canWrite = account.permissions.includes('write');
     const profileReply = await session.initializeTimeZone(), profile = profileReply.data;
@@ -302,13 +316,6 @@ const auth = authentication({
       return;
     }
     startWatch(session);
-  },
-  updateAccount:paintAccount,
-  refreshProfile: (profile) => {
-    // The preference write is already committed. New editors must use that
-    // confirmed zone even while hidden reports are still being refreshed.
-    if (profile && snapshot) snapshot.profile = profile;
-    return refresh();
   },
   clear({restoring = false} = {}) {
     editorPreferences.reset();

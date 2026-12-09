@@ -52,6 +52,8 @@ class DrawioWeb {
         if (embedded) {
             router.route(BundledDrawio.PATH + "*").subRouter(bundled.routes(bundled.assets(), "'self'", true));
         }
+        router.get("/web/desktop.html").order(-1100).handler(context -> context.reroute("/web/index.html"));
+        router.head("/web/desktop.html").order(-1100).handler(context -> context.reroute("/web/index.html"));
         router.routeWithRegex("/(?:web|admin)(?:/.*)?").order(-1000).handler(context -> {
             String path = context.normalizedPath();
             boolean web = path.equals("/web") || path.equals("/web/") || path.equals("/web/index.html");

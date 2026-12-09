@@ -1,12 +1,11 @@
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { savedToken, forgetToken, isSecureOrigin } from './credentials.js';
-import { connectAccount, closeAccount } from './account-page.js';
 import { emailRecovery } from './email-recovery.js';
 import { refreshAfterSignIn, finishSignInRefresh } from './sign-in-refresh.js';
 import { PasskeyCeremony, passkeysSupported, canceledPasskey } from './webauthn.js';
 
 const $ = (id) => document.getElementById(id);
-export function authentication({ connect, clear, updateAccount, refreshProfile, renderCalendars, renderLabels,renderFocus,renderCatalog,beforeSignOut,beforeNavigate }) {
+export function authentication({ connect, clear, mountAccount, unmountAccount, beforeSignOut }) {
   let active = null,generation = 0,recovery = null,passwordChange = null;
   let passkeysEnabled = false,passkeyBusy = false,passkeyStage = '',statusRequest = null;
   const errorText = (error) => error instanceof ApiError ? error.message : i18nText("ui.unable_to_sign_in_use_https_and_check_your_account_details");
@@ -63,11 +62,11 @@ export function authentication({ connect, clear, updateAccount, refreshProfile, 
     // The workspace is loaded. Release the modal before applying any route
     // so the account router can open the page and focus its heading.
     finishSignInRefresh();
-    await connectAccount(session, data, reset, updateAccount, refreshProfile, renderCalendars, renderLabels, renderFocus, renderCatalog, beforeNavigate, body => changePassword(session,data,body));
+    await mountAccount?.(session, data, reset, body => changePassword(session, data, body));
   }
   function reset(message = '', retry = null, {restoring = false} = {}) {
     loginPasskey.cancel();passkeyState(false);
-    ++generation;active?.close();active = null;window.timekeeperTypography?.disconnect();closeAccount();clear({restoring});
+    ++generation;active?.close();active = null;window.timekeeperTypography?.disconnect();unmountAccount?.();clear({restoring});
     recovery?.close();
     $('login-form').reset();
     if (retry) {$('auth-mode').value = retry.mode;$('username').value = retry.username;}
