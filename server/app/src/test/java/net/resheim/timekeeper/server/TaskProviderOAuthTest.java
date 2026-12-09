@@ -43,6 +43,18 @@ class TaskProviderOAuthTest {
         var granted=oauth(TaskCloudProvider.Provider.GOOGLE,request->reply(200,"{\"access_token\":\"access\",\"refresh_token\":\"refresh\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid "+WRITE+"\"}"));
         assertTrue(granted.exchange(settings(),"code",VERIFIER,NOW,true).scopes().contains(WRITE));
     }
+    @Test void googleMailRequestsProviderConsentWithoutDroppingExistingServices(){
+        var services=JsonValues.object().put("tasks",true).put("calendars",true)
+            .put("writableTasks",false).put("email",true);
+        var query=form(URI.create(oauth().begin(settings(),services).address()).getRawQuery());
+        assertTrue(query.get("scope").contains(ProviderScopes.GOOGLE_MAIL));
+        assertTrue(query.get("scope").contains(READ));
+        assertTrue(query.get("scope").contains("https://www.googleapis.com/auth/calendar.readonly"));
+        assertEquals("S256",query.get("code_challenge_method"));
+        assertFalse(ProviderScopes.granted("google",Set.of("openid"),false,false,false,true));
+        assertTrue(ProviderScopes.granted("google",Set.of("openid",ProviderScopes.GOOGLE_MAIL),false,false,false,true));
+        assertThrows(IllegalArgumentException.class,()->ProviderScopes.requested("microsoft",false,false,false,true));
+    }
     @Test void refreshingCannotUpgradeAReadOnlyGrantAndMissingWritePermissionIsNotAccepted(){
         var readOnly=new TaskProviderOAuth.Tokens("access","refresh",NOW,Set.of("openid",READ));
         assertEquals("TASK_PROVIDER_PERMISSION_REQUIRED",assertThrows(TaskProviderHttp.Failure.class,()->oauth().refresh(settings(),readOnly,NOW,true)).getMessage());

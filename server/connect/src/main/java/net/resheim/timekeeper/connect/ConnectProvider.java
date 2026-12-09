@@ -40,7 +40,7 @@ class ConnectProvider {
     }
     static String scopes(String provider,Services services){
         provider(provider);
-        return ProviderScopes.requested(provider,services.tasks(),services.calendars(),services.writable());
+        return ProviderScopes.requested(provider,services.tasks(),services.calendars(),services.writable(),services.email());
     }
     private LinkedHashMap<String,String> client(ConnectSettings.App app){var values=new LinkedHashMap<String,String>();values.put("client_id",app.id());values.put("client_secret",app.secret());return values;}
     private JsonNode send(String provider,Map<String,String> values){
@@ -55,7 +55,7 @@ class ConnectProvider {
         String expiry=value.path("expires_in").asText();if(!expiry.matches("[0-9]{1,5}"))throw new ConnectFailure(503,"INVALID_PROVIDER_RESPONSE");long seconds=Long.parseLong(expiry);if(seconds<1||seconds>86400)throw new ConnectFailure(503,"INVALID_PROVIDER_RESPONSE");
         Set<String> granted=new HashSet<>();
         if(value.has("scope"))granted.addAll(Arrays.asList(text(value,"scope",16384).split(" +")));else if(previous!=null)previous.path("scopes").forEach(item->granted.add(item.asText()));else throw new ConnectFailure(409,"PERMISSION_REQUIRED");
-        if(!ProviderScopes.granted(provider,granted,services.tasks(),services.calendars(),services.writable()))throw new ConnectFailure(409,"PERMISSION_REQUIRED");
+        if(!ProviderScopes.granted(provider,granted,services.tasks(),services.calendars(),services.writable(),services.email()))throw new ConnectFailure(409,"PERMISSION_REQUIRED");
         var result=object().put("accessToken",access).put("refreshToken",refresh).put("expiresAt",Instant.now().plusSeconds(seconds).toString());var scopes=result.putArray("scopes");granted.stream().sorted().forEach(scopes::add);return result;
     }
     private static boolean secret(String value){return !value.isBlank()&&value.chars().allMatch(character->character>=33&&character<=126);}

@@ -52,6 +52,7 @@ public class ConnectResource {
         String title=nb?"Koble til "+provider:"Connect "+provider;
         String body="<!doctype html><html lang=\""+(nb?"nb":"en")+"\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>"+html(title)+" · Dagsverk</title><link rel=\"stylesheet\" href=\"/connect.css\"><main><h1>"+html(title)+"</h1><p>"+(nb?"Du kobler kontoen til denne Dagsverk-installasjonen:":"You are connecting your account to this Dagsverk installation:")+"</p><p class=\"destination\">"+html(target)+"</p><ul>"
                 +(services.calendars()?"<li>"+(nb?"Les kalenderhendelser":"Read calendar events")+"</li>":"")
+                +(services.email()?"<li>"+(nb?"Les og send e-post":"Read and send email")+"</li>":"")
                 +(services.tasks()?"<li>"+(services.writable()?(nb?"Les og gjennomgå endringer i oppgaver":"Read tasks and review outgoing changes"):(nb?"Les oppgaver":"Read tasks"))+"</li>":"")
                 +"</ul><p>"+(nb?"Fortsett bare hvis dette er Dagsverk-installasjonen du vil bruke. Du velger kalendere og lister etter pålogging.":"Continue only if this is the Dagsverk installation you intend to use. You choose calendars and lists after signing in.")
                 +"</p><form method=\"post\" action=\"/connect/"+id+"\"><input type=\"hidden\" name=\"nonce\" value=\""+value.path("nonce").asText()+"\"><button type=\"submit\">"+(nb?"Fortsett til ":"Continue to ")+provider+"</button></form></main></html>";

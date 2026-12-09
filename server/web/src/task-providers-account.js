@@ -28,11 +28,12 @@ export async function renderTaskProviders(view){
   chooser.addEventListener('close',()=>{authorizationController?.abort();for(const status of providerFeedback.values())status.textContent='';if(view.valid()){restoreChooserFocus=view.busy;if(!restoreChooserFocus)add.focus();}});
   const accessLabel=node('label',t('task_providers.google_access'),'form-label'),access=node('select',undefined,'form-select');
   for(const direction of ['TWO_WAY','IMPORT'])access.append(new Option(t('task_providers.access_'+direction),direction));accessLabel.append(access);
-  let generation=0,timer=null,controller=null,zone='UTC',configured={},projects=[],clients=[],calendarSynchronization=true;
-  function serviceChoices(initial={tasks:true,calendars:true},switches=false){
+  let generation=0,timer=null,controller=null,zone='UTC',configured={},projects=[],clients=[],calendarSynchronization=true,googleMail=false;
+  const desktop = matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)');
+  function serviceChoices(initial={tasks:true,calendars:true},switches=false,provider){
     const fieldset=node('fieldset',undefined,switches?'internet-service-list':'mb-3');fieldset.append(node('legend',t('internet_accounts.choose_services'),switches?'visually-hidden':'h6'));const choices={};
-    for(const key of ['calendars','tasks']){const label=node('label',undefined,switches?'form-check form-switch':'form-check'),input=node('input',undefined,'form-check-input');input.type='checkbox';if(switches)input.setAttribute('role','switch');input.checked=!!initial[key];label.append(input,node('span',t('internet_accounts.'+key),'form-check-label'));fieldset.append(label);choices[key]=input;}
-    return {fieldset,choices,read:()=>Object.fromEntries(Object.entries(choices).map(([key,input])=>[key,input.checked])),controls:()=>{for(const [key,input]of Object.entries(choices)){const available=key!=='calendars'||calendarSynchronization;input.closest('label').hidden=!available;if(!available)input.checked=false;input.disabled=!view.canWrite||view.busy||view.uncertain||!available;}}};
+    for(const key of provider==='google'?['calendars','tasks','email']:['calendars','tasks']){const label=node('label',undefined,switches?'form-check form-switch':'form-check'),input=node('input',undefined,'form-check-input');input.type='checkbox';if(switches)input.setAttribute('role','switch');input.checked=!!initial[key];label.append(input,node('span',t(key==='email'?'mail.email':'internet_accounts.'+key),'form-check-label'));fieldset.append(label);choices[key]=input;}
+    return {fieldset,choices,read:()=>Object.fromEntries(Object.entries(choices).map(([key,input])=>[key,input.checked])),controls:()=>{for(const [key,input]of Object.entries(choices)){const available=key==='email'?googleMail&&desktop.matches:key!=='calendars'||calendarSynchronization;input.closest('label').hidden=!available;if(!available&&key!=='email')input.checked=false;input.disabled=!view.canWrite||view.busy||view.uncertain||!available;}}};
   }
   const controls=()=>{
     add.disabled=!view.canWrite||view.busy||view.uncertain;back.disabled=view.busy;
@@ -54,6 +55,7 @@ export async function renderTaskProviders(view){
   const run=(work,submit,target=feedback,authorization=false)=>void view.run(async()=>{controls();await work();},{submit,feedback:target,write:true,authorization}).finally(()=>{if(view.valid()){controls();if(!chooser.open&&(restoreChooserFocus||document.activeElement===document.body||chooser.contains(document.activeElement))){restoreChooserFocus=false;add.focus();}}});
   const connect=(provider,direction=provider==='google'?access.value:'TWO_WAY',services=providerServices.get(provider).read(),targetFeedback=providerFeedback.get(provider))=>{
     const pick=connectButtons.get(provider);
+    if(!services.email)delete services.email;
     run(async()=>{
       if(view.dirty.size&&!window.confirm(t('ui.discard_unsaved_account_changes')))return;
       targetFeedback.textContent=t('internet_accounts.opening_sign_in');
@@ -72,11 +74,16 @@ export async function renderTaskProviders(view){
     const refresh=button(t('internet_accounts.refresh_provider',{provider:providerName(provider)}),()=>void view.run(async()=>{
       status.textContent=t('internet_accounts.refreshing_status');await load(true);if(view.valid())status.textContent=t('internet_accounts.status_refreshed');
     },{submit:refresh,feedback:status}));connectDetails.append(refresh);
-    const services=serviceChoices();services.fieldset.addEventListener('change',controls);providerServices.set(provider,services);connectDetails.append(services.fieldset);
+    const services=serviceChoices(undefined,false,provider);services.fieldset.addEventListener('change',controls);providerServices.set(provider,services);connectDetails.append(services.fieldset);
     if(provider==='google')connectDetails.append(accessLabel);
     const pick=button(t('task_providers.connect',{provider:providerName(provider)}),()=>connect(provider),'btn btn-primary');pick.dataset.taskProviderConnect=provider;connectButtons.set(provider,pick);const diagnostics=node('details',undefined,'internet-provider-status');diagnostics.dataset.providerStatus=provider;diagnostics.append(node('summary',t('internet_accounts.connection_status')),readiness,refresh);connectDetails.append(pick,status,diagnostics);
   }
   const feed=link('', '#account/calendars','btn internet-provider-choice');feed.append(icon('calendar'),node('span',t('internet_accounts.subscription_title')),icon('right'));feed.addEventListener('click',()=>chooser.close());choices.append(feed);
+  if (desktop.matches) {
+    void import('./mail.js').then(({renderMailAccounts}) => {
+      if (view.valid()) return renderMailAccounts(view, chooser, choices);
+    });
+  }
   function cardFor(data){
     const card={data},panel=section(view,t('task_providers.account',{provider:providerName(data.providerId),name:data.name}));card.panel=panel;panel.dataset.taskProviderId=data.id;card.heading=node('h3',t('task_providers.account',{provider:providerName(data.providerId),name:data.name}),'h5 text-break mb-1');card.heading.id='internet-account-'+data.id;panel.firstElementChild.replaceWith(card.heading);panel.classList.remove('account-card');panel.classList.add('internet-connection','internet-account-item');panel.setAttribute('aria-labelledby',card.heading.id);accounts.append(panel);
     card.status=node('p','','hint small mb-0');card.status.setAttribute('role','status');card.direction=node('p','','hint');card.error=node('div','','alert alert-warning');card.error.setAttribute('role','alert');card.error.hidden=true;card.retry=node('p','','hint');card.retry.hidden=true;
@@ -98,7 +105,7 @@ export async function renderTaskProviders(view){
     },card.save,card.feedback);
     card.save.addEventListener('click',saveSelections);card.form.addEventListener('submit',event=>{event.preventDefault();saveSelections();});
     card.refresh=button(t('task_providers.refresh_now'),()=>run(async()=>{await view.session.request('/task-providers/'+data.id+'/refresh',{method:'POST'});if(view.valid())await load();},card.refresh,card.feedback));
-    card.services=serviceChoices(data.services||{tasks:true,calendars:false},true);card.services.fieldset.addEventListener('change',()=>{card.servicesDirty=true;controls();});
+    card.services=serviceChoices(data.services||{tasks:true,calendars:false},true,data.providerId);card.services.fieldset.addEventListener('change',()=>{card.servicesDirty=true;controls();});
     card.reconnect=button(t('task_providers.reconnect'),()=>connect(data.providerId,card.access?.value||'TWO_WAY',card.services.read(),card.feedback));
     const accessLabel=node('label',t('task_providers.account_access'),'form-label');
     {
@@ -136,7 +143,7 @@ export async function renderTaskProviders(view){
     const present=new Set();for(const value of data.items){
       if(value.ownerId!==view.session.owner)throw new ApiError('OWNER_CHANGED',401);present.add(value.id);const card=cards.get(value.id)||cardFor(value);card.data=value;
       card.status.textContent=(value.syncStatus?t('task_providers.status_'+value.syncStatus)+' · ':'')+(!value.enabled?t('task_providers.disabled'):value.paused?t('task_providers.paused'):value.syncing?t('task_providers.syncing'):t('internet_accounts.tasks_last_refresh',{date:value.lastSuccess?instantText(value.lastSuccess,zone):t('task_providers.never')}));
-      const activeServices=['calendars','tasks'].filter(key=>value.services?value.services[key]:key==='tasks').map(key=>t('internet_accounts.'+key));card.serviceSummary.textContent=activeServices.join(' · ')+(!value.enabled?' · '+t('task_providers.disabled'):value.paused?' · '+t('task_providers.paused'):value.syncing?' · '+t('task_providers.syncing'):'');
+      const activeServices=['calendars','tasks','email'].filter(key=>(key!=='email'||desktop.matches)&&(value.services?value.services[key]:key==='tasks')).map(key=>t(key==='email'?'mail.email':'internet_accounts.'+key));card.serviceSummary.textContent=activeServices.join(' · ')+(!value.enabled?' · '+t('task_providers.disabled'):value.paused?' · '+t('task_providers.paused'):value.syncing?' · '+t('task_providers.syncing'):'');
       const attention=(value.pendingCount||0)+(value.syncIssues?.length||0)+(value.writeExceptions??(!value.automatic?value.pendingWrites||0:0))+(value.syncStatus==='NEEDS_ATTENTION'?1:0)+(value.identityReviews?.length||0)+(value.reviews?.length||0);
       if(attention>0)card.serviceSummary.append(' · '+t('internet_accounts.needs_attention'));
       if(!card.initialized){card.expand(location.hash.split('/')[2]===value.id||attention>0);card.initialized=true;if(location.hash.split('/')[2]===value.id){card.heading.tabIndex=-1;card.heading.focus();}}else if(attention>0&&!card.attention)card.expand(true);card.attention=attention;
@@ -168,7 +175,7 @@ export async function renderTaskProviders(view){
       }
     }
     for(const [id,card]of cards)if(!present.has(id)){view.clean(card.form);card.calendars.dispose();card.writes.dispose();card.incoming.dispose();card.identities.dispose();card.panel.remove();cards.delete(id);}
-    configured=data.providers;empty.hidden=present.size>0;controls();
+    configured=data.providers;googleMail=data.googleMail===true;empty.hidden=present.size>0;controls();
   }
   async function load(check=false){
     const current=++generation;controller?.abort();controller=new AbortController();
@@ -181,6 +188,8 @@ export async function renderTaskProviders(view){
     if(view.busy||document.hidden){timer=setTimeout(poll,2000);return;}
     try{await load();}catch(error){if(!view.valid())return;if(error.status===401){view.signOut(error.message);return;}feedback.textContent=error.message;timer=setTimeout(poll,30000);}
   }
+  desktop.addEventListener('change',controls);
+  view.cleanup.add(()=>desktop.removeEventListener('change',controls));
   view.cleanup.add(()=>{++generation;clearTimeout(timer);controller?.abort();authorizationController?.abort();if(chooser.open)chooser.close();chooser.remove();for(const card of cards.values()){card.calendars.dispose();card.writes.dispose();card.incoming.dispose();card.identities.dispose();}});
   const [profile,projectPage,clientPage]=await Promise.all([view.session.request('/me'),view.session.page('/projects'),view.session.page('/clients')]);if(!view.valid())return;
   zone=profile.data.zoneId;clients=clientPage.items;projects=projectPage.items.map(project=>({...project,label:[clientPage.items.find(client=>client.id===project.clientId)?.name,project.name].filter(Boolean).join(' / ')}));await load();

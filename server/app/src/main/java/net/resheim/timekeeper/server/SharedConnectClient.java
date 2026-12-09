@@ -51,7 +51,12 @@ final class SharedConnectClient {
     static com.fasterxml.jackson.databind.node.ObjectNode services(JsonNode input){
         if(!input.isObject()||!input.path("tasks").isBoolean()||!input.path("calendars").isBoolean()||!input.path("writableTasks").isBoolean())throw ApiFailure.validation();
         boolean tasks=input.path("tasks").asBoolean(),calendars=input.path("calendars").asBoolean(),writes=input.path("writableTasks").asBoolean();
-        if(!tasks&&!calendars||writes&&!tasks)throw ApiFailure.validation();return object().put("tasks",tasks).put("calendars",calendars).put("writableTasks",writes);
+        if(input.has("email")&&!input.path("email").isBoolean())throw ApiFailure.validation();
+        boolean email=input.path("email").asBoolean();
+        if(!tasks&&!calendars&&!email||writes&&!tasks)throw ApiFailure.validation();
+        var result=object().put("tasks",tasks).put("calendars",calendars).put("writableTasks",writes);
+        if(email)result.put("email",true);
+        return result;
     }
     static TaskProviderOAuth.Tokens tokens(JsonNode reply,String credential){
         var scopes=new HashSet<String>();reply.path("scopes").forEach(value->scopes.add(value.asText()));return new TaskProviderOAuth.Tokens(reply.path("accessToken").asText(),credential,Instant.parse(reply.path("expiresAt").asText()),scopes);

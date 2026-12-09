@@ -221,11 +221,13 @@ function readOnlyWhileDisconnected() {
   $('editor-delete-confirm').querySelector('[value=delete]').disabled = $('editor-delete').disabled;
   updateSessionActions();
 }
+let mail;
 async function tab(name) {
+  if (name === 'mail' && !desktopNavigation.matches) return false;
   if(['clients','projects'].includes(name)){location.hash='#account/'+name;return true;}
   ++calendarNavigation;const session=api;if(!await notes.canLeave()||!await today.canLeaveJournal()||!await notePopup.canLeave()||!await canLeaveSearchEvents()||session!==api)return false;
   notePopup.close(true);calendarSearchPopup.close(true);calendarSearchWorkspace.close(true);
-  for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
+  for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search','mail']) $(`${item}-panel`).hidden = item !== name;
   $('week-toolbar').hidden = name !== 'activities';
   $('workspace').dataset.view = name;if (name === 'calendar') calendar.show();else calendar.hide();
   if(name==='notes')notes.show();else notes.hide();
@@ -233,17 +235,24 @@ async function tab(name) {
   if (name === 'track') track.show();else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
+  if (name === 'mail') {
+    const {mailWorkspace} = await import('./mail.js');
+    if (session !== api || $('workspace').dataset.view !== 'mail' || !desktopNavigation.matches) return;
+    mail ??= mailWorkspace($('mail-panel'));
+    void mail.show(session, canWrite);
+  } else mail?.hide();
   markActiveWorkspaceTab();
   if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;
   if (returning && !await returnToWorkspace(button)) return;
-  if (!returning || workspace.dataset.view !== button.dataset.tab) await tab(button.dataset.tab);
+  if (!returning || workspace.dataset.view !== button.dataset.tab || button.dataset.tab === 'mail') await tab(button.dataset.tab);
 });
 
 const desktopNavigation=matchMedia('(min-width: 1051px) and (hover: hover) and (pointer: fine)');
 const navigationToggle=$('workspace-nav-toggle');
+const mailNavigation = $('mail-navigation');
 const paintNavigation=()=>{
   const wide=desktopNavigation.matches,expanded=navigationToggle.getAttribute('aria-expanded')==='true';
   $('workspace-shell').dataset.navigation=wide?'side':'bottom';
@@ -260,6 +269,15 @@ const paintNavigation=()=>{
     (nav.querySelector('[aria-current="page"]')||nav).focus();
   }
   navigationToggle.hidden=!wide;
+  if (wide) {
+    if (!mailNavigation.isConnected) $('workspace-view-links').insertBefore(mailNavigation, document.querySelector('[data-tab=notes]'));
+    mailNavigation.hidden = false;
+  } else {
+    const wasFocused = document.activeElement === mailNavigation;
+    mailNavigation.remove();
+    if (wasFocused) document.querySelector('[data-tab=today]').focus();
+  }
+  if (!wide && $('workspace').dataset.view === 'mail') void tab('today');
   iconButton(navigationToggle,expanded?'layout-sidebar-inset':'layout-sidebar',i18nText(expanded?'ui.collapse_navigation':'ui.expand_navigation'));
 };
 desktopNavigation.addEventListener('change',paintNavigation);
@@ -323,6 +341,7 @@ const auth = authentication({
     startWatch(session);
   },
   clear({restoring = false} = {}) {
+    mail?.reset();
     editorPreferences.reset();
     undoNotice.clear();
     refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;

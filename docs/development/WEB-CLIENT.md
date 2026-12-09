@@ -249,3 +249,21 @@ the filename catalog. Details alone must not create a note. Opening a recently
 indexed event retries `NOTES_SEARCH_INDEXING` within one 15-second budget and is
 cancelled by closing, changing selection/query or ending the session. Other
 failures remain recoverable without losing the draft. See [Notes architecture](../architecture/NOTES-VAULT.md).
+
+### Desktop Mail
+
+Mail reads messages on demand over IMAP and submits messages over SMTP. The
+composer uses the shared Markdown field. The server converts the draft to MIME
+at send time. Rich text sends HTML and a plain-text alternative, and plain text
+sends a single text part.
+
+The desktop browser smoke scenario uses a synthetic mailbox and captures the
+Internet Accounts setup, inbox and reader, Markdown composer, and plain-text
+send choice in the Playwright results. To run it against a packaged server:
+
+```sh
+python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec mail.spec.js
+```
+
+The browser scenario substitutes the Mail API responses. Transport verification
+requires an IMAP/SMTP server with test accounts and a trusted certificate.

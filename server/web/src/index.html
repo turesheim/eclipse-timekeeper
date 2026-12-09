@@ -85,6 +85,7 @@
         <button class="nav-link" data-tab="calendar" aria-label="Week" title="Week" data-i18n-aria-label="ui.calendar" data-i18n-title="ui.calendar"><span class="icon bi bi-calendar3-week" aria-hidden="true"></span><span class="nav-label"><span data-i18n="ui.calendar">Week</span></span></button>
         <button class="nav-link" data-tab="activities" aria-label="Activities" title="Activities" data-i18n-aria-label="ui.activities" data-i18n-title="ui.activities"><span class="icon bi bi-hourglass-split" aria-hidden="true"></span><span class="nav-label"><span data-i18n="ui.activities">Activities</span></span></button>
         <button class="nav-link" data-tab="tasks" aria-label="Tasks" title="Tasks" data-i18n-aria-label="ui.tasks" data-i18n-title="ui.tasks"><span class="icon bi bi-list-task" aria-hidden="true"></span><span class="nav-label"><span data-i18n="ui.tasks">Tasks</span></span></button>
+        <button id="mail-navigation" class="nav-link" data-tab="mail" aria-label="Mail" title="Mail" data-i18n-aria-label="mail.title" data-i18n-title="mail.title" hidden><span class="icon bi bi-envelope" aria-hidden="true"></span><span class="nav-label" data-i18n="mail.title">Mail</span></button>
         <button class="nav-link" data-tab="notes" aria-label="Notes" title="Notes" data-i18n-aria-label="notes.title" data-i18n-title="notes.title"><span class="icon bi bi-journals" aria-hidden="true"></span><span class="nav-label"><span data-i18n="notes.title">Notes</span></span></button>
         <button class="nav-link" id="desktop-guide-open" type="button" aria-haspopup="dialog" aria-label="User guide" title="User guide" data-i18n-aria-label="guide.title" data-i18n-title="guide.title"><span class="icon bi bi-book" aria-hidden="true"></span><span class="nav-label" data-i18n="guide.title">User guide</span></button>
         </div><button type="button" id="workspace-nav-toggle" class="btn btn-outline-secondary" aria-controls="account-tools workspace-view-links account-actions" aria-expanded="false" hidden></button></div>
@@ -105,6 +106,7 @@
       </section>
       <section class="card tracking"><div><p class="eyebrow"><span data-i18n="ui.in_progress_6a506b">IN PROGRESS</span></p><h2 id="active-title"><span data-i18n="ui.ready_when_you_are">Ready when you are</span></h2><p id="active-details" class="hint"><span data-i18n="ui.choose_a_task_below_to_start_tracking">Choose a task below to start tracking.</span></p></div><div class="active-tracking-actions"><span role="timer" aria-live="off" id="active-elapsed" data-i18n-aria-label="tasks.elapsed" aria-label="Tracked time"></span><button class="btn btn-primary" id="stop" hidden=""><span data-i18n="ui.stop_tracking">Stop tracking</span></button></div></section>
       <p id="period-announcement" class="visually-hidden" role="status" aria-live="polite"></p>
+      <section id="mail-panel" hidden aria-labelledby="mail-heading"></section>
       <section id="tasks-panel" hidden aria-labelledby="tasks-title"></section>
       <section id="notes-panel" hidden aria-labelledby="notes-title"></section>
       <section id="today-panel" aria-labelledby="today-title">

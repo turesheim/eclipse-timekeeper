@@ -706,3 +706,30 @@ code, pre { font-size: var(--font-code); }
 .internet-provider-status { margin-top: 1rem; }
 .internet-provider-status > summary { cursor: pointer; font-size: .875rem; }
 .internet-provider-status[open] > summary { margin-bottom: .75rem; }
+
+.mail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .75rem;
+}
+.mail-toolbar select { width: auto; max-width: 20rem; }
+.mail-panes {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr);
+  gap: 1rem;
+  margin-block: .75rem;
+}
+.mail-reading {
+  min-height: 16rem;
+  border: 1px solid var(--line);
+  border-radius: var(--bs-border-radius);
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.mail-message-text { white-space: pre-wrap; }
+.mail-compose { width: min(46rem, calc(100vw - 2rem)); }
+.mail-account-form { margin-top: 1rem; max-width: 38rem; }
+@media (max-width: 1050px), (hover: none), (pointer: coarse) {
+  #mail-navigation, #mail-panel, .mail-accounts { display: none; }
+}
