@@ -27,7 +27,7 @@ async function signIn(page) {
 }
 
 test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInfo) => {
-  await page.setViewportSize({width: 1440, height: 1000});
+  await page.setViewportSize({width: 1440, height: 1500});
   let configured = false;
   const mailRequests = [];
   const remoteImages = [];
@@ -37,17 +37,19 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   await page.route('**/api/v1/mail/**', async route => {
     const request = route.request();
     const {pathname} = new URL(request.url());
+    const headers = {'X-Timekeeper-Owner': request.headers()['x-timekeeper-owner']};
+    const fulfill = options => route.fulfill({...options, headers});
     mailRequests.push([request.method(), pathname]);
     if (pathname.endsWith('/accounts') && request.method() === 'POST') {
       const body = request.postDataJSON();
       expect(body.imap.host).toBe('imap.example.invalid');
       expect(body.smtp.host).toBe('smtp.example.invalid');
       configured = true;
-      return route.fulfill({status: 201, json: mailbox});
+      return fulfill({status: 201, json: mailbox});
     }
-    if (pathname.endsWith('/accounts')) return route.fulfill({json: {available: true, items: configured ? [mailbox] : []}});
-    if (pathname.endsWith('/messages')) return route.fulfill({json: {uidValidity: 42, messages: [message], nextOffset: null}});
-    if (pathname.endsWith('/messages/13')) return route.fulfill({json: {
+    if (pathname.endsWith('/accounts')) return fulfill({json: {available: true, items: configured ? [mailbox] : []}});
+    if (pathname.endsWith('/messages')) return fulfill({json: {uidValidity: 42, messages: [message], nextOffset: null}});
+    if (pathname.endsWith('/messages/13')) return fulfill({json: {
       summary: message, html: true, truncated: false, replyTo: 'elias@example.invalid',
       attachments: [{index: '0.1', name: 'review-agenda.txt'}],
       text: '<p>Hi Maria,</p><p>Can you bring the revised <strong>workspace layouts</strong> to Thursday’s review?</p>'
@@ -55,16 +57,16 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
         + '<p>Thanks,<br>Elias</p><img src="https://example.invalid/tracker.png">'
     }});
     if (pathname.endsWith('/attachments/0.1')) {
-      return route.fulfill({contentType: 'application/octet-stream', body: 'Studio review agenda'});
+      return fulfill({contentType: 'application/octet-stream', body: 'Studio review agenda'});
     }
     if (pathname.endsWith('/send')) {
       expect(request.postDataJSON()).toMatchObject({
         to: 'elias@example.invalid', richText: false,
         markdown: expect.stringContaining('**Thursday**'), reply: {folder: 'inbox', uid: 13, validity: 42}
       });
-      return route.fulfill({json: {sentCopySaved: true}});
+      return fulfill({json: {sentCopySaved: true}});
     }
-    return route.fulfill({status: 404, json: {code: 'NOT_FOUND'}});
+    return fulfill({status: 404, json: {code: 'NOT_FOUND'}});
   });
 
   await signIn(page);
@@ -82,6 +84,7 @@ test('desktop Mail setup, mailbox and Markdown composer', async ({page}, testInf
   await captureMail(page, testInfo, 'mail-internet-accounts', true);
   await setup.getByRole('button', {name: 'Verify and connect'}).click();
   await expect(page.getByText('Email account connected.')).toBeVisible();
+  await page.setViewportSize({width: 1440, height: 1000});
   await navigateView(page, 'mail');
   await page.getByRole('button', {name: /Thursday studio review/}).click();
   await expect(page.getByText('workspace layouts', {exact: true})).toBeVisible();
