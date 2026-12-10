@@ -18,9 +18,16 @@
 .tasks-toolbar .form-check { display:flex;align-items:center;gap:.5rem;padding:0; }
 .tasks-toolbar .form-check-input { float:none;margin:0;flex-shrink:0; }
 .tasks-navigation,.tasks-results { padding:1rem;min-width:0; }
-.tasks-navigation h3 { font-size:1rem;margin:1rem 0 .5rem; }
-.tasks-navigation h3:first-child { margin-top:0; }
-.tasks-filter-group { display:flex;flex-direction:column;gap:.2rem; }
+.tasks-folder + .tasks-folder { margin-top:1rem; }
+.tasks-folder > summary { font-weight:600;margin-bottom:.5rem; }
+.tasks-filter-group { display:flex;flex-direction:column;gap:.2rem;list-style:none;margin:0;padding:0; }
+.tasks-client-filter { display:flex;align-items:center; }
+.tasks-client-filter > .tasks-filter { min-width:0; }
+.tasks-project-toggle { flex:none;width:2rem;min-height:2.75rem;padding:0;border:0;border-radius:var(--bs-border-radius);background:transparent;color:var(--bs-body-color); }
+.tasks-project-toggle:hover { background:var(--bs-tertiary-bg); }
+.tasks-project-toggle[aria-expanded="true"] .bi { display:inline-block;transform:rotate(90deg); }
+.tasks-project-filters { padding-inline-start:2rem; }
+.tasks-project-filters[hidden] { display:none; }
 .tasks-filter { display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;min-height:2.75rem;border:0;border-radius:var(--bs-border-radius);background:transparent;color:var(--bs-body-color);padding:.5rem;text-align:start; }
 .tasks-filter > span:first-child { overflow-wrap:anywhere;min-width:0; }
 .tasks-filter .badge { flex-shrink:0; }
