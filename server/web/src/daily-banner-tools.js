@@ -10,28 +10,30 @@ import {automaticDailyBanner} from './daily-banner-automatic.js';
 const node=(tag,text,className)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(className)value.className=className;return value;};
 const button=key=>{const value=node('button',t('daily_banner.'+key),'btn btn-outline-secondary');value.type='button';return value;};
 
-/** Daily presentation changes use the complete, ETagged vault file after flushing prose. */
+/** Banner changes use the complete, ETagged vault file after flushing prose. */
 export function dailyBannerTools(f){
   const resources=f.resources;if(!resources?.readBanner)return;
   automaticDailyBanner(f);
+  const manualImage=()=>resources.manualBannerImage?.()||resources.manualWeekBanner?.();
   const group=node('div'),add=button('add'),change=button('change'),restore=button('restore'),retry=button('retry_forecast');group.append(add,change,restore,retry);f.addActionsGroup(group);
   f.syncDailyBanner=()=>{
-    const daily=resources.dailyBannerContext?.(),weekly=resources.manualWeekBanner?.();
-    group.hidden=(!daily&&!weekly)||f.readOnly;
+    const daily=resources.dailyBannerContext?.(),manual=manualImage();
+    group.hidden=(!daily&&!manual)||f.readOnly;
     const saved=f.banner.snapshot||dailyBannerSnapshot(f.frontmatter);
     add.hidden=!daily||!!saved;restore.hidden=!daily||!saved;retry.hidden=!daily||!saved||saved.forecast.length===3||!daily.weatherLocation;
-    change.textContent=t(weekly&&!bannerMetadata(f.frontmatter)?'daily_banner.add_image':'daily_banner.change');
+    change.textContent=t(manual&&!bannerMetadata(f.frontmatter)?'daily_banner.add_image':'daily_banner.change');
     for(const action of group.children)action.disabled=f.loading||f.readOnly;
     f.syncAutomaticBanner();
   };
   f.banner.dom.addEventListener('timekeeper:banner-metadata',()=>{f.syncDailyBanner();f.syncActions();});
   retry.addEventListener('click',()=>{f.clearAutomaticBanner();f.syncAutomaticBanner();});
   const run=async(operation,{picture=false}={})=>{
-    if(f.readOnly||f.loading||(!resources.dailyBannerContext?.()&&!(picture&&resources.manualWeekBanner?.())))return;
+    if(f.readOnly||f.loading||(!resources.dailyBannerContext?.()&&!(picture&&manualImage())))return;
     const generation=f.generation,active=()=>generation===f.generation&&!f.readOnly;let saved=false;
     try{
       // Flush before locking: autosave refuses to save a loading editor.
       const context=await resources.readBanner({requireDate:!picture});if(!active())return;
+      if(picture&&resources.manualBannerImage?.()&&(!context.id||!resources.bannerMatches(context)))throw new Error(t('notes.stale'));
       f.loading=true;f.bannerBusy=true;f.controls();f.status.textContent='';
       const result=await operation(context,active);if(!result||!active())return;
       await resources.writeBanner(context,result);saved=true;

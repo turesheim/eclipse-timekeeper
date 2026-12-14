@@ -301,6 +301,27 @@ test('shared daily and weekly journals show banners in writable and read-only se
 
 async function dailyTool(root,name){await root.getByRole('button',{name:'Note tools',exact:true}).click();await root.getByRole('menuitem',{name,exact:true}).click();}
 
+for(const path of ['Notes/Project.md','journal/2026-W45.md'])test('Notes toolbar adds and changes a banner without weather for '+path,async({page,request})=>{
+  const {api,put}=await fresh(page,request);
+  await put('Images/Project cover.png',image);
+  const entry=await put(path,'# Project\n');
+  const root=await openNote(page,path);
+  await root.getByRole('button',{name:'Note tools',exact:true}).click();
+  await expect(root.getByRole('menuitem',{name:/seasonal|forecast/i})).toHaveCount(0);
+  await root.getByRole('menuitem',{name:'Add banner image',exact:true}).click();
+  const picker=page.getByRole('dialog',{name:'Change banner image'});
+  await picker.getByLabel('Existing vault image').selectOption('Images/Project cover.png');
+  await picker.getByRole('button',{name:'Save banner',exact:true}).click();
+  await expectBanner(root,'50% 50%');
+  await dailyTool(root,'Change banner image');
+  await picker.getByLabel('Horizontal crop').fill('0.25');
+  await picker.getByRole('button',{name:'Save banner',exact:true}).click();
+  await expectBanner(root,'25% 50%');
+  const saved=await(await api('GET','/notes/entries/'+entry.id+'/content')).text();
+  expect(saved).toContain('# Project');
+  expect(saved).not.toContain('dagsverk_seasonal_banner');
+});
+
 test('weekly notes add and change a custom banner through the shared picker without weather',async({page,request})=>{
   const {api,put}=await fresh(page,request),date='2026-11-02',week='2026-W45';
   await put('Images/Project cover.png',image);
