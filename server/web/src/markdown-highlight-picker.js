@@ -22,7 +22,7 @@ export function highlightPicker(field,trigger,id){
     const button=item(t('markdown.highlight_'+color),()=>choose(color==='yellow'?'':color));
     button.setAttribute('role','menuitemradio');button.dataset.color=color;
     const sample=document.createElement('span');sample.className='markdown-highlight-sample';
-    sample.style.backgroundColor=color;button.prepend(sample);
+    sample.dataset.highlightColor=color;button.prepend(sample);
   }
   menu.addEventListener('beforetoggle',event=>{
     if(event.newState!=='open')return;
