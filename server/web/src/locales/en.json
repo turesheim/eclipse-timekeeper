@@ -1984,6 +1984,7 @@
   "daily_banner.upload": "Upload a local image",
   "daily_banner.search": "Find a vault image",
   "daily_banner.existing": "Existing vault image",
+  "daily_banner.no_images": "No matching images",
   "daily_banner.choose": "Choose an image",
   "daily_banner.crop_x": "Horizontal crop",
   "daily_banner.crop_y": "Vertical crop",
