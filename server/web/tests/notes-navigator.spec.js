@@ -1,6 +1,6 @@
 import {workspaceDockSelector} from './navigation.js';
 import {searchNotes} from './notes-search.js';
-import {saveMarkdown} from './editor-interactions.js';
+import {noteActions,saveMarkdown} from './editor-interactions.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -23,15 +23,22 @@ async function setup(page,request){
   const client=browserRequest(page),identity=await(await client.get('/api/v1/auth/session')).json();
   const api=async(method,path,data,extra={})=>{const reply=await client.fetch('/api/v1'+path,{method,data,headers:{'X-CSRF-Token':identity.csrf,...extra}});expect(reply.ok(),method+' '+path+': '+reply.status()).toBe(true);return reply;};
   await api('GET','/notes');const folder=await(await api('POST','/notes/folders',{path:'Notes'})).json();
-  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toBeVisible();return {api,folder};
+  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-panel')).toBeVisible();return {api,folder};
 }
 const put=(api,path,text='Body.')=>api('PUT','/notes/files?'+new URLSearchParams({path}),Buffer.from(text),{'Content-Type':'application/octet-stream','If-None-Match':'*'});
 
-test('Notes separates navigation and recent notes, exposes main actions and follows live headings in both editor modes',async({page,request})=>{
+test('Notes separates navigation and recent notes, groups note actions in the toolbar menu and follows live headings in both editor modes',async({page,request})=>{
   const {api}=await setup(page,request),body='# Outline\n\n## Planning\n\nDecisions.\n\n```md\n# Not a heading\n```\n\n## Delivery\n\nNext steps.\n';
   await openLayoutNote(page,api,body);const panel=page.locator('#notes-panel'),contents=page.locator('#notes-contents'),rich=page.locator('#notes-formatted .ProseMirror'),actions=page.locator('#notes-main-actions'),entry=await(await api('GET','/notes/resolve?path=Notes%2FLayout.md')).json();
   await expect(page.locator('#notes-sidebar > #notes-navigation')).toHaveCount(1);await expect(page.locator('#notes-contents > .notes-recent .recent-notes')).toBeVisible();await expect(page.locator('#notes-navigation .recent-notes')).toHaveCount(0);
-  for(const name of ['Note revisions','Associate with client or project','Delete file or folder','Rename or move','Reload from server','Collapse left sidebar','Collapse right sidebar'])await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
+  for(const name of ['Collapse left sidebar','Collapse right sidebar'])await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
+  const trigger=panel.locator('.markdown-toolbar').getByRole('button',{name:'Note tools',exact:true});
+  await trigger.press('ArrowDown');const menu=await noteActions(page,panel);
+  for(const name of ['Note revisions','Associate with client or project','Delete file or folder','Rename or move','Reload from server']){
+    await expect(menu.getByRole('menuitem',{name,exact:true})).toBeVisible();
+    await expect(panel.getByRole('button',{name,exact:true})).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
   await expect(contents.locator('ol').getByRole('button')).toHaveText(['Outline','Planning','Delivery']);
   await expect(contents.locator('ol').getByRole('button').first()).toHaveCSS('font-family',await panel.evaluate(node=>getComputedStyle(node).fontFamily));
   await contents.getByRole('button',{name:'Planning',exact:true}).click();await expect(rich).toBeFocused();expect(await page.evaluate(()=>getSelection().anchorNode.parentElement.closest('h2')?.textContent)).toBe('Planning');
@@ -62,13 +69,14 @@ test('Notes right sidebar resizes and collapses without replacing the draft, and
   await source.fill('Draft survives the sidebar controls.');await toggle.focus();await toggle.press('ControlOrMeta+s');await expect.poll(async()=>(await(await api('GET','/notes/entries/'+metadata.id+'/content')).body()).toString()).toBe('Draft survives the sidebar controls.');
 });
 
-test('Notes outline and main actions retain read-only guards and clear headings at sign-out',async({page,request,browser})=>{
+test('Notes outline and menu actions retain read-only guards and clear headings at sign-out',async({page,request,browser})=>{
   const {api}=await setup(page,request);await openLayoutNote(page,api,'# Private outline\n\n## Readable section\n\nBody.\n');const token=await(await api('POST','/auth/tokens',{name:'Read-only layout',permissions:['read'],expiresAt:null})).json(),entry=await(await api('GET','/notes/resolve?path=Notes%2FLayout.md')).json(),before=await api('GET','/notes/entries/'+entry.id+'/content');
   const context=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,ignoreHTTPSErrors:true}),reader=await context.newPage();
   try{
     await reader.goto('/web/');await reader.locator('#auth-mode').selectOption('token');await reader.locator('#token').fill(token.token);await reader.locator('#login-form button[type=submit]').click();await expect(reader.locator('#status')).toHaveText('Up to date');await reader.locator('[data-tab=notes]').click();const navigation=reader.locator('#notes-navigation');await navigation.getByRole('button',{name:'Notes',exact:true}).click();await noteEntry(navigation,'Notes/Layout.md').click();
     await expect(reader.locator('#notes-contents').getByRole('button',{name:'Readable section',exact:true})).toBeVisible();await reader.locator('#notes-contents').getByRole('button',{name:'Readable section',exact:true}).click();await expect(reader.locator('#notes-formatted .ProseMirror')).not.toBeEditable();
-    for(const name of ['Associate with client or project','Delete file or folder','Rename or move'])await expect(reader.locator('#notes-main-actions').getByRole('button',{name,exact:true})).toBeDisabled();
+    const menu=await noteActions(reader,reader.locator('#notes-panel'));
+    for(const name of ['Associate with client or project','Delete file or folder','Rename or move'])await expect(menu.getByRole('menuitem',{name,exact:true})).toBeDisabled();
     expect((await api('GET','/notes/entries/'+entry.id+'/content')).headers().etag).toBe(before.headers().etag);await reader.locator('#sign-out').click();await expect(reader.locator('#workspace')).toBeHidden();await expect(reader.locator('#notes-contents ol > li')).toHaveCount(0);
   }finally{await context.close();}
 });
@@ -284,8 +292,13 @@ test('Notes main actions collapse sidebars while preserving the draft and naviga
   await expect(page.locator('#notes-main-actions .notes-drawer-toggle')).toHaveCount(1);
   await navigation.getByRole('button',{name:'Refresh',exact:true}).click();await navigation.getByRole('button',{name:'Notes',exact:true}).click();await noteEntry(navigation,'Notes/Review.md').click();
   await expect(title).toHaveText('Review');await expect(toggle).toHaveAttribute('aria-expanded','true');
-  for(const property of ['font-family','font-size','font-weight'])await expect(title).toHaveCSS(property,await page.locator('#notes-title').evaluate((node,property)=>getComputedStyle(node).getPropertyValue(property),property));
-  expect((await title.boundingBox()).y+(await title.boundingBox()).height).toBeLessThan((await editor.boundingBox()).y);
+  const panel=page.locator('#notes-panel'),toolbar=await editor.locator('.markdown-toolbar').boundingBox(),card=await editor.boundingBox();
+  await expect(panel.getByRole('heading',{name:'Notes',exact:true})).toHaveCount(0);
+  expect((await navigation.boundingBox()).y).toBeCloseTo((await panel.boundingBox()).y,0);
+  expect(card.y).toBeCloseTo((await navigation.boundingBox()).y,0);
+  expect(toolbar.y-card.y).toBeLessThan(12);
+  const titleGap=(await title.boundingBox()).y-toolbar.y-toolbar.height;
+  expect(titleGap).toBeGreaterThanOrEqual(0);expect(titleGap).toBeLessThan(8);
   await expect.poll(()=>navigation.locator('.notes-tree-pick').first().evaluate(node=>parseFloat(getComputedStyle(document.documentElement).fontSize)-parseFloat(getComputedStyle(node).fontSize))).toBeCloseTo(2,1);
   await captureScreenshot(page,{path:'test-results/notes-workspace-expanded.png',fullPage:false});
   await resize.focus();await resize.press('End');await expect(resize).toHaveAttribute('aria-valuenow','480');

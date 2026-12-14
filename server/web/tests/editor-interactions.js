@@ -11,10 +11,6 @@ export async function clickNoteAction(page,scope,name){
     await page.locator('#today-main-actions').getByRole('button',{name,exact:true}).click();
     return;
   }
-  if(id==='notes-panel'){
-    const action=page.locator('#notes-main-actions').getByRole('button',{name,exact:true,includeHidden:true});
-    if(await action.count()){await action.click();return;}
-  }
   await(await noteActions(page,scope)).getByRole('menuitem',{name,exact:true}).click();
 }
 export async function clickInsertAction(page,scope,name){

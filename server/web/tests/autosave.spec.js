@@ -16,7 +16,7 @@ async function setup(page,request){
   const client=browserRequest(page);const identity=await(await client.get('/api/v1/auth/session')).json();
   const api=async(method,path,data,headers={})=>{const reply=await client.fetch('/api/v1'+path,{method,data,headers:{'X-CSRF-Token':identity.csrf,...headers}});expect(reply.ok(),`${method} ${path}: ${reply.status()}`).toBe(true);return reply;};
   await api('GET','/notes');await api('POST','/notes/folders',{path:'Notes'});
-  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toBeVisible();return api;
+  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-panel')).toBeVisible();return api;
 }
 
 async function dailyNote(page){
