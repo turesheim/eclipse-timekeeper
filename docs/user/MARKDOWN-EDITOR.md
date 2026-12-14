@@ -102,6 +102,24 @@ Highlighted text can contain other inline formatting. Subscript and superscript
 use a single delimiter; strikethrough continues to use `~~two tildes~~`.
 Code and escaped delimiters remain literal, and source mode retains the Markdown.
 
+For a custom background, select text or place the caret inside a highlight.
+Open **Highlight color** on the toolbar and choose **Yellow (default)**, **Red**,
+**Green**, **Blue** or **Custom CSS color**. Yellow uses plain `==text==` and
+follows the active theme. **Remove highlight**
+keeps the text and its other formatting.
+
+In source mode, put the color in braces immediately after the opening delimiter.
+For example, use `=={plum}**Important**==`, `=={#90EE90}Green==`,
+`=={rgb(144 238 144 / 60%)}Translucent==` or `=={hsl(200 80% 80%)}Blue==`.
+Color names ignore case. Other concrete colors work when the browser supports
+them in both CSS and canvas. Context-dependent values such as `currentColor`,
+`var(--accent)` and `light-dark()` are unsupported. Invalid or unsupported
+colors use the default highlight and retain their spelling in Markdown.
+
+Plain `==text==` works in Obsidian. The color prefix is a Dagsverk extension.
+Other editors may display the braces and color as part of the text. Leave the
+prefix in place when editing externally to preserve the color during sync.
+
 ## Internal-link assistance
 
 In Formatted mode and Markdown source, typing `[` inserts its matching `]` with

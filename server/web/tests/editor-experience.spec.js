@@ -623,3 +623,68 @@ test('native composition creates an active wikilink after composition ends',asyn
   await expect(page.locator('[data-wiki-reference="Øving"]')).toHaveText('Øving');expect(await source(page)).toContain('[[Øving]]');
   await page.locator('#experience-editor .ProseMirror').focus();await page.keyboard.press('ControlOrMeta+z');expect(await source(page)).toBe('');await page.keyboard.press('ControlOrMeta+Shift+z');await expect(page.locator('[data-wiki-reference="Øving"]')).toHaveCount(1);
 });
+
+test('rich and task highlights preserve colors, fallback safely and adapt to both themes',async({page})=>{
+  const value='=={PlUm}**bold**== =={#0008}hex== =={rgb(0 0 0 / 5%)}alpha== =={hsl(120 73% 75%)}green== =={oklch(80% .1 110)}modern== =={red;display:none}safe== =={var(--accent)}variable== ==plain==\r\n';
+  await field(page,value);
+  await page.evaluate(async value=>{
+    const {renderMarkdown}=await import('/web/assets/milkdown/markdown-preview.js');
+    const task=document.createElement('section');task.id='task-preview';
+    task.append(renderMarkdown(value,{inline:true}));document.body.append(task);
+  },value);
+  for(const host of ['#experience-formatted','#task-preview']){
+    const marks=page.locator(host+' mark');
+    await expect(marks).toHaveText(['bold','hex','alpha','green','modern','safe','variable','plain']);
+    await expect(marks.first().locator('strong')).toHaveText('bold');
+    await expect(marks.first()).toHaveCSS('background-color','rgb(221, 160, 221)');
+    for(let i=0;i<5;i++)expect(await marks.nth(i).evaluate(node=>node.style.backgroundColor)).toBeTruthy();
+    for(let i=5;i<8;i++)expect(await marks.nth(i).evaluate(node=>node.style.cssText)).toBe('');
+    for(const dark of [false,true]){
+      await page.evaluate(dark=>{
+        document.documentElement.dataset.theme=dark?'timekeeper-dark':'timekeeper';
+        document.documentElement.dataset.bsTheme=dark?'dark':'light';
+      },dark);
+      await expect(marks.nth(2)).toHaveCSS('color',dark?'rgb(255, 255, 255)':'rgb(0, 0, 0)');
+    }
+  }
+  const host=page.locator('#experience-field');
+  await host.getByRole('button',{name:'Markdown source',exact:true}).click();
+  await host.getByRole('button',{name:'Formatted',exact:true}).click();
+  expect(await page.evaluate(()=>globalThis.field.value())).toBe(value);
+  await appendEditorText(host.locator('.ProseMirror p'),' Edited.');
+  const saved=await page.evaluate(()=>globalThis.field.value());
+  expect(saved).toContain(value.trim());
+  await engine(page,saved);
+  await expect(page.locator('#experience-editor mark').first()).toHaveAttribute('data-highlight-color','PlUm');
+  expect(await source(page)).toBe(saved);
+});
+
+test('highlight color picker supports keyboard selection, recoloring, history and removal',async({page})=>{
+  await field(page,'Color me');
+  const host=page.locator('#experience-field'),rich=host.locator('.ProseMirror'),mark=rich.locator('mark');
+  const trigger=host.getByRole('button',{name:'Highlight color',exact:true});
+  const menu=host.getByRole('menu',{name:'Highlight color'}),yellow=menu.getByRole('menuitemradio',{name:'Yellow (default)'});
+  await rich.click();await page.keyboard.press('ControlOrMeta+a');await trigger.press('ArrowDown');
+  await expect(yellow).toBeFocused();await expect(yellow).toHaveAttribute('aria-checked','true');
+  await page.keyboard.press('Enter');await expect(mark).toHaveText('Color me');
+  expect((await page.evaluate(()=>globalThis.field.value())).trim()).toBe('==Color me==');
+  await mark.click();
+  for(const name of ['Red','Green','Blue']){
+    await trigger.click();await menu.getByRole('menuitemradio',{name}).click();
+    await expect(mark).toHaveAttribute('data-highlight-color',name.toLowerCase());
+    expect((await page.evaluate(()=>globalThis.field.value())).trim()).toBe('=={'+name.toLowerCase()+'}Color me==');
+  }
+  await trigger.click();await expect(menu.getByRole('menuitemradio',{name:'Blue'})).toHaveAttribute('aria-checked','true');
+  await menu.getByRole('menuitem',{name:'Custom CSS color'}).click();
+  const input=host.getByRole('textbox',{name:'Custom CSS color'});
+  await expect(input).toHaveValue('blue');
+  await input.fill('red;display:none');await input.press('Enter');await expect(input).toBeVisible();
+  await input.fill('rgb(4 5 6 / 80%)');await input.press('Enter');
+  expect((await page.evaluate(()=>globalThis.field.value())).trim()).toBe('=={rgb(4 5 6 / 80%)}Color me==');
+  await page.keyboard.press('ControlOrMeta+z');await expect(mark).toHaveAttribute('data-highlight-color','blue');
+  await page.keyboard.press('ControlOrMeta+Shift+z');await expect(mark).toHaveAttribute('data-highlight-color','rgb(4 5 6 / 80%)');
+  await trigger.click();await yellow.click();
+  expect((await page.evaluate(()=>globalThis.field.value())).trim()).toBe('==Color me==');
+  await trigger.click();await menu.getByRole('menuitem',{name:'Remove highlight'}).click();await expect(mark).toHaveCount(0);
+  await trigger.click();await page.evaluate(()=>globalThis.field.setReadOnly(true));await expect(menu).toBeHidden();
+});

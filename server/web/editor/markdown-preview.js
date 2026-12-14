@@ -1,3 +1,4 @@
+import {styleHighlight} from '../src/markdown-highlight.js';
 import {unified} from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -60,6 +61,7 @@ export function renderMarkdown(source,{inline=false,links=true,image}={}){
     }
     if(inline&&!['strong','em','del','mark','sub','sup','a'].includes(tag))tag=null;
     const element=tag?document.createElement(tag):host;
+    if(tag==='mark')styleHighlight(element,node.color);
     if(tag==='a'){element.href=node.url;element.target='_blank';element.rel='noopener noreferrer';}
     if(tag==='ol'&&node.start)element.start=node.start;
     for(const child of node.children||[])render(child,element,literal);
