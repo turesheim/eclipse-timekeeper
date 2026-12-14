@@ -58,10 +58,16 @@ export class TasksView {
     this.buildTaskActions();
     this.detail=node('dialog',undefined,'app-dialog task-details');this.detail.id='task-details';this.detailTitle=node('h2');this.detailTitle.id='task-details-title';this.detail.setAttribute('aria-labelledby',this.detailTitle.id);
     const close=button(t('ui.close'),()=>this.detail.close(),'close');close.classList.add('task-details-close');this.detailBody=node('div');
+    const completionLabel=node('label',undefined,'form-check');
+    this.detailCompletion=node('input',undefined,'form-check-input');this.detailCompletion.type='checkbox';
+    completionLabel.append(this.detailCompletion,node('span',t('tasks.status.COMPLETED'),'form-check-label'));
+    this.detailCompletion.addEventListener('change',()=>void this.complete(this.detailKey,this.detailCompletion.checked,this.detailError));
+    this.detailError=node('p','','alert alert-danger');this.detailError.hidden=true;this.detailError.setAttribute('role','alert');
+    this.detailStatus=node('dd');
     this.edit=button(t('ui.edit_task'),()=>{const row=this.rows?.find(row=>row.key===this.detailKey);if(row?.source==='task'&&this.writable){this.detail.close();callbacks.onEdit(row.id);}});
     this.track=button(t('ui.start_tracking'),()=>{const row=this.rows?.find(row=>row.key===this.detailKey);if(row?.source==='task'&&this.writable){this.detail.close();callbacks.onTrack(row.id);}},'start');
     this.remove=button(t('tasks.delete'),()=>{const row=this.rows?.find(row=>row.key===this.detailKey);if(row?.source==='task'&&this.writable){this.detail.close();callbacks.onDelete(row.id);}},'delete');this.remove.className='btn btn-outline-danger';const detailActions=node('div',undefined,'dialog-actions');detailActions.append(this.track,this.remove,this.edit);
-    this.detail.append(close,this.detailTitle,this.detailBody,detailActions);(root.closest('#workspace')||root).append(this.detail);
+    this.detail.append(close,this.detailTitle,completionLabel,this.detailError,this.detailBody,detailActions);(root.closest('#workspace')||root).append(this.detail);
     this.detailImages=[];
     this.detail.addEventListener('close',()=>{if(this.detail.open)return;++this.detailGeneration;this.clearDetailImages();const origin=this.detailOrigin;this.detailOrigin=null;if(origin?.isConnected&&!document.querySelector('dialog[open]'))origin.focus({preventScroll:true});});this.detailGeneration=0;
     this.controls();
@@ -99,6 +105,10 @@ export class TasksView {
     this.create.disabled=!this.writable||!!this.bulk;this.refresh.disabled=!this.session||this.loading||!!this.bulk;this.edit.disabled=this.remove.disabled=this.track.disabled=!this.writable||!!this.bulk;
     this.completeVisible.disabled=!this.writable||this.loading||!!this.bulk||!!this.pending.size||!this.completable().length;
     const row=this.rows?.find(row=>row.key===this.detailKey),active=row?.source==='task'&&this.data?.active?.data?.taskId===row.id,label=t(active?'ui.stop_tracking':'ui.start_tracking');this.track.hidden=row?.source!=='task';
+    const completionPending=this.pending.has(this.detailKey);
+    this.detailCompletion.disabled=!this.writable||!!this.bulk||row?.source!=='task'||completionPending;
+    if(!completionPending)this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row?.status);
+    if(row)this.detailStatus.textContent=t('tasks.status.'+row.status);
     if(this.track.getAttribute('aria-label')!==label)iconButton(this.track,active?'stop':'start',label);
     for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);entry.checkbox.disabled=!this.writable||!!this.bulk||row?.source!=='task'||this.pending.has(key);}
     this.list.setAttribute('aria-busy',String(!!this.loading));if(this.loading){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
@@ -106,7 +116,7 @@ export class TasksView {
   navigationState(open){this.sidebarActions.setExpanded('left',open);}
   update(data,connected,session,writable){
     if(this.session&&session!==this.session)this.reset();const changed=this.data?.revision!==data.revision||this.data?.profile.data.zoneId!==data.profile.data.zoneId;
-    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible){this.paint();if(changed||this.catalogZone!==data.profile.data.zoneId)void this.load();}
+    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||this.catalogZone!==data.profile.data.zoneId))void this.load();
   }
   show(){this.visible=true;this.paint();void this.load();this.timer??=setInterval(()=>{this.paint();void this.load();},30000);}
   hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}
@@ -210,25 +220,28 @@ export class TasksView {
     const session=this.session;try{const reply=await session.request('/tasks/'+id+'/note');if(session!==this.session)return;document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{cancelable:true,detail:{entry:reply.data,popup:true,guards:[()=>session===this.session],leave:[],originElement}}));}
     catch(error){if(session===this.session){this.error.textContent=error.message;this.error.hidden=false;this.errorSource='note';if(error.status===401)this.callbacks.onUnauthorized?.(error);}}
   }
-  async complete(key,checked){
+  async complete(key,checked,errorTarget=this.error){
     const row=this.rows.find(row=>row.key===key),session=this.session;if(!this.writable||this.bulk||row?.source!=='task'||this.pending.has(key))return;
-    this.pending.add(key);this.controls();this.error.hidden=true;this.errorSource='completion';
+    this.pending.add(key);this.controls();errorTarget.hidden=true;const detailGeneration=this.detailGeneration;if(errorTarget===this.error)this.errorSource='completion';
     try{
       if(!await this.writeCompletion(row,checked,session))return;
       if(session===this.session)await this.callbacks.onChanged();
-    }catch(error){if(session===this.session){this.error.textContent=error.message;this.error.hidden=false;if(error.status===401)this.callbacks.onUnauthorized?.(error);else await this.callbacks.onChanged();}}
+    }catch(error){if(session===this.session){
+      if(errorTarget===this.error||this.detail.open&&detailGeneration===this.detailGeneration){errorTarget.textContent=error.message;errorTarget.hidden=false;}
+      if(error.status===401)this.callbacks.onUnauthorized?.(error);else await this.callbacks.onChanged();
+    }}
     finally{if(session===this.session){this.pending.delete(key);this.paint();}}
   }
   clearDetailImages(){for(const image of this.detailImages)image.destroy();this.detailImages=[];}
   openTask(id,origin){if(!this.session||!this.data)return;this.paint();return this.open('task:'+id,origin);}
   async open(key,origin=this.rowElements.get(key)?.button){
     const row=this.rows.find(value=>value.key===key);if(!row)return;
-    const session=this.session,current=++this.detailGeneration;this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();
+    const session=this.session,current=++this.detailGeneration;this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
     const resources=vaultEditorResources(()=>session===this.session&&current===this.detailGeneration?session:null,()=>row.record.sourceNote?.path||'task.md');
     const image=(reference,alt)=>{if(!resources.allowsAsset(reference))return node('span',alt);const preview=resources.image(reference,alt);this.detailImages.push(preview);return preview.dom;};
     const fields=node('dl',undefined,'task-metadata'),add=(label,text)=>{if(text){fields.append(node('dt',t(label)),node('dd',text));}};
     add('tasks.source',row.source==='calendar'?row.record.calendarName:(row.record.externalReferences||[]).map(value=>value.providerId).join(', ')||t('tasks.native'));
-    add('ui.client',this.data.clients.find(client=>client.id===row.clientId)?.name||t('ui.unassigned'));add('ui.project',row.projectName);add('tasks.status_label',t('tasks.status.'+row.status));add('tasks.project_categories',row.categories.join(', '));
+    add('ui.client',this.data.clients.find(client=>client.id===row.clientId)?.name||t('ui.unassigned'));add('ui.project',row.projectName);fields.append(node('dt',t('tasks.status_label')),this.detailStatus);add('tasks.project_categories',row.categories.join(', '));
     const moment=value=>{
       if(!value)return '';if(value.kind==='DATE')return value.date;
       if(row.source==='calendar'&&value.timeZone==='UTC')return localDateTime(localDateTimeToInstant(value.date+'T'+value.time,'UTC'),this.data.profile.data.zoneId)+' · '+this.data.profile.data.zoneId;

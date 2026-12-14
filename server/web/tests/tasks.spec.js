@@ -55,6 +55,39 @@ test('task tools default to unfinished work and navigation resizes with pointer 
   await expect(separator).toBeHidden();await expect(tools).toBeVisible();
 });
 
+test('the task popup completes and reopens a task',async({page,request})=>{
+  const {api,native,today}=await setup(page,request,{remoteCount:0});
+  const open=row(page,'Local task'),detail=page.locator('#task-details');
+  const completed=detail.getByRole('checkbox',{name:'Completed',exact:true});
+  const close=detail.getByRole('button',{name:'Close',exact:true});
+  await open.click();
+  await expect(completed).not.toBeChecked();
+  await close.press('Tab');
+  await expect(completed).toBeFocused();
+  await completed.press('Space');
+  await expect(completed).toBeEnabled();
+  await expect(completed).toBeChecked();
+  await expect(detail.locator('.task-metadata')).toContainText('Completed');
+  const path='/tasks/'+native.local.id;
+  const saved=await(await api('GET',path)).json();
+  expect(saved).toMatchObject({status:'COMPLETED',scheduledDate:today});
+  expect(saved.completedAt).toBeTruthy();
+
+  await close.click();
+  await expect(open).toHaveCount(0);
+  await page.locator('#tasks-hide-completed').uncheck();
+  await open.click();
+  await expect(completed).toBeChecked();
+  await completed.press('Space');
+  await expect(completed).toBeEnabled();
+  await expect(detail.locator('.task-metadata')).toContainText('Not started');
+  expect(await(await api('GET',path)).json()).toMatchObject({status:'NOT_STARTED',scheduledDate:today,completedAt:null});
+  await close.click();
+  await expect(taskItem(page,'Local task').getByRole('checkbox')).not.toBeChecked();
+  await open.click();
+  await expect(completed).not.toBeChecked();
+});
+
 test('task checkboxes synchronize source Markdown and popup controls start and stop real tracking',async({page,request})=>{
   const {api}=await setup(page,request,{remoteCount:0}),source='- [ ] ==Important== @Client_A #work\n',entry=await(await api('PUT','/notes/files?path=Tracking.md',Buffer.from(source),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   await page.locator('#tasks-panel').getByRole('button',{name:'Refresh tasks',exact:true}).click();const title='==Important== @Client_A #work',open=row(page,title),item=taskItem(page,title),checkbox=item.getByRole('checkbox');
@@ -168,7 +201,7 @@ test('Tasks browses all sources by client/project, today and urgency and creates
   await filter(page,'Time critical').click();await expect(page.locator('#tasks-list > li')).toHaveCount(4);await expect(row(page,'Urgent task')).toBeVisible();await expect(row(page,'Finished task')).toHaveCount(0);await expect(row(page,'Calendar completed')).toHaveCount(0);
   await filter(page,'Client A').click();await expect(page.locator('#tasks-list > li')).toHaveCount(1);await expect(row(page,'M-42: Imported review')).toBeVisible();
   await filter(page,'Projects for Client A').click();await filter(page,'Mylyn category').click();await expect(page.locator('#tasks-list > li')).toHaveCount(1);
-  await filter(page,'Client B').click();await expect(row(page,'Calendar undated')).toBeVisible();await filter(page,'All').click();await row(page,'Calendar old').click();await expect(page.locator('#task-details')).toContainText('1999-01-01');await expect(page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeHidden();await page.keyboard.press('Escape');
+  await filter(page,'Client B').click();await expect(row(page,'Calendar undated')).toBeVisible();await filter(page,'All').click();await row(page,'Calendar old').click();await expect(page.locator('#task-details')).toContainText('1999-01-01');await expect(page.locator('#task-details').getByRole('checkbox',{name:'Completed',exact:true})).toBeDisabled();await expect(page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeHidden();await page.keyboard.press('Escape');
   await page.locator('#tasks-panel').getByRole('button',{name:'New task',exact:true}).click();await page.locator('#field-summary').fill('Created in Tasks');await page.locator('#save').click();await expect(page.locator('#editor')).toBeHidden();await expect(row(page,'Created in Tasks')).toBeVisible();
   await row(page,'Local task').click();await page.locator('#task-details').getByRole('button',{name:'Edit task',exact:true}).click();await page.locator('#field-summary').fill('Edited in Tasks');await page.locator('#save').click();await expect(row(page,'Edited in Tasks')).toBeVisible();expect((await(await api('GET','/tasks/'+native.local.id)).json()).summary).toBe('Edited in Tasks');
   expect((await(await api('GET','/tasks?limit=500')).json()).items).toHaveLength(5);
@@ -228,7 +261,7 @@ test('read-only tasks remain browsable and sign-out clears every source before a
   try{
     const reader=await context.newPage();let writes=0;reader.on('request',request=>{if(!['GET','HEAD'].includes(request.method())&&/^\/api\/v1\/(tasks|calendar-tasks)(\/|$)/.test(new URL(request.url()).pathname))writes++;});
     await reader.goto('/web/');await reader.locator('#auth-mode').selectOption('token');await reader.locator('#token').fill(token.token);await reader.locator('#login-form button[type=submit]').click();await expect(reader.locator('#workspace')).toBeVisible();await reader.locator('[data-tab=tasks]').click();await expect(reader.locator('#tasks-list > li')).toHaveCount(7);await reader.locator('#tasks-hide-completed').uncheck();await expect(reader.locator('#tasks-list > li')).toHaveCount(10);await expect(reader.locator('#tasks-list input[type=checkbox]:enabled')).toHaveCount(0);
-    await expect(reader.locator('#tasks-panel').getByRole('button',{name:'New task',exact:true})).toBeDisabled();await row(reader,'Local task').click();await expect(reader.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeDisabled();await expect(reader.locator('#task-details').getByRole('button',{name:'Delete task',exact:true})).toBeDisabled();await expect(reader.locator('#task-details').getByRole('button',{name:'Start tracking',exact:true})).toBeDisabled();await reader.keyboard.press('Escape');await filter(reader,'Time critical').click();await expect(reader.locator('#tasks-list > li')).toHaveCount(4);expect(writes).toBe(0);
+    await expect(reader.locator('#tasks-panel').getByRole('button',{name:'New task',exact:true})).toBeDisabled();await row(reader,'Local task').click();await expect(reader.locator('#task-details').getByRole('checkbox',{name:'Completed',exact:true})).toBeDisabled();await expect(reader.locator('#task-details').getByRole('button',{name:'Edit task',exact:true})).toBeDisabled();await expect(reader.locator('#task-details').getByRole('button',{name:'Delete task',exact:true})).toBeDisabled();await expect(reader.locator('#task-details').getByRole('button',{name:'Start tracking',exact:true})).toBeDisabled();await reader.keyboard.press('Escape');await filter(reader,'Time critical').click();await expect(reader.locator('#tasks-list > li')).toHaveCount(4);expect(writes).toBe(0);
     await reader.locator('#tasks-main-actions').getByRole('button',{name:'Task actions',exact:true}).click();await expect(reader.getByRole('menuitem',{name:'Complete all visible tasks',exact:true})).toBeDisabled();await reader.keyboard.press('Escape');expect(writes).toBe(0);
     await reader.getByRole('button',{name:'Sign out',exact:true}).click();await expect(reader.locator('#login')).toBeVisible();await expect(reader.locator('#tasks-panel')).not.toContainText(/Local task|Imported review|Client A|Task calendar/);
     await login(reader,user);await reader.locator('[data-tab=tasks]').click();await expect(reader.locator('#tasks-list > li')).toHaveCount(0);await expect(reader.locator('#tasks-panel')).not.toContainText(/Local task|Imported review|Client A|Task calendar/);
