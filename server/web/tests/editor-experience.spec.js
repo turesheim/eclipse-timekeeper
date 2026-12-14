@@ -625,7 +625,7 @@ test('native composition creates an active wikilink after composition ends',asyn
 });
 
 test('rich and task highlights preserve colors, fallback safely and adapt to both themes',async({page})=>{
-  const value='=={PlUm}**bold**== =={#0008}hex== =={rgb(0 0 0 / 5%)}alpha== =={hsl(120 73% 75%)}green== =={oklch(80% .1 110)}modern== =={red;display:none}safe== =={var(--accent)}variable== ==plain==\r\n';
+  const value='=={PlUm}**bold**== =={#0008}hex== =={rgb(0 0 0 / 5%)}alpha== =={hsl(120 73% 75%)}green== =={oklch(80% .1 110)}modern== =={red;display:none}safe== =={var(--accent)}variable== ==plain==.\r\n';
   await field(page,value);
   await page.evaluate(async value=>{
     const {renderMarkdown}=await import('/web/assets/milkdown/markdown-preview.js');
@@ -653,7 +653,7 @@ test('rich and task highlights preserve colors, fallback safely and adapt to bot
   expect(await page.evaluate(()=>globalThis.field.value())).toBe(value);
   await appendEditorText(host.locator('.ProseMirror p'),' Edited.');
   const saved=await page.evaluate(()=>globalThis.field.value());
-  expect(saved).toContain(value.trim());
+  expect(saved.trimEnd()).toBe(value.trimEnd()+' Edited.');
   await engine(page,saved);
   await expect(page.locator('#experience-editor mark').first()).toHaveAttribute('data-highlight-color','PlUm');
   expect(await source(page)).toBe(saved);
