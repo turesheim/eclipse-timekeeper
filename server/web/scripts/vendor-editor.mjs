@@ -35,17 +35,6 @@ const sizes=result.outputFiles.map(file=>({file:file.path.split('/').at(-1),byte
 // Gzip estimates vary across zlib versions. Only deterministic raw sizes belong
 // in the checked artifact; retain the local gzip measurements in the build log.
 files.push([join(target,'sizes.json'),JSON.stringify(sizes.map(({file,bytes})=>({file,bytes})),null,2)+'\n']);
-// Temporary PR build diagnostic. Only emit the three generated public web assets.
-if(check && process.env.GITHUB_ACTIONS==='true'){
-  const {createHash}=await import('node:crypto');
-  for(const [path,content] of files){
-    const name=path.split('/').at(-1);
-    if(!['milkdown.js','markdown-preview.js','sizes.json'].includes(name))continue;
-    const data=gzipSync(content,{level:9}).toString('base64');
-    console.log('EDITOR_HASH',name,createHash('sha256').update(content).digest('hex'));
-    for(let offset=0;offset<data.length;offset+=2048)console.log('EDITOR_ASSET',name,offset,data.slice(offset,offset+2048));
-  }
-}
 for(const [path,content] of files){
   if(check){if(!Buffer.from(await readFile(path)).equals(Buffer.from(content)))throw new Error('Regenerate Markdown editor: '+path);}
   else{await mkdir(dirname(path),{recursive:true});await writeFile(path,content);}
