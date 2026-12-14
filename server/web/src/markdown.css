@@ -230,7 +230,7 @@ dialog.journal-document-dialog > .journal-document-content { min-height: min(12r
 .journal-formatted mark { color:var(--bs-emphasis-color); background:var(--bs-warning-bg-subtle); padding:.05em .15em; }
 
 /* Banners bleed to card edges; prose and the compact toolbar retain a small inset. */
-.notes-editor > .markdown-banner,.journal-dialog > .markdown-banner,.journal-inline > form > .markdown-banner,.journal-dialog > form > .markdown-banner { width:calc(100% + 1rem); margin:-.5rem -.5rem .25rem; border-radius:var(--bs-border-radius) var(--bs-border-radius) 0 0; }
+.journal-dialog > .markdown-banner,.journal-inline > form > .markdown-banner,.journal-dialog > form > .markdown-banner { width:calc(100% + 1rem); margin:-.5rem -.5rem .25rem; border-radius:var(--bs-border-radius) var(--bs-border-radius) 0 0; }
 
 .markdown-banner {position:relative;flex-shrink:0}
 .markdown-banner.seasonal-banner {height:120px;background:var(--bs-tertiary-bg);background-repeat:no-repeat}

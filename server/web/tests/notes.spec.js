@@ -24,7 +24,7 @@ async function setup(page,request){
   const client=browserRequest(page);const identity=await(await client.get('/api/v1/auth/session')).json();
   const api=async(method,path,data,headers={})=>{const reply=await client.fetch('/api/v1'+path,{method,data,headers:{'X-CSRF-Token':identity.csrf,...headers}});expect(reply.ok(),`${method} ${path}: ${reply.status()}`).toBe(true);return reply;};
   await api('GET','/notes');await api('POST','/notes/folders',{path:'Notes'});
-  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toBeVisible();return api;
+  await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-panel')).toBeVisible();return api;
 }
 
 for(const mode of ['Formatted','Markdown source'])test(`dropped images in ${mode} save at the pointer and reopen from a vault asset`,async({page,request})=>{
@@ -357,13 +357,13 @@ test('Notes supports all themes, Norwegian labels and a read-only client',async(
   const themeEntry=await(await api('PUT','/notes/files?path=Notes%2FTheme.md',Buffer.from('# Theme note\n'),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   const bookmarkPath='/notes/bookmark?'+new URLSearchParams({sourceType:themeEntry.sourceType,sourceKey:themeEntry.sourceKey});const bookmark=await api('GET',bookmarkPath);await api('PUT',bookmarkPath,{bookmarked:true},{'If-Match':bookmark.headers().etag});
   for(const theme of ['timekeeper','timekeeper-dark']){
-    await setTheme(page,theme);await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toBeVisible();
+    await setTheme(page,theme);await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-panel')).toBeVisible();
     if(!await noteEntry(page.locator('#notes-navigation'),'Notes/Theme.md').isVisible())await noteEntry(page.locator('#notes-navigation'),'Notes').click();await noteEntry(page.locator('#notes-navigation'),'Notes/Theme.md').click();const bookmarkButton=page.locator('#notes-panel .note-bookmark');await expect(bookmarkButton).toHaveAttribute('aria-pressed','true');await expect(bookmarkButton).toHaveCSS('border-top-width','0px');await expect(bookmarkButton).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
     expect(await bookmarkButton.evaluate(button=>{const box=button.getBoundingClientRect();return box.right<=innerWidth&&box.width>=44&&box.height>=44;})).toBe(true);await captureScreenshot(page,{path:test.info().outputPath('bookmark-'+theme+'.png')});
     const result=await new AxeBuilder({page}).include('#notes-panel').analyze();expect(result.violations).toEqual([]);
   }
   const me=await api('GET','/me'),profile=await me.json();await api('PUT','/me',{zoneId:profile.zoneId,locale:'nb-NO'},{'If-Match':me.headers().etag});
-  await page.reload();await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-title')).toHaveText('Notater');await expect(page.locator('#titlebar-notes-query')).toHaveAccessibleName('Søkeord');
+  await page.reload();await page.locator('[data-tab=notes]').click();await expect(page.locator('#notes-panel')).toHaveAccessibleName('Notater');await expect(page.locator('#titlebar-notes-query')).toHaveAccessibleName('Søkeord');
   const token=await(await api('POST','/auth/tokens',{name:'Read-only Notes browser','permissions':['read'],'expiresAt':null})).json();
   const session=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,ignoreHTTPSErrors:true,locale:'en-GB'});
   try{const reader=await session.newPage();await reader.goto('/web/');await reader.locator('#auth-mode').selectOption('token');await reader.locator('#token').fill(token.token);await reader.locator('#login-form button[type=submit]').click();await expect(reader.locator('#workspace')).toBeVisible();await reader.locator('[data-tab=notes]').click();await expect(reader.locator('#titlebar-notes-query')).toBeVisible();

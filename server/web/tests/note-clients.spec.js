@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import {browserRequest} from './browser-request.js';
-import {clickNoteAction,notesSource} from './editor-interactions.js';
+import {clickNoteAction,noteActions,notesSource} from './editor-interactions.js';
 import {noteEntry} from './note-entry.js';
 import {openFocusSelector} from './navigation.js';
 import {captureScreenshot} from './screenshots.js';
@@ -88,8 +88,8 @@ test('client labels and the keyboard selector fit all themes at desktop and phon
       await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=(theme==='timekeeper')?'light':'dark';},theme);
       await expect(scope.locator('.note-client-label')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       const swatch=scope.locator('.note-client-swatch');await expect(swatch).toHaveCSS('background-color','rgb(176, 48, 96)');
-      const label=await scope.locator('.note-client-label').boundingBox(),card=await scope.locator('.notes-editor').boundingBox(),toolbar=await scope.locator('.markdown-toolbar').boundingBox();expect(label.y+label.height).toBeLessThanOrEqual(toolbar.y+1);expect(label.x+label.width).toBeGreaterThan(card.x+card.width/2);expect(label.y-card.y).toBeLessThan(40);
-      await clickNoteAction(page,scope,'Associate with client or project');const dialog=page.getByRole('dialog',{name:'Associate with client or project',exact:true});await expect(dialog.getByLabel('Note client',{exact:true})).toBeFocused();expect((await new AxeBuilder({page}).include('.note-client-dialog[open]').analyze()).violations).toEqual([]);await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(page.locator('#notes-main-actions').getByRole('button',{name:'Associate with client or project',exact:true})).toBeFocused();
+      const label=await scope.locator('.note-client-label').boundingBox(),card=await scope.locator('.notes-editor').boundingBox(),title=await scope.locator('#notes-document-title').boundingBox();expect(label.y).toBeGreaterThanOrEqual(title.y+title.height-1);expect(label.x+label.width).toBeGreaterThan(card.x+card.width/2);expect(label.y-title.y-title.height).toBeLessThan(12);
+      await clickNoteAction(page,scope,'Associate with client or project');const dialog=page.getByRole('dialog',{name:'Associate with client or project',exact:true});await expect(dialog.getByLabel('Note client',{exact:true})).toBeFocused();expect((await new AxeBuilder({page}).include('.note-client-dialog[open]').analyze()).violations).toEqual([]);await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(scope.getByRole('button',{name:'Note tools',exact:true})).toBeFocused();
     }
     await captureScreenshot(page,{path:`test-results/note-client-label-${width}.png`});
   }
@@ -110,7 +110,7 @@ test('a read-only session sees the client label and cannot change the associatio
   try{
     const reader=await context.newPage();let writes=0;reader.on('request',request=>{if(request.method()==='PUT'&&new URL(request.url()).pathname==='/api/v1/notes/client')writes++;});
     await reader.goto('/web/');await reader.locator('#auth-mode').selectOption('token');await reader.locator('#token').fill(token.token);await reader.locator('#login-form button[type=submit]').click();await expect(reader.locator('#workspace')).toBeVisible();await openNote(reader);
-    const scope=reader.locator('#notes-panel');await expect(scope.locator('.note-client-label')).toHaveText(alpha.name);await expect(reader.locator('#notes-main-actions').getByRole('button',{name:'Associate with client or project',exact:true})).toBeDisabled();expect(writes).toBe(0);expect((await(await api('GET',association(entry))).json()).clientId).toBe(alpha.id);
+    const scope=reader.locator('#notes-panel');await expect(scope.locator('.note-client-label')).toHaveText(alpha.name);await expect((await noteActions(reader,scope)).getByRole('menuitem',{name:'Associate with client or project',exact:true})).toBeDisabled();expect(writes).toBe(0);expect((await(await api('GET',association(entry))).json()).clientId).toBe(alpha.id);
   }finally{await context.close();}
 });
 

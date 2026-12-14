@@ -23,7 +23,6 @@ export class NotesView {
   constructor(root,callbacks){
     Object.assign(this,{root,callbacks,generation:0,positions:new Map(),entries:new Map(),children:new Map(),expanded:new Set(),writable:false,sortOrder:'name-asc',expandAllRequested:false});
     this.narrow=matchMedia('(max-width:760px)');
-    const heading=node('div',undefined,'notes-heading'),navigationHeading=node('div',undefined,'notes-navigation-heading');this.title=node('h2',t('notes.title'));this.title.id='notes-title';
     this.mainActions=node('div',undefined,'notes-main-actions');this.mainActions.id='notes-main-actions';this.mainActions.setAttribute('role','group');this.mainActions.setAttribute('aria-label',t('today.main_actions'));
     this.documentTitle=node('h2',undefined,'notes-document-title');this.documentTitle.id='notes-document-title';this.titleText=node('span',t('notes.select'));
     this.titleInput=node('input',undefined,'form-control notes-title-input');this.titleInput.type='text';this.titleInput.maxLength=252;this.titleInput.hidden=true;
@@ -32,7 +31,6 @@ export class NotesView {
     this.titleInput.addEventListener('change',()=>void this.renameTitle());
     this.titleInput.addEventListener('keydown',event=>{if(event.key==='Enter'||(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void this.renameTitle();}else if(event.key==='Escape'){event.preventDefault();this.updateTitle(true);if(!this.stale)this.error.hidden=true;this.controls();}});
     this.documentTitle.append(this.titleText,this.titleInput);
-    navigationHeading.append(this.title);heading.append(navigationHeading,this.documentTitle,this.mainActions);
     this.error=node('p','','alert alert-danger');this.error.hidden=true;this.error.setAttribute('role','alert');
     this.layout=node('div',undefined,'notes-layout');this.sidebar=node('aside',undefined,'notes-sidebar');this.sidebar.id='notes-sidebar';this.sidebar.setAttribute('aria-label',t('notes.navigation'));
     this.navigation=node('section',undefined,'notes-navigation card');this.navigation.id='notes-navigation';this.navigation.setAttribute('aria-label',t('notes.navigation'));
@@ -70,20 +68,16 @@ export class NotesView {
     this.recentHost=node('div',undefined,'notes-recent');this.sidebar.append(this.navigation);
     this.resize=new SidebarResize(root,this.sidebar,{variable:'--notes-nav-width',label:t('notes.resize'),width:260,breakpoint:760,focusFallback:()=>this.toggle,className:'notes-resize'}).element;
     this.editor=node('section',undefined,'notes-editor card');this.editor.setAttribute('aria-labelledby','notes-document-title');
-    const fileTools=this.fileTools=node('div',undefined,'notes-file-tools');this.rename=action(t('notes.move'),()=>this.pathDialog('move'),'edit');this.remove=action(t('notes.delete'),()=>void this.delete(),'delete');this.recover=action(t('notes.restore'),()=>void this.restore(),'arrow-counterclockwise');this.reloadNote=action(t('notes.reload'),()=>void this.reloadDocument(),'refresh');this.download=action(t('notes.download_attachment'),()=>void this.downloadAttachment(),'download');this.documentTools=node('div',undefined,'btn-group markdown-document-tools');this.documentTools.setAttribute('role','group');this.documentTools.setAttribute('aria-label',t('notes.document_actions'));this.documentTools.append(this.recover,this.download);
+    const fileTools=this.fileTools=node('div',undefined,'notes-file-tools');this.rename=action(t('notes.move'),()=>this.pathDialog('move'),'edit');this.remove=action(t('notes.delete'),()=>void this.delete(),'delete');this.recover=action(t('notes.restore'),()=>void this.restore(),'arrow-counterclockwise');this.reloadNote=action(t('notes.reload'),()=>void this.reloadDocument(),'refresh');this.download=action(t('notes.download_attachment'),()=>void this.downloadAttachment(),'download');this.documentTools=node('div',undefined,'btn-group markdown-document-tools');this.documentTools.setAttribute('role','group');this.documentTools.setAttribute('aria-label',t('notes.document_actions'));this.documentTools.append(this.remove,this.rename,this.reloadNote,this.recover,this.download);
     const clientMetadata={current:()=>this.note&&!this.note.deleted&&['MARKDOWN','DAY','WEEK','EVENT'].includes(this.note.kind)?{session:this.session,sourceType:this.note.sourceType,sourceKey:this.note.sourceKey,writable:this.writable&&!this.busy}:null,error:error=>this.fail(error)};
     const resources={noteClient:clientMetadata,bookmark:{current:()=>this.note&&!this.note.deleted&&['MARKDOWN','DAY','WEEK','EVENT'].includes(this.note.kind)?{session:this.session,sourceType:this.note.sourceType,sourceKey:this.note.sourceKey,writable:this.writable&&!this.busy}:null,error:error=>this.fail(error),changed:(value,etag)=>void this.bookmarkChanged(value,etag)},...noteRevisionResources(()=>this.session,()=>({sourceType:this.note?.sourceType,sourceId:this.note?.sourceId}),{latest:async()=>{const session=this.session,id=this.note?.id;const reply=await session.request('/notes/entries/'+id+'/content',{binary:'application/octet-stream'});return {text:await reply.data.text(),etag:reply.etag};}}),...vaultEditorResources(()=>this.session,()=>this.note?.path||'',async(entry,heading)=>{await this.select(entry.id);await this.revealHeading(entry.id,heading);},{assetResolver:(reference,session)=>this.resolveLink(reference,session),canCreate:()=>this.writable&&!this.busy&&!this.stale,beforeCreate:()=>this.canLeave(),dailyBannerContext:()=>this.note?.kind==='DAY'&&!this.note.deleted?{date:this.note.sourceKey,zoneId:this.zone,weatherLocation:this.profile?.weatherLocation??null,present:true}:null,afterBannerChange:()=>this.reloadDocument(),serializeBanner:operation=>this.autosave.exclusive(async()=>{
         const saving=this.bannerSaving={};try{return await operation();}finally{if(this.bannerSaving===saving)this.bannerSaving=null;}
-      }).finally(()=>this.scheduleReload()),bannerMatches:context=>context.etag===this.note?.etag,bannerCommitted:(context,text,reply)=>this.adoptBanner(context,text,reply),bannerFailed:error=>this.bannerFailed(error)}),canonicalAsset:async reference=>(await this.resolveLink(reference)).path,allowsAsset:reference=>!!this.linkPath(reference),allowsLink:reference=>!!this.linkPath(reference),image:(reference,alt)=>this.image(reference,alt),openLink:reference=>void this.openLink(reference)};
+      }).finally(()=>this.scheduleReload()),bannerMatches:context=>!!this.note&&context.id===this.note.id&&context.etag===this.note.etag,bannerCommitted:(context,text,reply)=>this.adoptBanner(context,text,reply),bannerFailed:error=>this.bannerFailed(error)}),canonicalAsset:async reference=>(await this.resolveLink(reference)).path,allowsAsset:reference=>!!this.linkPath(reference),allowsLink:reference=>!!this.linkPath(reference),image:(reference,alt)=>this.image(reference,alt),openLink:reference=>void this.openLink(reference)};
+    // The workspace resolves vault links by path, including for native weekly notes.
+    resources.manualBannerImage=()=>!!this.note&&!this.note.deleted&&['MARKDOWN','WEEK','EVENT'].includes(this.note.kind);
     const host=node('div',undefined,'notes-markdown');this.markdown=new MarkdownField(host,()=>{this.controls();this.autosave?.changed();},()=>{this.contents?.update();if(this.dirty()&&!this.saveFailed&&!this.stale)this.autosave?.changed();},'notes',(file,image)=>this.upload(file,image),resources);
-    this.editor.prepend(this.markdown.banner.dom);
+    this.markdown.toolbar.after(this.documentTitle,this.markdown.client.line,this.markdown.banner.dom);
     this.markdown.addActionsGroup(this.documentTools);this.editor.append(this.markdown.actionsMenu);this.editor.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
-    for(const [button,glyph,label]of [[this.markdown.historyButton,'clock-history',t('markdown.revisions')],[this.markdown.client.action,'briefcase',t('notes.client')],[this.remove,'trash',t('notes.delete')],[this.rename,'edit',t('notes.move')],[this.reloadNote,'refresh',t('notes.reload')]]){
-      button.className='btn btn-outline-secondary icon-button';button.removeAttribute('role');button.tabIndex=0;iconButton(button,glyph,label);
-    }
-    this.remove.classList.replace('btn-outline-secondary','btn-outline-danger');this.markdown.client.group.className='notes-client-action';
-    this.mainActions.append(this.markdown.historyButton,this.markdown.client.group,this.remove,this.rename,this.reloadNote);
-    this.mainActions.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
     this.contentsRoot=node('aside',undefined,'notes-contents');this.contentsRoot.id='notes-contents';this.contentsRoot.setAttribute('aria-label',t('layout.right_sidebar'));
     const outline=node('section',undefined,'card');outline.id='notes-outline';this.contentsRoot.append(outline,this.recentHost);
     this.contents=new NoteContents(outline,this.markdown,{available:()=>!!this.note&&!this.binary&&!this.note.deleted});
@@ -98,7 +92,8 @@ export class NotesView {
     for(const [field,key]of [['createdAt','notes.created'],['modifiedAt','notes.modified']]){const label=node('span'),time=node('time');label.append(document.createTextNode(t(key)+' '),time);this.savedDates[field]=time;this.timestamps.append(label);}
     this.documentPath=node('span',undefined,'notes-document-path');this.timestamps.append(this.documentPath);
     const footer=node('div',undefined,'notes-footer');footer.append(this.status,this.timestamps);this.retrySave=action(t('journal.retry_save'),()=>void this.retryCommit());this.retrySave.hidden=true;footer.append(this.retrySave);
-    this.editor.append(fileTools,this.empty,host,this.preview,footer);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(heading,this.error,this.layout);
+    const bottom=node('div',undefined,'notes-bottom');bottom.append(footer,this.mainActions);
+    this.editor.append(fileTools,this.empty,host,this.preview,bottom);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(this.error,this.layout);
     this.sidebarActions=new SidebarActions(this.mainActions,root,{left:{panel:this.sidebar,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.contentsRoot,separator:this.contentsResize,collapseOnNarrow:true}},()=>{this.closeSortMenu(false);this.fit();});
     this.toggle=this.sidebarActions.items.find(item=>item.side==='left').button;this.toggle.classList.add('notes-drawer-toggle');
     this.dialog=node('dialog',undefined,'app-dialog');this.dialogTitle=node('h2');this.dialogTitle.id='notes-path-title';this.dialog.setAttribute('aria-labelledby',this.dialogTitle.id);
@@ -106,10 +101,10 @@ export class NotesView {
     this.dialogError=node('p','','alert alert-danger');this.dialogError.hidden=true;this.dialogError.setAttribute('role','alert');
     const buttons=node('div',undefined,'dialog-actions');this.cancel=action(t('ui.cancel'),()=>{if(!this.busy)this.dialog.close();});this.apply=node('button',t('ui.save'),'btn btn-primary');this.apply.type='submit';buttons.append(this.cancel,this.apply);this.form.append(pathLabel,this.pathInput,this.dialogError,buttons);this.dialog.append(this.dialogTitle,this.form);root.append(this.dialog);
     this.dialog.addEventListener('cancel',event=>{if(this.busy)event.preventDefault();});this.form.addEventListener('submit',event=>{event.preventDefault();void this.applyPath();});
-    this.autosave=new DocumentAutosave({dirty:()=>this.dirty(),ready:()=>!!this.session&&this.writable&&!this.busy&&!this.stale&&!this.markdown.loading,save:options=>this.commit(options)});bindDocumentAutosave(this.editor,this.autosave,[this.mainActions]);
+    this.autosave=new DocumentAutosave({dirty:()=>this.dirty(),ready:()=>!!this.session&&this.writable&&!this.busy&&!this.stale&&!this.markdown.loading,save:options=>this.commit(options)});bindDocumentAutosave(this.editor,this.autosave);
     window.addEventListener('beforeunload',event=>{if(this.dirty()||this.titleDirty()){event.preventDefault();event.returnValue='';}});
     document.addEventListener('timekeeper:notes-changed',()=>{if(this.treePointerPending||this.dragged)this.reloadAfterDrag=true;else{this.info=null;this.folder=null;}this.markdown.bookmark?.refresh();if(this.session)this.callbacks.onChanged?.();});
-    this.observer=new ResizeObserver(()=>this.fit());for(const target of [document.documentElement,heading,this.error])this.observer.observe(target);window.addEventListener('resize',()=>this.fit());
+    this.observer=new ResizeObserver(()=>this.fit());for(const target of [document.documentElement,this.error])this.observer.observe(target);window.addEventListener('resize',()=>this.fit());
     window.visualViewport?.addEventListener('resize',()=>this.fit());
     this.moveStatus=node('p','','visually-hidden');this.moveStatus.setAttribute('role','status');root.append(this.moveStatus);
     this.navigation.addEventListener('pointerdown',event=>{if(event.button===0&&event.target.closest?.('.notes-tree-pick'))this.treePointerPending=true;});
@@ -225,8 +220,9 @@ export class NotesView {
     this.collapseAll.disabled=!this.session||!this.info||this.busy||this.showTrash;
     this.expandAll.disabled=this.collapseAll.disabled||this.expandAllRequested;
     this.download.hidden=!this.note||this.note.kind!=='BINARY'&&this.note.kind!=='ASSET'||this.note.deleted;this.download.disabled=!!this.busy;
-    this.empty.hidden=!!this.selectedImage||!!this.note&&!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedImage;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
+    this.empty.hidden=!this.note||!!this.selectedImage||!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedImage;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
     const host=this.markdown.root.hidden?this.fileTools:this.markdown.toolbar;if(this.markdown.actionsTrigger.parentElement!==host)host.append(this.markdown.actionsTrigger);
+    if(this.documentTitle.previousElementSibling!==host)host.after(this.documentTitle);
     this.markdown.resourceTools.hidden=this.markdown.root.hidden;this.markdown.historyButton.hidden=this.markdown.root.hidden;this.documentTools.hidden=!this.note;this.fileTools.hidden=!this.note||host!==this.fileTools;this.markdown.syncActions();this.contents.update();
     if(!this.note)this.status.textContent='';else if(this.titleSaving)this.status.textContent=t('journal.saving');else if(!this.busy)this.status.textContent=this.saving?t('journal.saving'):this.stale?t('notes.stale'):this.dirty()||this.titleDirty()?t('journal.unsaved'):t('journal.saved');
     this.timestamps.hidden=!this.note;

@@ -9,12 +9,12 @@ body:has(#workspace[data-view=notes]:not([hidden])) {
   & #notes-panel > :not(.notes-layout) { flex-shrink:0; }
   & .notes-layout { flex:1;height:0;min-height:0; }
 }
-.notes-heading { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.75rem; margin-bottom:.75rem; min-width:0; }
-.notes-heading h2 { margin:0; font-size:var(--font-notes-heading); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.notes-navigation-heading { min-width:0; }
-.notes-document-title { min-width:0; }
-.notes-main-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.35rem; }
-.notes-client-action { display:contents; }
+.notes-document-title { margin:0; font-size:var(--font-notes-heading); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.notes-markdown > .markdown-toolbar { margin-top:0; }
+.notes-markdown > .note-client-line { padding-inline-end:0; }
+.notes-bottom { margin-top:auto; display:flex; align-items:center; gap:.5rem; }
+.notes-bottom > .notes-footer { flex:1; min-width:0; }
+.notes-main-actions { flex:none; }
 .notes-title-input { font:inherit; color:inherit; background:transparent; border-color:transparent; padding:.25rem 0; }
 .notes-title-input:focus { padding-inline:.5rem; }
 .notes-layout { grid-template-rows:minmax(0,1fr); height:max(0px,calc(var(--notes-editor-height,32rem) - var(--workspace-content-gap))); min-height:0; }
@@ -65,15 +65,14 @@ body:has(#workspace[data-view=notes]:not([hidden])) {
 @media(max-width:1050px) {
   .notes-layout { position:relative; --notes-right-track:0px; --notes-right-separator:0px; }
   .notes-contents-resize { display:none; }
-  .notes-contents { grid-column:auto; grid-row:auto; position:absolute; z-index:3; inset:0 0 0 auto; width:min(85%,22rem); box-shadow:0 .25rem 1rem #0003; background:var(--bs-body-bg); }
+  /* Leave the sidebar controls below the drawers available to close them. */
+  .notes-contents { grid-column:auto; grid-row:auto; position:absolute; z-index:3; inset:0 0 4rem auto; width:min(85%,22rem); box-shadow:0 .25rem 1rem #0003; background:var(--bs-body-bg); }
 }
 @media(max-width:760px) {
-  .notes-heading { grid-template-columns:auto minmax(0,1fr); gap:.5rem; }
-  .notes-main-actions { grid-column:1 / -1; }
   .notes-main-actions .icon-button { min-width:2.25rem; min-height:2.25rem; padding:.3rem; }
   .notes-layout { --notes-left-track:0px; --notes-left-separator:0px; }
   .notes-resize { display:none; }
-  .notes-sidebar { grid-column:auto; grid-row:auto; position:absolute; z-index:2; inset:0 auto 0 0; width:min(85%,22rem); box-shadow:0 .25rem 1rem #0003; background:var(--bs-body-bg); }
+  .notes-sidebar { grid-column:auto; grid-row:auto; position:absolute; z-index:2; inset:0 auto 4rem 0; width:min(85%,22rem); box-shadow:0 .25rem 1rem #0003; background:var(--bs-body-bg); }
 }
 
 .notes-image-preview { flex:1; min-height:0; overflow:auto; text-align:center; }
@@ -96,7 +95,7 @@ body:has(#workspace[data-view=notes]:not([hidden])) {
 
 .titlebar-notes-search { display:flex; flex:0 1 22rem; min-width:8rem; gap:.25rem; margin:0; }
 .titlebar-notes-search input { min-width:0; margin:0; }
-.notes-search-panel { position:fixed; inset:0 0 0 auto; z-index:1035; width:min(30rem,100vw); display:flex; flex-direction:column; gap:.75rem; padding:1rem; border-inline-start:1px solid var(--bs-border-color); background:var(--bs-body-bg); color:var(--bs-body-color); box-shadow:var(--bs-box-shadow-lg); }
+.notes-search-panel { position:fixed; inset:0 0 4rem auto; z-index:1035; width:min(30rem,100vw); display:flex; flex-direction:column; gap:.75rem; padding:1rem; border-inline-start:1px solid var(--bs-border-color); background:var(--bs-body-bg); color:var(--bs-body-color); box-shadow:var(--bs-box-shadow-lg); }
 .notes-search-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 .notes-search-heading h2 { margin:0; font-size:1.25rem; }
 body:has(#workspace-shell[data-navigation=side]:not([hidden])) .notes-search-panel { inset-block-end:var(--workspace-nav-height); }
