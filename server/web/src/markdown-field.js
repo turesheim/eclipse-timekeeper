@@ -1,3 +1,4 @@
+import {highlightPicker} from './markdown-highlight-picker.js';
 import {snippetAt,sourceSnippetAt} from './snippets.js';
 import {NoteBookmark} from './note-bookmark.js';
 import {NoteClient} from './note-client.js';
@@ -123,7 +124,10 @@ export class MarkdownField {
       this.formatMenu.append(choice);
     }
     this.bindFormattingMenu(this.formatTrigger,this.formatMenu);
-    this.tools.append(this.formatTrigger);
+    this.highlightTrigger=iconButton(button(),'highlighter',t('markdown.highlight_color'));
+    this.highlightTrigger.append(icon('down'));
+    this.highlightPicker=highlightPicker(this,this.highlightTrigger,prefix+'-highlight-menu');
+    this.tools.append(this.formatTrigger,this.highlightTrigger);
     for(const [name,glyph] of [
       ['code_block','code-square'],
       ['link','link-45deg'],['quote','quote'],['table','table'],['hr','hr']
@@ -334,7 +338,10 @@ export class MarkdownField {
       }
     });
   }
-  closeFormatMenu(){if(this.formatMenu.matches(':popover-open'))this.formatMenu.hidePopover();}
+  closeFormatMenu(){
+    this.highlightPicker.close();
+    if(this.formatMenu.matches(':popover-open'))this.formatMenu.hidePopover();
+  }
   closeCalloutMenu(){if(this.calloutMenu.matches(':popover-open'))this.calloutMenu.hidePopover();}
   closeListMenu(){if(this.listMenu.matches(':popover-open'))this.listMenu.hidePopover();}
   controls(){
@@ -346,6 +353,7 @@ export class MarkdownField {
     for(const choice of this.blockMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
     for(const choice of this.listMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
     for(const choice of this.formatMenu.children)choice.disabled=this.readOnly||this.loading||fragmentFocus;
+    if(!this.editor?.highlightColor)this.highlightTrigger.disabled=true;
     if(this.readOnly||this.loading||this.rich.hidden||fragmentFocus){this.closeBlockMenu();this.closeListMenu();this.closeCalloutMenu();this.closeFormatMenu();}
     this.tools.hidden=this.rich.hidden||this.readOnly;
     this.formatted.disabled=this.loading;this.source.disabled=this.loading;this.onState?.();

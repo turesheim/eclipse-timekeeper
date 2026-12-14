@@ -1,3 +1,4 @@
+import {highlightColor} from './markdown-highlight.js';
 import {emojiSuggestions} from './emoji.js';
 import {wikiReference} from './wiki-links.js';
 import {revisionDiff} from './revision-diff.js';
@@ -92,6 +93,10 @@ export function buildExperience(field){
     f.historyButton.disabled=!f.resources?.revisions;
     f.syncActions();
     for(const button of f.tools.children){const name=button.dataset.command;if(name)button.setAttribute('aria-pressed',String(!!f.editor?.active(name)));}
+    const color=f.editor?.highlightColor?.();
+    const sample=highlightColor(color)||'yellow';
+    f.highlightTrigger.style.boxShadow='inset 0 -4px '+sample;
+    f.highlightTrigger.classList.toggle('active',color!==undefined);
     for(const choice of f.formatMenu.querySelectorAll('[role=menuitemcheckbox]'))choice.setAttribute('aria-checked',String(!!f.editor?.active(choice.dataset.command)));
     const tableKeys=!!f.editor?.context().table&&!f.readOnly&&!f.loading;
     if(f.tableButton.dataset.tableKeys!==String(tableKeys)){

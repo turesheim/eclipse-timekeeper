@@ -1,3 +1,4 @@
+import {highlightColor} from '../src/markdown-highlight.js';
 export {markdownOutline} from './markdown-outline.js';
 import {emojiPlugin} from './emoji.js';
 import {inlineStyles,inlineStyleCommands} from './inline-styles.js';
@@ -74,9 +75,9 @@ const semantic=value=>{
   // Inline format order does not change the text's meaning. ProseMirror keeps
   // one mark order, while authored Markdown may nest these marks either way.
   if(value&&inlineFormatting.has(value.type)){
-    const marks=[value.type];let leaf=value;
-    while(leaf.children?.length===1&&inlineFormatting.has(leaf.children[0].type)){leaf=leaf.children[0];marks.push(leaf.type);}
-    if(marks.length>1&&marks.some(name=>['highlight','underline','subscript','superscript'].includes(name)))return {type:'inlineFormatting',marks:marks.sort(),children:semantic(leaf.children)};
+    const marks=[value.type];let leaf=value,color=value.color;
+    while(leaf.children?.length===1&&inlineFormatting.has(leaf.children[0].type)){leaf=leaf.children[0];marks.push(leaf.type);color??=leaf.color;}
+    if(marks.length>1&&marks.some(name=>['highlight','underline','subscript','superscript'].includes(name)))return {type:'inlineFormatting',marks:marks.sort(),color,children:semantic(leaf.children)};
   }
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>!['position','spread'].includes(key)).sort(([left],[right])=>left<right?-1:left>right?1:0).map(([key,entry])=>[key,semantic(entry)]));
   return typeof value==='string'?value.replace(/\r\n?/g,'\n'):value;
@@ -319,9 +320,40 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
       }
       code.setReadOnly();for(const checkbox of root.querySelectorAll('input[type=checkbox]'))checkbox.disabled=readOnly;for(const text of root.querySelectorAll('.markdown-source-fragment textarea,.markdown-callout input'))text.readOnly=readOnly;
     };
+    const selectedHighlight=()=>{
+      const {selection,storedMarks,schema}=view.state;
+      if(selection.empty)return schema.marks.highlight.isInSet(storedMarks||selection.$from.marks());
+      const start=selection.$from.parent.inlineContent?selection.$from:TextSelection.near(selection.$from).$from;
+      return schema.marks.highlight.isInSet(start.nodeAfter?.marks||[]);
+    };
     const command=(name,payload,focus=true)=>{
       if(readOnly||root.contains(document.activeElement)&&document.activeElement.closest?.('.markdown-source-fragment'))return false;
-      if(name==='callout'){
+      if(name==='highlight_color'){
+        if(payload!==null&&payload!==''&&!highlightColor(payload))return false;
+        const {selection,schema,tr}=view.state,type=schema.marks.highlight,active=selectedHighlight();
+        const mark=payload===null?null:type.create({color:payload||null});
+        let {from,to}=selection;
+        if(selection.empty&&active){
+          // Include differently formatted runs within the same highlight.
+          const {$from}=selection;
+          from=to=$from.pos;
+          while(from>$from.start()){
+            const node=tr.doc.resolve(from).nodeBefore;
+            if(!active.isInSet(node.marks))break;
+            from-=node.nodeSize;
+          }
+          while(to<$from.end()){
+            const node=tr.doc.resolve(to).nodeAfter;
+            if(!active.isInSet(node.marks))break;
+            to+=node.nodeSize;
+          }
+        }
+        if(from===to){
+          if(mark)tr.addStoredMark(mark);else tr.removeStoredMark(type);
+        }else if(mark)tr.addMark(from,to,mark);
+        else tr.removeMark(from,to,type);
+        view.dispatch(closeHistory(tr));
+      }else if(name==='callout'){
         if(!calloutIcons.has(payload))return false;
         const marker='[!'+payload.toUpperCase()+']';
         if(!wrapIn(view.state.schema.nodes.callout,{marker})(view.state,view.dispatch))return false;
@@ -454,7 +486,8 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
         const rect=view.coordsAtPos(position);
         return {position,left:rect.left,top:rect.top,height:rect.bottom-rect.top};
       },
-      active:name=>{const type=view.state.schema.marks[{bold:'strong',italic:'emphasis',strike:'strike_through',inline_code:'inlineCode',link:'link'}[name]||name];return !!type&&!!type.isInSet(view.state.storedMarks||view.state.selection.$from.marks());},
+      highlightColor:()=>selectedHighlight()?.attrs.color,
+      active:name=>{if(name==='highlight')return !!selectedHighlight();const type=view.state.schema.marks[{bold:'strong',italic:'emphasis',strike:'strike_through',inline_code:'inlineCode',link:'link'}[name]||name];return !!type&&!!type.isInSet(view.state.storedMarks||view.state.selection.$from.marks());},
       outline:()=>{const values=[];view.state.doc.descendants((node,pos)=>{if(node.type.name==='heading')values.push({text:node.textContent,level:node.attrs.level,pos,anchor:headingAnchor(node.textContent)});});return values;},
       scrollTo:(position)=>{view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(Math.min(position+1,view.state.doc.content.size)))).scrollIntoView());view.focus();},
       slash:()=>{const {$from,empty}=view.state.selection;if(!empty||$from.parent.type.name!=='paragraph')return null;const match=/^\/([\w-]*)$/.exec($from.parent.textBetween(0,$from.parentOffset));return match?{query:match[1],from:$from.start(),to:$from.pos}:null;},

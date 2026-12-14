@@ -9,7 +9,25 @@ function construct(name,marker,size){
     function open(code){
       if(opening<size){if(code!==marker)return nok(code);opening++;effects.consume(code);return open;}
       if(code===marker||code===null||code<0||/\s/.test(String.fromCodePoint(code)))return nok(code);
-      effects.exit(name+'Sequence');effects.enter('chunkText',{contentType:'text'});return body(code);
+      effects.exit(name+'Sequence');
+      if(name==='highlight'&&code===123)return effects.attempt({tokenize:color},content,content)(code);
+      return content(code);
+    }
+    // Consume the optional prefix before parsing phrasing so braces, CSS and
+    // punctuation never become inline formatting or shift source positions.
+    function color(inner,accepted,rejected){
+      let count=0;return step;
+      function step(code){
+        if(code===null||code<0||code===61||count++>65536)return rejected(code);
+        if(count===1)inner.enter('highlightColor');
+        inner.consume(code);
+        if(code!==125)return step;
+        inner.exit('highlightColor');return after;
+      }
+      function after(code){return code===61||code===null||code<0?rejected(code):accepted(code);}
+    }
+    function content(code){
+      effects.enter('chunkText',{contentType:'text'});return body(code);
     }
     function body(code){
       if(code===null||code<0||code===10||code===13||length++>65536)return nok(code);
@@ -28,7 +46,21 @@ function construct(name,marker,size){
       function step(code){
         if(!count)inner.exit('chunkText');
         if(count<size){if(code!==marker)return rejected(code);if(!count)inner.enter(name+'Sequence');count++;inner.consume(code);return step;}
-        if(code===marker)return rejected(code);inner.exit(name+'Sequence');inner.exit(name);return closed(code);
+        if(code!==marker)return finish(code);
+        // A recolored substring creates adjacent marks (four equals).
+        return name==='highlight'?inner.check({tokenize:adjacent},finish,rejected)(code):rejected(code);
+      }
+      function adjacent(check,yes,no){
+        let remaining=size;
+        return next;
+        function next(code){
+          if(!remaining)return code!==marker&&code!==null&&code>=0?yes(code):no(code);
+          if(code!==marker)return no(code);
+          remaining--;check.consume(code);return next;
+        }
+      }
+      function finish(code){
+        inner.exit(name+'Sequence');inner.exit(name);return closed(code);
       }
     }
     function done(code){return ok(code);}
@@ -43,9 +75,11 @@ export function remarkInlineStyles(){
     exit[name]=function(token){this.exit(token);};
     handlers[name]=(node,_parent,state,info)=>{
       const delimiter=String.fromCodePoint(marker).repeat(size),leave=state.enter(name);
-      const value=delimiter+state.containerPhrasing(node,{...info,before:delimiter,after:delimiter})+delimiter;leave();return value;
+      const prefix=node.color==null?'':'{'+node.color+'}';
+      const value=delimiter+prefix+state.containerPhrasing(node,{...info,before:prefix?'}':delimiter,after:delimiter})+delimiter;leave();return value;
     };
   }
+  exit.highlightColor=function(token){this.stack.at(-1).color=this.sliceSerialize(token).slice(1,-1);};
   handlers.underline=(node,_parent,state,info)=>'<u>'+state.containerPhrasing(node,{...info,before:'>',after:'<'})+'</u>';
   (data.micromarkExtensions??=[]).push({text});
   (data.fromMarkdownExtensions??=[]).push({enter,exit});
