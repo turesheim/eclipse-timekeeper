@@ -310,7 +310,12 @@ for(const path of ['Notes/Project.md','journal/2026-W45.md'])test('Notes toolbar
   await expect(root.getByRole('menuitem',{name:/seasonal|forecast/i})).toHaveCount(0);
   await root.getByRole('menuitem',{name:'Add banner image',exact:true}).click();
   const picker=page.getByRole('dialog',{name:'Change banner image'});
-  await picker.getByLabel('Existing vault image').selectOption('Images/Project cover.png');
+  const search=picker.getByLabel('Find a vault image'),images=picker.getByRole('listbox',{name:'Existing vault image'});
+  await search.fill('no such file');
+  await expect(images.getByRole('option')).toHaveText(['No matching images']);
+  await search.fill('images/project');
+  await expect(images.getByRole('option',{name:'Images/Project cover.png'})).toBeVisible();
+  await images.selectOption('Images/Project cover.png');
   await picker.getByRole('button',{name:'Save banner',exact:true}).click();
   await expectBanner(root,'50% 50%');
   await dailyTool(root,'Change banner image');

@@ -1984,6 +1984,7 @@
   "daily_banner.upload": "Last opp et lokalt bilde",
   "daily_banner.search": "Finn et bilde i hvelvet",
   "daily_banner.existing": "Eksisterende bilde i hvelvet",
+  "daily_banner.no_images": "Ingen bilder samsvarer",
   "daily_banner.choose": "Velg et bilde",
   "daily_banner.crop_x": "Horisontal beskjæring",
   "daily_banner.crop_y": "Vertikal beskjæring",

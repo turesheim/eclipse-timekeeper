@@ -181,3 +181,25 @@ test('document completion narrows Unicode-equivalent titles and paths while excl
   const session={request:async path=>({data:path==='/notes'?collection():{items:entries}})},resources=vaultEditorResources(()=>session,()=> 'Notes/current.md');
   assert.deepEqual((await resources.complete('CAFE\u0301')).map(entry=>entry.id),['title']);assert.deepEqual((await resources.complete('BLA\u030aBÆR')).map(entry=>entry.id),['path']);
 });
+
+test('banner search finds nested images beyond the first page of matching attachments',async()=>{
+  const first=Array.from({length:30},(_,i)=>({kind:'BINARY',path:'Project/'+i+'.pdf'}));
+  const second=[
+    {kind:'BINARY',path:'Project/Café/Cover.PNG'},
+    {kind:'ASSET',path:'Project/Café/Map.webp'},
+    {kind:'BINARY',path:'Project/Café/Deleted.png',deleted:true},
+    {kind:'FOLDER',path:'Project/Café/Folder.jpg'}
+  ];
+  const session={request:async(path,options)=>{
+    if(path==='/notes')return {data:{...collection(),limits:{pageSize:30}}};
+    assert.equal(options.etag,'snapshot');
+    const offset=new URL(path,'https://example.invalid').searchParams.get('offset');
+    return {data:offset==='0'?{items:first,nextOffset:30}:{items:second}};
+  }};
+  const resources=vaultEditorResources(()=>session,()=> 'Notes/current.md');
+  const paths=async query=>(await resources.bannerImages(query)).map(entry=>entry.path);
+  assert.deepEqual(await paths('Project'),['Project/Café/Cover.PNG','Project/Café/Map.webp']);
+  assert.deepEqual(await paths(' cafe\u0301/cov '),['Project/Café/Cover.PNG']);
+  assert.deepEqual(await paths('missing'),[]);
+  assert.equal((await resources.complete('Project',{assetsOnly:true})).length,30);
+});

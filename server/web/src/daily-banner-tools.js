@@ -68,7 +68,7 @@ function chooseImage(f,context,active){
     const dialog=node('dialog',undefined,'app-dialog banner-image-dialog shadow-lg'),title=node('h2',t('daily_banner.change'));title.id='banner-title-'+crypto.randomUUID();dialog.setAttribute('aria-labelledby',title.id);
     const makeField=(key,input)=>{const label=node('label',t('daily_banner.'+key));input.classList.add('form-control');label.append(input);dialog.append(label);return input;};
     dialog.append(title);const file=makeField('upload',node('input'));file.type='file';file.accept='image/png,image/jpeg,image/gif,image/webp';
-    const search=makeField('search',node('input'));search.type='search';const select=makeField('existing',node('select'));select.append(new Option(t('daily_banner.choose'),''));
+    const search=makeField('search',node('input'));search.type='search';const select=makeField('existing',node('select'));select.size=4;select.append(new Option(t('daily_banner.choose'),''));
     const preview=node('div',undefined,'markdown-banner banner-image-preview');preview.setAttribute('aria-hidden','true');dialog.append(preview);
     const crop=axis=>{const value=makeField('crop_'+axis,node('input'));value.type='range';value.min='0';value.max='1';value.step='.01';value.value=String(bannerMetadata(splitMarkdown(context.text).frontmatter)?.[axis]??.5);return value;};
     const x=crop('x'),y=crop('y'),error=node('p','','alert alert-danger');error.hidden=true;error.setAttribute('role','alert');dialog.append(error);
@@ -76,7 +76,23 @@ function chooseImage(f,context,active){
     let shown,sequence=0;const position=()=>{if(shown)shown.dom.style.objectPosition=x.value*100+'% '+y.value*100+'%';};
     const paint=()=>{shown?.destroy();shown=null;preview.replaceChildren();if(file.files?.[0]){const picked=file.files[0];shown=imagePreview({alt:'',load:async()=>picked});}else if(select.value)shown=f.resources.wikiImage(select.value,'');if(shown)preview.append(shown.dom);position();save.disabled=!shown;};
     x.addEventListener('input',position);y.addEventListener('input',position);file.addEventListener('change',()=>{if(file.files?.[0])select.value='';paint();});select.addEventListener('change',()=>{file.value='';paint();});
-    const lookup=async()=>{const current=++sequence;try{const entries=await f.resources.complete(search.value,{assetsOnly:true});if(!active()||current!==sequence||!dialog.open)return;const selected=select.value;select.replaceChildren(new Option(t('daily_banner.choose'),''));for(const entry of entries.filter(entry=>/\.(png|jpe?g|gif|webp)$/i.test(entry.path)))select.append(new Option(entry.path,entry.path));if(selected&&!entries.some(entry=>entry.path===selected))select.append(new Option(selected,selected));select.value=selected;}catch(failure){if(active()&&dialog.open){error.hidden=false;error.textContent=failure.message;}}};
+    const lookup=async()=>{
+      const current=++sequence,query=search.value.trim();
+      const valid=()=>active()&&current===sequence&&dialog.open;
+      select.setAttribute('aria-busy','true');error.hidden=true;
+      try{
+        const entries=await f.resources.bannerImages(query);if(!valid())return;
+        const selected=select.value,paths=entries.map(entry=>entry.path);
+        // Keep an imported short reference available until the user narrows the list.
+        if(!query&&selected&&!paths.includes(selected))paths.push(selected);
+        const options=document.createDocumentFragment();
+        options.append(new Option(t(paths.length?'daily_banner.choose':'daily_banner.no_images'),''));
+        for(const path of paths)options.append(new Option(path,path));
+        select.replaceChildren(options);select.value=paths.includes(selected)?selected:'';
+        if(selected!==select.value)paint();
+      }catch(failure){if(valid()){error.hidden=false;error.textContent=failure.message;}}
+      finally{if(valid())select.removeAttribute('aria-busy');}
+    };
     search.addEventListener('input',()=>void lookup());const original=bannerMetadata(splitMarkdown(context.text).frontmatter);if(original){select.append(new Option(original.reference,original.reference));select.value=original.reference;}
     let result=null;cancel.addEventListener('click',()=>dialog.close());save.addEventListener('click',()=>{
       const picked=file.files?.[0],extension=picked?.name.split('.').at(-1).toLowerCase();
