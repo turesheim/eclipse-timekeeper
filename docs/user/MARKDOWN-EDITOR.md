@@ -104,8 +104,8 @@ Code and escaped delimiters remain literal, and source mode retains the Markdown
 
 For a custom background, select text or place the caret inside a highlight.
 Open **Highlight color** on the toolbar and choose **Yellow (default)**, **Red**,
-**Green**, **Blue** or **Custom CSS color**. Yellow uses plain `==text==` and
-follows the active theme. **Remove highlight**
+**Green**, **Blue** or **Custom CSS color**. All four presets use subtle backgrounds
+that follow the active theme. Yellow uses plain `==text==`. **Remove highlight**
 keeps the text and its other formatting.
 
 In source mode, put the color in braces immediately after the opening delimiter.

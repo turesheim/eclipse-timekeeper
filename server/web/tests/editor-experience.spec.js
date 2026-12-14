@@ -659,6 +659,35 @@ test('rich and task highlights preserve colors, fallback safely and adapt to bot
   expect(await source(page)).toBe(saved);
 });
 
+test('highlight presets use the same subtle palette in notes, task previews and the picker',async({page})=>{
+  const value='==Yellow== =={red}Red== =={GREEN}Green== =={blue}Blue==';
+  await field(page,value);
+  await page.evaluate(async value=>{
+    const {renderMarkdown}=await import('/web/assets/milkdown/markdown-preview.js');
+    const task=document.createElement('section');task.id='task-preview';
+    task.append(renderMarkdown(value,{inline:true}));document.body.append(task);
+  },value);
+  const host=page.locator('#experience-field');
+  await host.getByRole('button',{name:'Highlight color',exact:true}).click();
+  for(const dark of [false,true]){
+    const palette=await page.evaluate(dark=>{
+      document.documentElement.dataset.theme=dark?'timekeeper-dark':'timekeeper';
+      document.documentElement.dataset.bsTheme=dark?'dark':'light';
+      const sample=document.createElement('span');document.body.append(sample);
+      const colors=['warning','danger','success','primary'].map(name=>{
+        sample.style.backgroundColor='var(--bs-'+name+'-bg-subtle)';
+        return getComputedStyle(sample).backgroundColor;
+      });
+      sample.remove();return colors;
+    },dark);
+    for(const marks of [host.locator('.ProseMirror mark'),page.locator('#task-preview mark'),host.locator('.markdown-highlight-sample')]){
+      await expect(marks).toHaveCount(4);
+      expect(await marks.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor))).toEqual(palette);
+    }
+  }
+  expect(await page.evaluate(()=>globalThis.field.value())).toBe(value);
+});
+
 test('highlight color picker supports keyboard selection, recoloring, history and removal',async({page})=>{
   await field(page,'Color me');
   const host=page.locator('#experience-field'),rich=host.locator('.ProseMirror'),mark=rich.locator('mark');
