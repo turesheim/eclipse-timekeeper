@@ -76,9 +76,11 @@ export function buildExperience(field){
     if(f.readOnly||f.loading||f.editor?.composing())return null;
     const active=document.activeElement,inside=suggestions.contains(active);
     const rich=f.editor&&(inside||f.rich.contains(active)),plain=!f.editor&&!f.plain.hidden&&(inside||active===f.text);
-    const wiki=rich?f.editor.wikiQuery():plain?source.query():null,slash=rich&&!wiki?f.editor.slash():null,emoji=rich&&!wiki&&!slash?f.editor.emojiQuery():null;
+    const editor=rich?f.editor:plain?source:null;
+    if(!editor)return null;
+    const wiki=editor.wikiQuery(),slash=rich&&!wiki?editor.slash():null,emoji=!wiki&&!slash?editor.emojiQuery():null;
     const range=wiki||slash||emoji;if(!range)return null;
-    return {wiki,slash,emoji,rich,key:[f.generation,rich?'rich':'source',wiki?'wiki':slash?'slash':'emoji',range.from,range.to,range.query,!!wiki?.embed].join('|')};
+    return {wiki,slash,emoji,editor,key:[f.generation,rich?'rich':'source',wiki?'wiki':slash?'slash':'emoji',range.from,range.to,range.query,!!wiki?.embed].join('|')};
   };
   const place=()=>{
     const rich=f.editor?.selectionRect(),native=!f.editor?f.caret?.sourceRect(f.text):null,rect=rich||(native?{left:native.left,top:native.top,bottom:native.top+native.height}:null);if(!rect)return;
@@ -113,9 +115,8 @@ export function buildExperience(field){
       button.addEventListener('focus',()=>{for(const choice of suggestions.children)choice.setAttribute('aria-selected',String(choice===button));});
       button.addEventListener('click',()=>{if(!valid())return;f.dismissSuggestions();run();});suggestions.append(button);
     };
-    const {wiki,slash,emoji}=state;
-    suggestions.classList.toggle('markdown-wiki-suggestions',!!wiki);
-    if(emoji)for(const {name,emoji:character}of emojiSuggestions(emoji.query))add(character+' :'+name+':',()=>f.editor.insertEmoji(emoji,name));
+    const {wiki,slash,emoji,editor}=state;
+    if(emoji)for(const {name,emoji:character}of emojiSuggestions(emoji.query))add(character+' :'+name+':',()=>editor.insertEmoji(emoji,name));
     if(slash)for(const name of ['heading','list','ordered','tasks','quote','code_block','table','hr'])if(t('markdown.'+name).toLocaleLowerCase().includes(slash.query.toLocaleLowerCase()))add(t('markdown.'+name),()=>f.editor.replaceSlash(name));
     if(wiki&&f.resources?.complete){
       // Open immediately so Escape can also cancel a slow vault lookup.
@@ -124,8 +125,8 @@ export function buildExperience(field){
         if(!valid())return;
         clearSuggestions();
         for(const entry of entries)add(entry.title?noteTitle(entry)+' · '+entry.path:entry.path,()=>{
-          const path=entry.path.replace(/\.md$/i,'');
-          if(state.rich)f.editor.insertWiki(wiki,path);else source.insert(wiki,path);
+          const path=wiki.embed?entry.path:entry.path.replace(/\.md$/i,'');
+          editor.insertWiki(wiki,path);
         });
         suggestions.hidden=!suggestions.children.length;if(!suggestions.hidden)place();
       }).catch(()=>{if(valid())clearSuggestions();});
@@ -135,9 +136,10 @@ export function buildExperience(field){
   f.rich.addEventListener('compositionend',()=>queueMicrotask(()=>f.updateExperience()));
   const editorKeys=event=>{
     if(event.isComposing||suggestions.hidden)return;
-    if(event.key==='ArrowDown'){
-      const first=suggestions.querySelector('button');if(!first)return;
-      event.preventDefault();event.stopPropagation();first.focus();
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      const choice=event.key==='ArrowDown'?suggestions.firstElementChild:suggestions.lastElementChild;
+      if(!choice?.matches('button'))return;
+      event.preventDefault();event.stopPropagation();choice.focus();
     }
     else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();f.dismissSuggestions();if(!f.editor)f.escapeTab=true;f.focus();}
   };

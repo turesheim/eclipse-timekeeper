@@ -1,0 +1,35 @@
+import {chromium,expect} from '@playwright/test';
+import {captureScreenshot} from './tests/screenshots.js';
+import {resolve} from 'node:path';
+const browser=await chromium.launch();
+for(const version of ['before','after'])for(const [kind,trigger] of [['emoji',':'],['file','![['],['document','[[']]){
+ const page=await browser.newPage({viewport:{width:960,height:520},locale:'en-GB',colorScheme:'light'});
+ page.on('pageerror',e=>console.log(e.message));
+ const root=resolve(version==='before'?'../../baseline/server/web/src':'src');
+ await page.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if(u.origin!=='http://localhost'||!u.pathname.startsWith('/web/'))return route.fulfill({status:404,body:''});
+   if(u.pathname==='/web/capture.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta charset="utf-8"><link rel="stylesheet" href="/web/typography.css"><link rel="stylesheet" href="/web/assets/bootstrap/bootstrap.min.css"><link rel="stylesheet" href="/web/assets/bootstrap-icons/bootstrap-icons.min.css"><link rel="stylesheet" href="/web/style.css"><link rel="stylesheet" href="/web/themes.css"><link rel="stylesheet" href="/web/markdown.css"><body><main class="m-3"></main></body></html>'});
+   const file=resolve(root,u.pathname.slice(5));
+   if(!file.startsWith(root+'/'))return route.abort();
+   try{await route.fulfill({path:file})}catch{await route.abort()}
+ });
+ await page.goto('http://localhost/web/capture.html',{waitUntil:'domcontentloaded'}).catch(()=>{});
+ await page.evaluate(async()=>{
+   const {MarkdownField}=await import('/web/markdown-field.js');
+   const {vaultEditorResources}=await import('/web/vault-editor-resources.js');
+   const items=['Assets/Design.pdf','Assets/Mockup.png','Archive/Design.md','Notes/Design.md','Notes/Research.md'].map(path=>({path,kind:path.endsWith('.md')?'MARKDOWN':'BINARY'}));
+   const session={request:async path=>({data:path==='/notes'?{limits:{pageSize:200},snapshot:'demo'}:{items}})};
+   const field=globalThis.field=new MarkdownField(document.querySelector('main'),()=>{},()=>{},'example',undefined,vaultEditorResources(()=>session,()=>'Notes/Planning.md'));
+   field.setValue('See');field.setReadOnly(false);await field.showFormatted();
+   await document.fonts.ready;
+ });
+ const rich=page.locator('.ProseMirror');
+ await rich.click();await page.mouse.move(0,0);await page.keyboard.press('End');await page.keyboard.type(' '+trigger);
+ const options=page.locator('.markdown-suggestions button');
+ if(version==='before'&&kind==='emoji')await expect(options).toHaveCount(0);
+ else {await expect(options.first()).toBeVisible();await page.keyboard.press('ArrowDown');await expect(options.first()).toBeFocused();}
+ await captureScreenshot(page,{path:version+'-'+kind+'.png',animations:'disabled',caret:'hide'});
+ await page.close();
+}
+await browser.close();

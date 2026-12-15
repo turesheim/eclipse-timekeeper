@@ -3,7 +3,7 @@ export {markdownOutline} from './markdown-outline.js';
 import {emojiPlugin} from './emoji.js';
 import {inlineStyles,inlineStyleCommands} from './inline-styles.js';
 import {markRule} from '@milkdown/kit/prose';
-import {emojiFor} from '../src/emoji.js';
+import {emojiCompletion,emojiFor} from '../src/emoji.js';
 import {cursorMap} from './cursor-map.js';
 import {trackedDocument} from './tracked-document.js';
 import {closeHistory} from '@milkdown/kit/prose/history';
@@ -439,6 +439,12 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
       // needs exact serialization, e.g. returning to a saved state after a mode switch.
       return !!comparisonDocument&&current.content.eq(comparisonDocument.content)&&markdown()===text;
     };
+    const completion=lookup=>{
+      const {$from,empty}=view.state.selection;
+      if(!empty||$from.parent.type.spec.code||(view.state.storedMarks||$from.marks()).some(mark=>['inlineCode','link'].includes(mark.type.name)))return null;
+      const range=lookup($from.parent.textBetween(0,$from.parent.content.size,'','\ufffc'),$from.parentOffset);
+      return range?{...range,from:$from.start()+range.from,to:$from.start()+range.to}:null;
+    };
     setReadOnly(readOnly);
     return {
       markdown,
@@ -492,9 +498,8 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
       scrollTo:(position)=>{view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(Math.min(position+1,view.state.doc.content.size)))).scrollIntoView());view.focus();},
       slash:()=>{const {$from,empty}=view.state.selection;if(!empty||$from.parent.type.name!=='paragraph')return null;const match=/^\/([\w-]*)$/.exec($from.parent.textBetween(0,$from.parentOffset));return match?{query:match[1],from:$from.start(),to:$from.pos}:null;},
       replaceSlash:(name,payload)=>{const {$from}=view.state.selection;view.dispatch(view.state.tr.delete($from.start(),$from.pos));return command(name,payload);},
-      wikiQuery:()=>{const {$from,empty}=view.state.selection;if(!empty||$from.parent.type.spec.code||$from.marks().some(mark=>['inlineCode','link'].includes(mark.type.name)))return null;
-        const range=wikiCompletion($from.parent.textBetween(0,$from.parent.content.size,'','\ufffc'),$from.parentOffset);return range?{...range,from:$from.start()+range.from,to:$from.start()+range.to}:null;},
-      emojiQuery:()=>{const {$from,empty}=view.state.selection;if(!empty||$from.parent.type.spec.code||$from.marks().some(mark=>['inlineCode','link'].includes(mark.type.name)))return null;const match=/(?:^|\s):([a-z0-9_+-]{1,40})$/.exec($from.parent.textBetween(0,$from.parentOffset));return match?{query:match[1],from:$from.pos-match[1].length-1,to:$from.pos}:null;},
+      wikiQuery:()=>completion(wikiCompletion),
+      emojiQuery:()=>completion(emojiCompletion),
       insertEmoji:(range,name)=>{if(readOnly||!emojiFor(name))return false;view.dispatch(view.state.tr.replaceWith(range.from,range.to,view.state.schema.nodes.emoji_shortcode.create({name})));view.focus();return true;},
       insertWiki:(range,path)=>{if(readOnly)return false;view.dispatch(view.state.tr.replaceWith(range.from,range.to,view.state.schema.nodes.vault_wikilink.create({value:path,embed:!!range.embed})));view.focus();return true;},
       headingLevel:()=>{

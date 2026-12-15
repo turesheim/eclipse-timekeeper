@@ -488,6 +488,36 @@ test('completion choices keep readable rows and scroll to keyboard selection on 
 });
 
 
+for(const formatted of [true,false])test('emoji, file and document suggestions share controls and appearance in '+(formatted?'Formatted':'Markdown source'),async({page})=>{
+  const catalog=['Assets/Design.pdf','Assets/Plan.pdf','Notes/Design.md','Notes/Plan.md'].map(path=>({path,kind:path.endsWith('.md')?'MARKDOWN':'BINARY'}));
+  await field(page,'',formatted,catalog);
+  await page.evaluate(async items=>{
+    const {vaultEditorResources}=await import('/web/vault-editor-resources.js');
+    const session={request:async path=>({data:path==='/notes'?{limits:{pageSize:200},snapshot:'fixture'}:{items}})};
+    globalThis.field.resources.complete=vaultEditorResources(()=>session).complete;
+  },catalog);
+  const edit=page.locator(formatted?'#experience-formatted .ProseMirror':'#experience-body');
+  const list=page.locator('#experience-field .markdown-suggestions'),choices=list.getByRole('option');
+  const value=()=>page.evaluate(()=>globalThis.field.value().trim());
+  await edit.click();await page.mouse.move(0,0);
+  let appearance,expected='';
+  for(const [trigger,query,target] of [[':','rocket',':rocket:'],['![[','Design','![[Assets/Design.pdf]]'],['[[','Design','[[Notes/Design]]']]){
+    await page.keyboard.type(trigger);await expect(choices.first()).toBeVisible();
+    const style=await choices.first().evaluate(node=>{
+      const {font,padding,color,backgroundColor,whiteSpace}=getComputedStyle(node);
+      return {font,padding,color,backgroundColor,whiteSpace};
+    });
+    appearance??=style;expect(style).toEqual(appearance);
+    await page.keyboard.press('ArrowUp');await expect(choices.last()).toBeFocused();
+    await page.keyboard.press('Escape');await expect(list).toBeHidden();await expect(edit).toBeFocused();
+    await page.keyboard.type(query);await expect(choices).toHaveCount(1);
+    await page.keyboard.press('ArrowDown');await expect(choices.first()).toBeFocused();
+    await page.keyboard.press('Enter');await expect(list).toBeHidden();await expect(edit).toBeFocused();
+    expected+=(expected?' ':'')+target;expect(await value()).toBe(expected);
+    await page.keyboard.type(' ');
+  }
+});
+
 test('content assist uses regular text and highlights one choice at a time',async({page})=>{
   const catalog=['Archive/Design.md','Notes/Design.md','Notes/Research.md'].map(path=>({path,kind:'MARKDOWN'}));
   await field(page,'',true,catalog);
