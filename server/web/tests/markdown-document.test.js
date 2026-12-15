@@ -72,10 +72,3 @@ test('completion ranges consume generated closers while source code and escapes 
   for(const value of ['```text\ncode','~~~text\ncode','    code','`code','`one\ntwo','[label](https://example.invalid/','\\','\\['])assert.equal(literalBracketContext(value,value.length),true,value);
   for(const value of ['ordinary text','```text\ncode\n```\nprose','`code` then prose','`one\ntwo` prose','`open\n\nprose','* List item','    * Nested item'])assert.equal(literalBracketContext(value,value.length),false,value);
 });
-
-test('emoji completion starts at a standalone colon and reuses a closing colon',async()=>{
-  const {emojiCompletion}=await import('../src/emoji.js');
-  assert.deepEqual(emojiCompletion(':',1),{query:'',from:0,to:1});
-  assert.deepEqual(emojiCompletion('See :roc: now',8),{query:'roc',from:4,to:9});
-  for(const text of ['Summary:','12:30','https://example.org','\\:smile',':rocket:'])assert.equal(emojiCompletion(text,text.length),null,text);
-});

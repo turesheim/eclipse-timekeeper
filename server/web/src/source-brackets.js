@@ -1,4 +1,3 @@
-import {emojiCompletion} from './emoji.js';
 import {literalBracketContext,wikiCompletion} from './markdown-brackets.js';
 
 /** Native textarea editing, retaining the browser's undo history when supported. */
@@ -35,16 +34,9 @@ export function sourceBrackets(field){
   });
   text.addEventListener('compositionstart',()=>{composing=true;update();});text.addEventListener('compositionend',()=>{composing=false;update();});
   for(const type of ['select','keyup','click','focus','blur','scroll'])text.addEventListener(type,update);
-  const query=lookup=>{
-    if(!allowed()||text.selectionStart!==text.selectionEnd)return null;
-    const range=lookup(text.value,text.selectionStart);
-    return range&&!literalBracketContext(text.value,range.from)?range:null;
-  };
   return {
     reset:()=>{pairs=[];before=null;composing=false;},
-    wikiQuery:()=>query(wikiCompletion),
-    emojiQuery:()=>query(emojiCompletion),
-    insertEmoji:(range,name)=>replace(':'+name+':',range.from,range.to),
-    insertWiki:(range,path)=>replace((range.embed?'!':'')+'[['+path+']]',range.from,range.to)
+    query:()=>{if(!allowed()||text.selectionStart!==text.selectionEnd)return null;const range=wikiCompletion(text.value,text.selectionStart);return range&&!literalBracketContext(text.value,range.from)?range:null;},
+    insert:(range,path)=>replace((range.embed?'!':'')+'[['+path+']]',range.from,range.to)
   };
 }

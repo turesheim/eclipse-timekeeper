@@ -332,13 +332,9 @@ that have not been performed.
 
 ## Emoji shortcodes
 
-In Formatted mode and Markdown source, type `:` at the start of a line or after
-a space for emoji, `![[` for files or `[[` for document links. Keep typing to
-filter the list. Arrow Down selects the first match and Arrow Up selects the
-last. Press Enter or click a match to insert it. Escape keeps what you typed.
-
-Formatted mode displays shortcodes such as `:smile:`, `:rocket:` and `:+1:` as
-Unicode emoji. Shortcodes remain intact
+Type a standard shortcode such as `:smile:`, `:rocket:` or `:+1:` in formatted
+Markdown to show its Unicode emoji. Typing a partial name opens local suggestions;
+use Arrow Down and Enter or choose one with the pointer. Shortcodes remain intact
 in Markdown source and downloads. Escaped colons, code, unknown names and link
 destinations remain literal. Emoji also appear in note headings and navigation.
 The bundled gemoji catalog works without an external emoji service; custom Slack
