@@ -94,7 +94,9 @@ test('Mobile saves quick notes and renders diagrams without loading the Desktop 
   await expect.poll(() => preview.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await journal.press('End');
   await journal.press('Enter');
-  await page.keyboard.insertText('Quick note from Mobile');
+  await page.keyboard.insertText('Quick note from Mobile ');
+  await page.keyboard.type(';dd ');
+  await expect(journal).toContainText(/Quick note from Mobile \d{4}-\d{2}-\d{2}/);
   await expect.poll(async () => {
     const reply = await api('GET', '/day-notes/2026-05-04/content');
     return (await reply.json()).body;

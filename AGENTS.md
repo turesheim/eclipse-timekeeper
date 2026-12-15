@@ -28,6 +28,9 @@ keys remain `timekeeper` for compatibility. See
   materially affects the outcome. Scale planning to the size of the change.
 - Use the relevant `dagsverk-*` skills for implementation or requested reviews.
   Keep reusable instructions concise and grounded in demonstrated needs.
+- Local development requires GitHub CLI 2.99.0 or later. Attach local screenshots
+  directly to PRs with `gh pr create --attach` or `gh pr edit --attach`.
+  Do not commit screenshots or create branches to host them.
 - Follow the pinned stack: Java 21, Python 3.13, Node 24 and the Maven wrapper.
   The web client uses native browser modules and Bootstrap **5.3.8**. The
   installed Bootstrap 6 skills are disabled for this project; using them
