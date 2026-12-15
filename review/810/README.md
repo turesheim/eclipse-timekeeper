@@ -1,6 +1,24 @@
 # Task editor comparisons for #810
 
-Before shows main at 5dad10e7. After shows the PR at 417d140f. Both use the same synthetic tasks in Chromium.
+Before shows main at 5dad10e7. The assignment comparisons show 52a1b264. The layout comparisons show 417d140f. Both use the same synthetic tasks in Chromium.
+
+### Desktop · 1440 × 1000 px · Tasks · English · Light
+
+| Before | After |
+| --- | --- |
+| ![Before · Desktop · Tasks](before-desktop-task-assignments.png) | ![After · Desktop · Tasks](after-desktop-task-assignments.png) |
+
+### Desktop · 1440 × 1000 px · Task details · English · Light
+
+| Before | After |
+| --- | --- |
+| ![Before · Desktop · Task details](before-desktop-task-assignment-details.png) | ![After · Desktop · Task details](after-desktop-task-assignment-details.png) |
+
+### Desktop · 1440 × 1000 px · Task editor · English · Light
+
+| Before | After |
+| --- | --- |
+| ![Before · Desktop · Task editor](before-desktop-task-assignment-editor.png) | ![After · Desktop · Task editor](after-desktop-task-assignment-editor.png) |
 
 ### Desktop · 1440 × 1000 px · Task editor · English · Light
 
