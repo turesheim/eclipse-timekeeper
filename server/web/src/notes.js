@@ -23,7 +23,6 @@ export class NotesView {
   constructor(root,callbacks){
     Object.assign(this,{root,callbacks,generation:0,positions:new Map(),entries:new Map(),children:new Map(),expanded:new Set(),writable:false,sortOrder:'name-asc',expandAllRequested:false});
     this.narrow=matchMedia('(max-width:760px)');
-    this.mainActions=node('div',undefined,'notes-main-actions');this.mainActions.id='notes-main-actions';this.mainActions.setAttribute('role','group');this.mainActions.setAttribute('aria-label',t('today.main_actions'));
     this.documentTitle=node('h2',undefined,'notes-document-title');this.documentTitle.id='notes-document-title';this.titleText=node('span',t('notes.select'));
     this.titleInput=node('input',undefined,'form-control notes-title-input');this.titleInput.type='text';this.titleInput.maxLength=252;this.titleInput.hidden=true;
     this.titleInput.setAttribute('aria-label',t('notes.document_title'));this.titleInput.title=t('notes.title_help');
@@ -92,16 +91,16 @@ export class NotesView {
     for(const [field,key]of [['createdAt','notes.created'],['modifiedAt','notes.modified']]){const label=node('span'),time=node('time');label.append(document.createTextNode(t(key)+' '),time);this.savedDates[field]=time;this.timestamps.append(label);}
     this.documentPath=node('span',undefined,'notes-document-path');this.timestamps.append(this.documentPath);
     const footer=node('div',undefined,'notes-footer');footer.append(this.status,this.timestamps);this.retrySave=action(t('journal.retry_save'),()=>void this.retryCommit());this.retrySave.hidden=true;footer.append(this.retrySave);
-    const bottom=node('div',undefined,'notes-bottom');bottom.append(footer,this.mainActions);
-    this.editor.append(fileTools,this.empty,host,this.preview,bottom);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(this.error,this.layout);
-    this.sidebarActions=new SidebarActions(this.mainActions,root,{left:{panel:this.sidebar,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.contentsRoot,separator:this.contentsResize,collapseOnNarrow:true}},()=>{this.closeSortMenu(false);this.fit();});
+    this.editor.append(fileTools,this.empty,host,this.preview,footer);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(this.error,this.layout);
+    this.sidebarActions=new SidebarActions('notes-main-actions',root,{left:{panel:this.sidebar,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.contentsRoot,separator:this.contentsResize,collapseOnNarrow:true}},()=>{this.closeSortMenu(false);this.fit();});
     this.toggle=this.sidebarActions.items.find(item=>item.side==='left').button;this.toggle.classList.add('notes-drawer-toggle');
     this.dialog=node('dialog',undefined,'app-dialog');this.dialogTitle=node('h2');this.dialogTitle.id='notes-path-title';this.dialog.setAttribute('aria-labelledby',this.dialogTitle.id);
     this.form=node('form');const pathLabel=node('label',t('notes.path'),'form-label');this.pathInput=node('input',undefined,'form-control');this.pathInput.id='notes-path';this.pathInput.required=true;this.pathInput.maxLength=1024;pathLabel.htmlFor=this.pathInput.id;
     this.dialogError=node('p','','alert alert-danger');this.dialogError.hidden=true;this.dialogError.setAttribute('role','alert');
     const buttons=node('div',undefined,'dialog-actions');this.cancel=action(t('ui.cancel'),()=>{if(!this.busy)this.dialog.close();});this.apply=node('button',t('ui.save'),'btn btn-primary');this.apply.type='submit';buttons.append(this.cancel,this.apply);this.form.append(pathLabel,this.pathInput,this.dialogError,buttons);this.dialog.append(this.dialogTitle,this.form);root.append(this.dialog);
     this.dialog.addEventListener('cancel',event=>{if(this.busy)event.preventDefault();});this.form.addEventListener('submit',event=>{event.preventDefault();void this.applyPath();});
-    this.autosave=new DocumentAutosave({dirty:()=>this.dirty(),ready:()=>!!this.session&&this.writable&&!this.busy&&!this.stale&&!this.markdown.loading,save:options=>this.commit(options)});bindDocumentAutosave(this.editor,this.autosave);
+    this.autosave=new DocumentAutosave({dirty:()=>this.dirty(),ready:()=>!!this.session&&this.writable&&!this.busy&&!this.stale&&!this.markdown.loading,save:options=>this.commit(options)});bindDocumentAutosave(this.editor,this.autosave,[this.sidebarActions.group]);
+    this.sidebarActions.group.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
     window.addEventListener('beforeunload',event=>{if(this.dirty()||this.titleDirty()){event.preventDefault();event.returnValue='';}});
     document.addEventListener('timekeeper:notes-changed',()=>{if(this.treePointerPending||this.dragged)this.reloadAfterDrag=true;else{this.info=null;this.folder=null;}this.markdown.bookmark?.refresh();if(this.session)this.callbacks.onChanged?.();});
     this.observer=new ResizeObserver(()=>this.fit());for(const target of [document.documentElement,this.error])this.observer.observe(target);window.addEventListener('resize',()=>this.fit());

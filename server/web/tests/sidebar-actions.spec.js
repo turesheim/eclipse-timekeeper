@@ -12,14 +12,14 @@ async function api(request,method,path,data,headers={}){
   const response=await request.fetch('/api/v1'+path,{method,data,headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`,...headers}});expect(response.ok()).toBe(true);return response;
 }
 
-test('Main actions offer controls only for sidebars present in the view',async({page})=>{
+test('Sidebar controls appear only for sidebars present in the view',async({page})=>{
   await page.setViewportSize({width:1440,height:1000});await signIn(page);
   for(const present of [[],['left'],['right'],['left','right']]){
     await page.evaluate(async sides=>{
       const {SidebarActions}=await import('/web/sidebar-actions.js');
       const layout=document.createElement('section'),host=document.createElement('div'),panes={};layout.id='sidebar-fixture';host.id='fixture-main-actions';host.setAttribute('role','group');host.setAttribute('aria-label','Example main actions');layout.append(host);
       for(const side of sides){const panel=document.createElement('aside');panel.id='fixture-'+side;panel.textContent=side+' content';layout.append(panel);panes[side]={panel};}
-      document.querySelector('main').append(layout);new SidebarActions(host,layout,panes);
+      document.querySelector('main').append(layout);host.append(new SidebarActions(host.id,layout,panes).group);
     },present);
     const fixture=page.locator('#sidebar-fixture'),buttons=fixture.getByRole('button');await expect(buttons).toHaveCount(present.length);
     for(const side of present){
@@ -30,7 +30,37 @@ test('Main actions offer controls only for sidebars present in the view',async({
   }
 });
 
-for(const locale of ['en-GB','nb-NO'])test(`Main actions independently toggle Today sidebars without losing the journal in ${locale}`,async({browser,request})=>{
+test('Search is followed by the active view’s sidebar controls across the full workspace',async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});await signIn(page);
+  const search=page.locator('#titlebar-notes-search button'),buttons=page.locator('#titlebar-sidebars button:visible');
+  for(const view of ['today','notes','tasks','track','calendar','activities']){
+    await navigateView(page,view);
+    const main=await page.locator('#main-content').boundingBox();
+    expect(main.x+main.width).toBeCloseTo(await page.evaluate(()=>document.documentElement.clientWidth),0);
+    expect((await page.locator('#'+view+'-panel').boundingBox()).width).toBeGreaterThan(1600);
+    if(!['today','notes','tasks'].includes(view)){await expect(buttons).toHaveCount(0);continue;}
+    for(const width of [1920,768,320]){
+      await page.setViewportSize({width,height:900});
+      if(view==='today'&&width===320){await expect(buttons).toHaveCount(0);continue;}
+      await expect(buttons).toHaveCount(2);
+      const box=await search.boundingBox();
+      for(const button of await buttons.all()){
+        const bounds=await button.boundingBox();
+        expect(bounds.x).toBeGreaterThanOrEqual(box.x+box.width);
+        expect(bounds.y+bounds.height/2).toBeCloseTo(box.y+box.height/2,0);
+        expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
+        expect(await button.getAttribute('aria-controls')).toMatch(new RegExp('^'+view+'-'));
+      }
+      await search.focus();await page.keyboard.press('Tab');await expect(buttons.first()).toBeFocused();
+    }
+    await page.setViewportSize({width:1920,height:1080});
+  }
+  await navigateView(page,'notes');await page.locator('#account').click();
+  await expect(page.locator('#account-page')).toBeVisible();await expect(buttons).toHaveCount(0);
+  expect((await page.locator('#account-page').boundingBox()).width).toBeGreaterThan(1600);
+});
+
+for(const locale of ['en-GB','nb-NO'])test(`Title bar controls independently toggle Today sidebars without losing the journal in ${locale}`,async({browser,request})=>{
   test.setTimeout(90000);
   const date='2026-07-11',path='/day-notes/'+date+'/content',original=await api(request,'GET',path),body=(await original.json()).body;
   await api(request,'PUT',path,{body:'# Sidebar heading\n\nKeep the journal visible.\n\n## Next heading\n'},{'If-Match':original.headers().etag});
