@@ -24,6 +24,36 @@ The root `pom.xml` remains the Eclipse/Tycho reactor. `server/pom.xml` remains a
 independent plain Maven reactor. Shared sources are compiled by both reactors;
 this layout change preserves bundle IDs, package names and Maven coordinates.
 
+## Local environment setup
+
+Install Git, GitHub CLI and the runtimes used by the checks you plan to run.
+
+- **[GitHub CLI](https://cli.github.com/) 2.99.0 or later** is required for local
+  development. [Version 2.99.0](https://github.com/cli/cli/releases/tag/v2.99.0)
+  added direct PR attachments. Check `gh --version` after installation or
+  upgrade. Run `gh auth login` before publishing if `gh auth status` shows
+  no active account. Local prerequisite checks work offline.
+
+Use Python 3.13 to match CI. The local checker also accepts Python 3.14.
+See [Build and test](#build-and-test) for the virtual environment and dependencies.
+
+### Check prerequisites
+
+From the repository root, run the profiles that match your task. You can pass
+multiple profile names in one invocation. Every profile checks Python, Git and GitHub CLI.
+
+| Command | Checks |
+| --- | --- |
+| `python scripts/check_dev_environment.py tooling` | Python, Git and GitHub CLI |
+| `python scripts/check_dev_environment.py contract` | Python OpenAPI validators |
+| `python scripts/check_dev_environment.py web` | Node, npm and installed web dependencies |
+| `python scripts/check_dev_environment.py server` | JDK, Maven wrapper, validators and loopback |
+| `python scripts/check_dev_environment.py browser --browser chromium --https` | Web and server prerequisites, browser launch and OpenSSL |
+| `python scripts/check_dev_environment.py eclipse` | JDK, Maven wrapper, validators and Linux display or Xvfb |
+
+The check reports missing or unusable prerequisites and their setup steps. It
+runs no feature tests. After it passes, run the relevant checks below.
+
 ## Build and test
 
 Create a Python virtual environment and install the contract validators before

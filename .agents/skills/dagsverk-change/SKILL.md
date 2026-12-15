@@ -10,6 +10,8 @@ Read the root `AGENTS.md` and the relevant component guide. Use
 `docs/development/AGENT-WORKFLOW.md` for quality commands and task examples.
 Paths in this skill are relative to the repository root.
 
+- Check the relevant [local prerequisites](../../../docs/development/REPOSITORY.md#check-prerequisites)
+  before verification. Report missing tools and continue independent checks.
 - Identify the user's desired behavior, affected users/clients and observable
   success conditions. For a defect, reproduce it or explain what evidence is
   available. For larger tasks, record a concise plan in the conversation.
@@ -28,6 +30,9 @@ Paths in this skill are relative to the repository root.
 - Verify the attribution in the commit messages before opening a PR, including
   drafts.
 - Every PR that affects the UI must include screenshots in its description.
+  Capture images locally and attach them directly with `gh pr create --attach`
+  or `gh pr edit --attach`. Keep screenshots out of Git and do not create
+  review branches for them. Follow the [attachment workflow](../../../docs/development/AGENT-WORKFLOW.md#pr-screenshots).
   For each affected client, capture comparable views or states from the PR
   base and proposed change using the same synthetic data and display settings.
   Embed them side by side with **Before** on the left and **After** on the right.
