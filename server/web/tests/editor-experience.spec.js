@@ -488,6 +488,23 @@ test('completion choices keep readable rows and scroll to keyboard selection on 
 });
 
 
+test('content assist uses regular text and highlights one choice at a time',async({page})=>{
+  const catalog=['Archive/Design.md','Notes/Design.md','Notes/Research.md'].map(path=>({path,kind:'MARKDOWN'}));
+  await field(page,'',true,catalog);
+  const rich=page.locator('#experience-formatted .ProseMirror'),options=page.locator('#experience-field .markdown-suggestions').getByRole('option');
+  await rich.click();await page.mouse.move(0,0);await page.keyboard.type('[[');
+  await expect(options).toHaveCount(3);
+  const highlights=()=>options.evaluateAll(rows=>rows.map(row=>getComputedStyle(row).backgroundColor!=='rgba(0, 0, 0, 0)'));
+  await expect(options.first()).toHaveCSS('font-weight','400');
+  expect(await highlights()).toEqual([false,false,false]);
+  await options.last().hover();expect(await highlights()).toEqual([false,false,true]);
+  await page.keyboard.press('ArrowDown');await expect(options.first()).toBeFocused();
+  expect(await highlights()).toEqual([true,false,false]);
+  await page.keyboard.press('ArrowDown');await expect(options.nth(1)).toBeFocused();
+  expect(await highlights()).toEqual([false,true,false]);
+  await page.keyboard.press('Enter');await expect(rich.locator('[data-wiki-reference="Notes/Design"]')).toHaveCount(1);
+});
+
 test('internal link assistance pairs brackets and completes a narrowed document in both modes',async({page})=>{
   const catalog=[{path:'Notes/Design.md',title:'Design decisions',kind:'MARKDOWN'},{path:'Notes/Diary.md',kind:'MARKDOWN'},{path:'Notes/Other.md',kind:'MARKDOWN'}];
   for(const formatted of [true,false]){
@@ -548,6 +565,18 @@ test('bracket assistance leaves code, escaped links and read-only documents lite
     if(!formatted)await expect(edit).toHaveValue('\\[[Design]]');
     await page.evaluate(()=>globalThis.field.setReadOnly(true));const before=await page.evaluate(()=>globalThis.field.value());await edit.focus();await page.keyboard.type('[[');expect(await page.evaluate(()=>globalThis.field.value())).toBe(before);
   }
+});
+
+test('Escape dismisses a pending formatted lookup and keeps the paired brackets',async({page})=>{
+  await field(page,'',true,[{path:'Notes/Design.md',kind:'MARKDOWN'}]);
+  await page.evaluate(()=>{globalThis.field.resources.complete=()=>new Promise(resolve=>globalThis.finishLookup=resolve);});
+  const rich=page.locator('#experience-formatted .ProseMirror'),list=page.locator('#experience-field .markdown-suggestions');
+  await rich.click();await page.keyboard.type('[');await page.keyboard.type('[');
+  await expect(list).toBeVisible();await expect(list).toHaveAttribute('aria-busy','true');
+  await page.keyboard.press('Escape');await expect(list).toBeHidden();await expect(rich).toBeFocused();
+  await page.evaluate(()=>globalThis.finishLookup([{path:'Notes/Design.md',kind:'MARKDOWN'}]));
+  await expect(list).toBeHidden();await expect(rich).toHaveText('[[]]');
+  await page.keyboard.type('Des');await expect(rich).toHaveText('[[Des]]');
 });
 
 test('document assistance rejects delayed old results and clears them when its document changes',async({page})=>{

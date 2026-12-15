@@ -1,6 +1,5 @@
 import {highlightColor} from './markdown-highlight.js';
 import {emojiSuggestions} from './emoji.js';
-import {wikiReference} from './wiki-links.js';
 import {revisionDiff} from './revision-diff.js';
 import {t} from './i18n.js';
 import {noteTitle} from './note-title.js';
@@ -67,9 +66,11 @@ export function buildExperience(field){
   },'clock-history');f.resourceTools.append(f.historyButton);
   f.scrollToHeading=heading=>{if(!heading)return;const target=f.editor?.outline().find(item=>headingAnchor(item.text)===headingAnchor(heading));if(target){f.editor.scrollTo(target.pos);return true;}f.status.textContent=t('markdown.heading_missing',{heading});return false;};
   const suggestions=el('div');suggestions.className='markdown-suggestions';suggestions.hidden=true;suggestions.setAttribute('role','listbox');suggestions.setAttribute('aria-label',t('markdown.suggestions'));f.root.append(suggestions);f.suggestions=suggestions;
+  const pending=el('span');pending.className='spinner-border spinner-border-sm m-2';pending.setAttribute('aria-hidden','true');
+  const clearSuggestions=()=>{suggestions.hidden=true;suggestions.removeAttribute('aria-busy');suggestions.replaceChildren();};
   let completion=0,lastQuery;
   const source=sourceBrackets(f);
-  f.dismissSuggestions=(reset=false)=>{++completion;lastQuery=reset?null:context()?.key??null;suggestions.hidden=true;suggestions.replaceChildren();};
+  f.dismissSuggestions=(reset=false)=>{++completion;lastQuery=reset?null:context()?.key??null;clearSuggestions();};
   f.resetCompletions=()=>{source.reset();f.dismissSuggestions(true);};
   const context=()=>{
     if(f.readOnly||f.loading||f.editor?.composing())return null;
@@ -105,27 +106,39 @@ export function buildExperience(field){
       else{f.tableButton.removeAttribute('aria-description');f.tableButton.removeAttribute('aria-keyshortcuts');}
     }
     const state=context();if(!state){if(lastQuery!==null)f.dismissSuggestions();return;}
-    if(state.key===lastQuery){if(!suggestions.hidden)place();return;}lastQuery=state.key;const current=++completion;suggestions.replaceChildren();suggestions.hidden=true;
+    if(state.key===lastQuery){if(!suggestions.hidden)place();return;}lastQuery=state.key;const current=++completion;clearSuggestions();
     const valid=()=>current===completion&&context()?.key===state.key;
     const add=(label,run)=>{
-      const button=el('button',label);button.type='button';button.className='btn btn-light';button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.addEventListener('mousedown',event=>event.preventDefault());
+      const button=el('button',label);button.type='button';button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.addEventListener('mousedown',event=>event.preventDefault());
       button.addEventListener('focus',()=>{for(const choice of suggestions.children)choice.setAttribute('aria-selected',String(choice===button));});
       button.addEventListener('click',()=>{if(!valid())return;f.dismissSuggestions();run();});suggestions.append(button);
     };
     const {wiki,slash,emoji}=state;
-    suggestions.classList.toggle('markdown-emoji-suggestions',!!emoji);
+    suggestions.classList.toggle('markdown-wiki-suggestions',!!wiki);
     if(emoji)for(const {name,emoji:character}of emojiSuggestions(emoji.query))add(character+' :'+name+':',()=>f.editor.insertEmoji(emoji,name));
     if(slash)for(const name of ['heading','list','ordered','tasks','quote','code_block','table','hr'])if(t('markdown.'+name).toLocaleLowerCase().includes(slash.query.toLocaleLowerCase()))add(t('markdown.'+name),()=>f.editor.replaceSlash(name));
-    if(wiki&&f.resources?.complete)void f.resources.complete(wiki.query,{assetsOnly:wiki.embed}).then(entries=>{
-      if(!valid())return;for(const entry of entries)add(entry.title?noteTitle(entry)+' · '+entry.path:entry.path,()=>{const path=entry.path.replace(/\.md$/i,'');if(state.rich)f.editor.insertWiki(wiki,path);else source.insert(wiki,path);});
-      suggestions.hidden=!suggestions.children.length;if(!suggestions.hidden)place();
-    }).catch(()=>{});
+    if(wiki&&f.resources?.complete){
+      // Open immediately so Escape can also cancel a slow vault lookup.
+      suggestions.setAttribute('aria-busy','true');suggestions.append(pending);
+      void f.resources.complete(wiki.query,{assetsOnly:wiki.embed}).then(entries=>{
+        if(!valid())return;
+        clearSuggestions();
+        for(const entry of entries)add(entry.title?noteTitle(entry)+' · '+entry.path:entry.path,()=>{
+          const path=entry.path.replace(/\.md$/i,'');
+          if(state.rich)f.editor.insertWiki(wiki,path);else source.insert(wiki,path);
+        });
+        suggestions.hidden=!suggestions.children.length;if(!suggestions.hidden)place();
+      }).catch(()=>{if(valid())clearSuggestions();});
+    }
     suggestions.hidden=!suggestions.children.length;if(!suggestions.hidden)place();
   };
   f.rich.addEventListener('compositionend',()=>queueMicrotask(()=>f.updateExperience()));
   const editorKeys=event=>{
     if(event.isComposing||suggestions.hidden)return;
-    if(event.key==='ArrowDown'){event.preventDefault();event.stopPropagation();suggestions.querySelector('button')?.focus();}
+    if(event.key==='ArrowDown'){
+      const first=suggestions.querySelector('button');if(!first)return;
+      event.preventDefault();event.stopPropagation();first.focus();
+    }
     else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();f.dismissSuggestions();if(!f.editor)f.escapeTab=true;f.focus();}
   };
   f.rich.addEventListener('keydown',editorKeys,true);f.text.addEventListener('keydown',editorKeys,true);

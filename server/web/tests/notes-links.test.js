@@ -182,6 +182,23 @@ test('document completion narrows Unicode-equivalent titles and paths while excl
   assert.deepEqual((await resources.complete('CAFE\u0301')).map(entry=>entry.id),['title']);assert.deepEqual((await resources.complete('BLA\u030aBÆR')).map(entry=>entry.id),['path']);
 });
 
+test('opening wikilink suggestions skips attachments and stops at a full page of documents',async()=>{
+  const attachments=Array.from({length:30},(_,i)=>({kind:i%2?'ASSET':'BINARY',path:'Assets/Design-'+i+'.png'}));
+  const documents=Array.from({length:30},(_,i)=>({kind:'MARKDOWN',path:'Notes/Plan-'+i+'.md'}));
+  const design={kind:'MARKDOWN',path:'Notes/Design.md'},offsets=[];
+  const session={request:async path=>{
+    if(path==='/notes')return {data:{...collection(),limits:{pageSize:30}}};
+    const offset=Number(new URLSearchParams(path.split('?')[1]).get('offset'));offsets.push(offset);
+    return {data:offset===0?{items:attachments,nextOffset:30}:offset===30?{items:documents,nextOffset:60}:{items:[design]}};
+  }};
+  const resources=vaultEditorResources(()=>session,()=> 'Notes/current.md');
+  assert.deepEqual(await resources.complete(''),documents);
+  assert.deepEqual(offsets,[0,30]);
+  assert.deepEqual(await resources.complete('Des'),[design]);
+  assert.deepEqual(await resources.complete('Des',{assetsOnly:true}),attachments);
+  assert.deepEqual(offsets,[0,30,60]);
+});
+
 test('banner search finds nested images beyond the first page of matching attachments',async()=>{
   const first=Array.from({length:30},(_,i)=>({kind:'BINARY',path:'Project/'+i+'.pdf'}));
   const second=[

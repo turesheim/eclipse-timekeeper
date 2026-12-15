@@ -8,13 +8,14 @@ export const wikiLiteralInput='timekeeper:wiki-literal-input';
 export const wikiCompositionEnd='timekeeper:wiki-composition-end';
 export const wikiInputComplete='timekeeper:wiki-input-complete';
 
-const references=doc=>{
+const references=(doc,includeDraft)=>{
   const values=[];
   doc.descendants((node,pos)=>{
     if(node.type.spec.code)return false;
     if(!node.isText||node.marks.some(mark=>['inlineCode','link'].includes(mark.type.name)))return;
-    for(const match of node.text.matchAll(/(!?)\[\[([^\[\]\n]{1,1024})\]\]/g)){
-      if(wikiReference(match[2],!!match[1]))values.push({from:pos+match.index,to:pos+match.index+match[0].length,value:match[2],embed:!!match[1],marks:node.marks,escaped:escapedBracket(node.text,match.index)});
+    for(const match of node.text.matchAll(/(!?)\[\[([^\[\]\n]{0,1024})\]\]/g)){
+      const from=pos+match.index,to=from+match[0].length;
+      if(match[2]?wikiReference(match[2],!!match[1]):includeDraft?.(from,to))values.push({from,to,value:match[2],embed:!!match[1],marks:node.marks,escaped:escapedBracket(node.text,match.index)});
     }
   });
   return values;
@@ -23,8 +24,8 @@ const references=doc=>{
 /** Native DOM edits and composition can bypass input rules. Keep authored literals literal. */
 export function nativeWikiInput(readOnly,pendingClosers,composing){
   const key=new PluginKey('timekeeper-native-wikilinks');
-  const convert=(state,finish=false)=>{
-    const protectedValues=key.getState(state)||[],values=references(state.doc).filter(value=>!value.escaped
+  const convert=(state,finish=false,includeDraft)=>{
+    const protectedValues=key.getState(state)||[],values=references(state.doc,includeDraft).filter(value=>!value.escaped
       &&(finish||!pendingClosers(state,value.from,value.to))&&!protectedValues.some(previous=>previous.from<=value.from&&previous.to>=value.to));
     if(!values.length)return null;
     const transaction=state.tr;
@@ -49,5 +50,8 @@ export function nativeWikiInput(readOnly,pendingClosers,composing){
   }}));
   // A generated closing pair is already valid Markdown during typing. Project
   // it for saving without replacing the live text or moving the editing caret.
-  return {plugin,project:state=>composing()?state.doc:convert(state,true)?.doc||state.doc};
+  // An empty target is only a serialization placeholder for a generated pair.
+  // Never dispatch it as a link or reinterpret an authored literal.
+  const project=state=>composing()?state.doc:convert(state,true,(from,to)=>pendingClosers(state,from,to))?.doc||state.doc;
+  return {plugin,project};
 }
