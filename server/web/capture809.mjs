@@ -25,11 +25,13 @@ for(const version of ['before','after']){
    await document.fonts.ready;
  });
  const rich=page.locator('.ProseMirror');
- await rich.click();await page.keyboard.press('End');await page.keyboard.type(' ');await page.keyboard.type('[');await page.keyboard.type('[');
+ await rich.click();await page.mouse.move(0,0);await page.keyboard.press('End');await page.keyboard.type(' ');await page.keyboard.type('[');await page.keyboard.type('[');
  await expect(rich).toHaveText('See [[]]');
  await expect(page.locator('.markdown-suggestions button')).toHaveCount(version==='before'?5:3);
  await page.evaluate(()=>document.fonts.ready);
- console.log(version,await page.evaluate(()=>globalThis.field.value()));
+ const saved=(await page.evaluate(()=>globalThis.field.value())).trim();
+ console.log(version,saved);
+ if(version==='after')expect(saved).toBe('See [[]]');
  await captureScreenshot(page,{path:version+'.png',animations:'disabled',caret:'hide'});
  await page.keyboard.type('Des');
  await expect(page.locator('.markdown-suggestions button')).toHaveCount(version==='before'?3:2);
