@@ -89,7 +89,7 @@ body:has(#workspace[data-view=notes]:not([hidden])) {
 .notes-search-path { grid-column:2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.9em; font-weight:400; color:var(--bs-secondary-color); }
 
 /* Keep search and the current view’s sidebar buttons in one header column. */
-.titlebar-tools { display:flex; align-items:stretch; gap:.5rem; margin-inline-start:auto; min-width:0; }
+.titlebar-tools { display:flex; align-items:stretch; gap:.5rem; margin-inline-start:auto; min-width:0; max-width:100%; }
 .titlebar-tools:has(form[hidden]),body:has(#workspace[hidden]) #titlebar-sidebars { display:none; }
 #titlebar-sidebars { display:contents; }
 .titlebar-tools .sidebar-actions { flex:none; }

@@ -26,11 +26,27 @@ jobs:
           path: server/target/distribution
           run-id: 49498480659
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: server-standalone
+          path: server/target/base
+          run-id: 49384665145
+          github-token: ${{ github.token }}
       - name: Install Chromium
         working-directory: server/web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install chromium
-      - name: Check failed scenarios
+      - name: Capture title bars
         run: |
-          python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec today.spec.js --spec today-layout.spec.js --spec tasks.spec.js --grep 'Today layout aligns|Today phone journal applies|Tasks uses the standard left|Today main actions reuse'
+          for target in base distribution; do
+            STATE="$target" python3 server/web/tests/acceptance.py --distribution server/target/$target/timekeeper-server.zip --spec compare807.spec.js
+            for file in server/web/$target-*.png; do
+              git hash-object "$file"
+              base64 -w 4096 "$file" | sed "s/^/image-$(basename "$file") /"
+            done
+          done
+      - name: Check failed scenarios
+        if: always()
+        run: |
+          python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec today.spec.js --grep 'Today layout aligns|Today phone journal applies'
