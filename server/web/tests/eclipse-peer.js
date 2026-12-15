@@ -12,6 +12,9 @@ const browser = await chromium.launch();
 const page = await browser.newPage({baseURL: process.env.TIMEKEEPER_WEB_URL});
 page.setDefaultTimeout(15000);
 const record = {};
+const taskEditor = page.locator('#editor');
+const taskTitle = taskEditor.getByLabel('Title', {exact:true});
+const taskUrl = taskEditor.getByLabel('URL (optional)', {exact:true});
 const apiRequest=await request.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,ignoreHTTPSErrors:true});
 async function tab(name) {
   if(['Clients','Projects'].includes(name)){await navigateView(page,name.toLowerCase());return;}
@@ -49,6 +52,13 @@ async function named(tabName, kind, name) {
   }
   await expect(page.locator(`#${tabName.toLowerCase()} tr`).filter({hasText:name})).toBeVisible();
 }
+async function fillTaskDraft(summary, url) {
+  const row = await taskHistory();
+  await row.getByRole('button', {name:'Edit task', exact:true}).click();
+  await taskTitle.fill(summary);
+  await taskEditor.locator('details[data-task-row="link"]:not([open]) > summary').click();
+  await taskUrl.fill(url);
+}
 async function zone(value) {
   await setTimeZone(page, value);
 }
@@ -66,8 +76,8 @@ async function command(input) {
       break;
     case 'offline-draft':
       await expect(page.locator('#status')).toContainText('Reconnecting', {timeout:15000});
-      await expect(page.getByLabel('Summary', {exact:true})).toHaveValue(input.draft);
-      await expect(page.getByLabel('URL (optional)', {exact:true})).toHaveValue(input.url);
+      await expect(taskTitle).toHaveValue(input.draft);
+      await expect(taskUrl).toHaveValue(input.url);
       break;
     case 'create':
       record.project = input.prefix + ' project'; record.task = input.prefix + ' task'; record.label = input.prefix + ' label';
@@ -86,12 +96,12 @@ async function command(input) {
       await page.getByLabel(record.label, {exact:true}).check(); await save();
       break;
     case 'edit':
-      await taskHistory(); await page.locator('#activities tr[data-kind=task]').filter({hasText:record.task}).getByRole('button', {name:'Edit task', exact:true}).click();
-      await page.getByLabel('Summary', {exact:true}).fill(input.summary); await page.getByLabel('URL (optional)', {exact:true}).fill(input.url); await save(); record.task = input.summary;
+      await fillTaskDraft(input.summary, input.url);
+      await save();
+      record.task = input.summary;
       break;
     case 'draft':
-      await taskHistory(); await page.locator('#activities tr[data-kind=task]').filter({hasText:record.task}).getByRole('button', {name:'Edit task', exact:true}).click();
-      await page.getByLabel('Summary', {exact:true}).fill(input.summary); await page.getByLabel('URL (optional)', {exact:true}).fill(input.url);
+      await fillTaskDraft(input.summary, input.url);
       break;
     case 'label-draft':
       await taskHistory();await page.locator('#activities tr[data-kind=task]').filter({hasText:record.task}).getByRole('button',{name:'Start',exact:true}).click();
@@ -108,11 +118,11 @@ async function command(input) {
       await page.getByRole('button',{name:'Cancel',exact:true}).click();break;
     case 'conflict':
       await expect(page.locator('#activities')).toContainText(input.summary);
-      await expect(page.getByLabel('Summary', {exact:true})).toHaveValue(input.draft);
+      await expect(taskTitle).toHaveValue(input.draft);
       await page.locator('#editor').getByRole('button', {name:'Save', exact:true}).click();
       await expect(page.locator('#editor-error')).toContainText('This record changed');
-      await expect(page.getByLabel('Summary', {exact:true})).toHaveValue(input.draft); await expect(page.getByLabel('Summary', {exact:true})).toBeEnabled();
-      if (input.draftUrl) await expect(page.getByLabel('URL (optional)', {exact:true})).toHaveValue(input.draftUrl);
+      await expect(taskTitle).toHaveValue(input.draft); await expect(taskTitle).toBeEnabled();
+      if (input.draftUrl) await expect(taskUrl).toHaveValue(input.draftUrl);
       await page.getByRole('button', {name:'Cancel', exact:true}).click(); record.task = input.summary;
       break;
     case 'observe-active':
