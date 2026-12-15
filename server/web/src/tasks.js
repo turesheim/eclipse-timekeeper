@@ -3,7 +3,8 @@ import {t,getLocale} from './i18n.js';
 import {dateInZone,localDateTime,localDateTimeToInstant,instantNanos,nanosText} from './model.js';
 import {SidebarActions} from './sidebar-actions.js';
 import {SidebarResize} from './sidebar-resize.js';
-import {iconButton,icon} from './icons.js';
+import {clientSwatch} from './task-assignment.js';
+import {iconButton,icon,projectIcon} from './icons.js';
 import {noteIcon} from './note-presentation.js';
 import {noteTitle} from './note-title.js';
 import {vaultNoteNavigation,vaultEditorResources} from './vault-editor-resources.js';
@@ -141,7 +142,10 @@ export class TasksView {
     const count=this.rows.filter(row=>taskMatches(row,spec,today,{hideCompleted:this.hideCompleted.checked})).length;
     const selected=key===selectionKey(this.selection),badge=node('span',String(count),'badge text-bg-secondary');
     badge.setAttribute('aria-hidden','true');
-    choice.replaceChildren(node('span',spec.label),badge);choice.setAttribute('aria-label',spec.label);
+    const caption=node('span',spec.label);
+    const marker=spec.kind==='client'?clientSwatch(spec.client):projectIcon(spec.project);
+    if(marker)caption.prepend(marker);
+    choice.replaceChildren(caption,badge);choice.setAttribute('aria-label',spec.label);
     choice.setAttribute('aria-description',t('tasks.count',{count}));choice.setAttribute('aria-pressed',String(selected));choice.classList.toggle('active',selected);
     return choice;
   }
@@ -183,12 +187,12 @@ export class TasksView {
     for(const project of this.data.projects){
       const clientId=project.clientId??null;
       if(!projectsByClient.has(clientId))projectsByClient.set(clientId,[]);
-      projectsByClient.get(clientId).push({kind:'project',value:project.id,label:project.name});
+      projectsByClient.get(clientId).push({kind:'project',value:project.id,label:project.name,project});
     }
     for(const projects of projectsByClient.values())projects.sort((a,b)=>collator.compare(a.label,b.label));
-    const makeClient=(value,label)=>({kind:'client',value,label,projects:projectsByClient.get(value)||[]});
+    const makeClient=(value,label,client)=>({kind:'client',value,label,client,projects:projectsByClient.get(value)||[]});
     const retained=[...projectsByClient.keys(),...this.rows.map(row=>row.clientId)];
-    const clients=clientChoices(this.data.clients,retained).map(client=>makeClient(client.id,client.name));
+    const clients=clientChoices(this.data.clients,retained).map(client=>makeClient(client.id,client.name,client));
     if(retained.includes(null))clients.push(makeClient(null,t('ui.unassigned')));
     const all=[...smart,...clients.flatMap(client=>[client,...client.projects])],byKey=new Map(all.map(spec=>[selectionKey(spec),spec]));
     if(!byKey.has(selectionKey(this.selection)))this.selection={kind:'smart',value:'all'};
@@ -202,7 +206,12 @@ export class TasksView {
       if(!entry){const item=node('li'),open=button('',()=>this.open(row.key)),title=node('span',undefined,'tasks-task-title'),context=node('span',undefined,'tasks-context'),timing=node('span',undefined,'tasks-timing'),status=node('span',undefined,'tasks-status'),checkbox=node('input',undefined,'form-check-input');checkbox.type='checkbox';checkbox.addEventListener('change',()=>void this.complete(row.key,checkbox.checked));open.className='tasks-open';open.append(title,context,timing,status);item.append(checkbox,open);item.dataset.taskKey=row.key;entry={item,button:open,title,context,timing,status,checkbox};this.rowElements.set(row.key,entry);}
       entry.button.setAttribute('aria-label',t('tasks.open',{title:row.title}));if(entry.renderedTitle!==row.title){entry.title.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));entry.renderedTitle=row.title;}
       entry.checkbox.setAttribute('aria-label',t('tasks.completion',{title:row.title}));entry.checkbox.checked=['COMPLETED','CANCELLED'].includes(row.status);
-      const client=this.data.clients.find(client=>client.id===row.clientId)?.name||t('ui.unassigned');entry.context.textContent=[client,row.projectName,row.source==='calendar'?row.record.calendarName:t('tasks.native')].filter(Boolean).join(' · ');
+      const client=this.data.clients.find(item=>item.id===row.clientId);
+      const swatch=clientSwatch(client),glyph=projectIcon(row.project);
+      entry.context.replaceChildren(client?.name||t('ui.unassigned'));
+      if(swatch)entry.context.prepend(swatch);
+      if(row.projectName)entry.context.append(' · ',glyph||'',row.projectName);
+      entry.context.append(' · ',row.source==='calendar'?row.record.calendarName:t('tasks.native'));
       entry.timing.textContent=[row.dueDate?t('tasks.due',{date:row.dueDate}):'',row.urgent?t('tasks.urgent'):'',row.recurring?t('tasks.recurring'):'',row.unresolvedTiming?t('tasks.unresolved'):''].filter(Boolean).join(' · ');entry.status.textContent=t('tasks.status.'+row.status);
       const source=row.source==='task'?row.record.sourceNote:null;
       if(source){if(!entry.noteLink){const link=node('a',undefined,'btn btn-outline-secondary task-source-note');link.href='#notes';link.addEventListener('click',event=>{event.preventDefault();void this.openSource(row.id,link);});entry.item.append(link);entry.noteLink=link;}const label=t('tasks.source_note',{title:noteTitle(source)}),glyph=noteIcon(source);if(entry.noteLabel!==label||entry.noteGlyph!==glyph){iconButton(entry.noteLink,glyph,label);entry.noteLabel=label;entry.noteGlyph=glyph;}}
@@ -239,9 +248,17 @@ export class TasksView {
     const session=this.session,current=++this.detailGeneration;this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
     const resources=vaultEditorResources(()=>session===this.session&&current===this.detailGeneration?session:null,()=>row.record.sourceNote?.path||'task.md');
     const image=(reference,alt)=>{if(!resources.allowsAsset(reference))return node('span',alt);const preview=resources.image(reference,alt);this.detailImages.push(preview);return preview.dom;};
-    const fields=node('dl',undefined,'task-metadata'),add=(label,text)=>{if(text){fields.append(node('dt',t(label)),node('dd',text));}};
+    const fields=node('dl',undefined,'task-metadata'),add=(label,text,marker)=>{
+      if(!text)return;
+      const value=node('dd',text);
+      if(marker)value.prepend(marker);
+      fields.append(node('dt',t(label)),value);
+    };
     add('tasks.source',row.source==='calendar'?row.record.calendarName:(row.record.externalReferences||[]).map(value=>value.providerId).join(', ')||t('tasks.native'));
-    add('ui.client',this.data.clients.find(client=>client.id===row.clientId)?.name||t('ui.unassigned'));add('ui.project',row.projectName);fields.append(node('dt',t('tasks.status_label')),this.detailStatus);add('tasks.project_categories',row.categories.join(', '));
+    const client=this.data.clients.find(item=>item.id===row.clientId);
+    add('ui.client',client?.name||t('ui.unassigned'),clientSwatch(client));
+    add('ui.project',row.projectName,projectIcon(row.project));
+    fields.append(node('dt',t('tasks.status_label')),this.detailStatus);add('tasks.project_categories',row.categories.join(', '));
     const moment=value=>{
       if(!value)return '';if(value.kind==='DATE')return value.date;
       if(row.source==='calendar'&&value.timeZone==='UTC')return localDateTime(localDateTimeToInstant(value.date+'T'+value.time,'UTC'),this.data.profile.data.zoneId)+' · '+this.data.profile.data.zoneId;

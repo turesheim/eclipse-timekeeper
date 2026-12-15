@@ -15,7 +15,7 @@ async function setup(page,request){
   const client=browserRequest(page),identity=await(await client.get('/api/v1/auth/session')).json();
   const api=async(method,path,data,headers={})=>{const reply=await client.fetch('/api/v1'+path,{method,data,headers:{'X-CSRF-Token':identity.csrf,...(method==='POST'?{'Idempotency-Key':randomUUID()}:{}),...headers}});expect(reply.ok(),method+' '+path+': '+reply.status()).toBe(true);return reply;};
   const profile=await api('GET','/me');await api('PUT','/me',{zoneId:'UTC',locale:'en-GB'},{'If-Match':profile.headers().etag});
-  const owner=await(await api('POST','/clients',{name:'Planning client',color:'#285ca8'})).json(),project=await(await api('POST','/projects',{name:'Website',clientId:owner.id,icon:null})).json();
+  const owner=await(await api('POST','/clients',{name:'Planning client',color:'#285ca8'})).json(),project=await(await api('POST','/projects',{name:'Website',clientId:owner.id,icon:'globe'})).json();
   await api('GET','/notes');await api('POST','/notes/folders',{path:'Images'});const asset=await(await api('PUT','/notes/files?path=Images%2Foverview.png',image,{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   const create=async(summary,format='TEXT',content='')=>{
     const task=await(await api('POST','/tasks',{summary,clientId:owner.id,projectId:project.id,parentTaskId:null,url:'https://example.invalid/work',scheduledDate:date})).json();
@@ -30,7 +30,9 @@ const card=(page,id)=>page.locator('[data-today-task="'+id+'"]');
 for(const format of ['TEXT','HTML'])test('planned task details show safe links and private images from '+format,async({page,request})=>{
   const {api,create}=await setup(page,request),body=format==='TEXT'?'[Specification](https://example.invalid/spec)\n\n![Overview](Images/overview.png)\n\n![Remote](https://example.invalid/tracker.png)':'<p><a href="https://example.invalid/spec">Specification</a></p><img src="Images/overview.png" alt="Overview" onerror="window.taskImageUnsafe=true"><img src="https://example.invalid/tracker.png" alt="Remote"><script>window.taskImageUnsafe=true</script>';
   const task=await create('Review website',format,body);let external=0;page.on('request',request=>{if(request.url().startsWith('https://example.invalid/'))external++;});await today(page);
-  const action=card(page,task.id);await expect(action).toContainText('Website');await expect(action).toHaveCSS('border-left-color','rgb(40, 92, 168)');await action.focus();await action.press('Enter');
+  const action=card(page,task.id);await expect(action).toContainText('Website');
+  await expect(action.locator('[data-project-icon="globe"]')).toBeVisible();
+  await expect(action).toHaveCSS('border-left-color','rgb(40, 92, 168)');await action.focus();await action.press('Enter');
   const popup=page.locator('#task-details');await expect(popup).toBeVisible();await expect(page.locator('#today-panel')).toBeVisible();await expect(page.locator('#tasks-panel')).toBeHidden();await expect(popup).toContainText('Planning client');
   await expect(popup.getByRole('link',{name:'Specification',exact:true})).toHaveAttribute('rel','noopener noreferrer');await expect(popup.getByRole('link',{name:'Open task URL',exact:true})).toHaveAttribute('href','https://example.invalid/work');
   const preview=popup.getByRole('img',{name:'Overview',exact:true});await expect(preview).toHaveAttribute('src',/^blob:/);await preview.scrollIntoViewIfNeeded();await expect.poll(()=>preview.evaluate(image=>image.naturalWidth)).toBeGreaterThan(0);await expect(popup.locator('script,img[src^="https:"]')).toHaveCount(0);expect(await page.evaluate(()=>window.taskImageUnsafe)).toBeUndefined();expect(external).toBe(0);

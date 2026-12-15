@@ -715,6 +715,7 @@ function sessionFields(value) {
 }
 function begin(title, state) {
   if (editor || $('editor').open) return false;
+  $('editor').classList.toggle('task-editor',state.collection==='tasks'&&!state.remove&&!state.command);
   editor = { ...state, session: api, zone: snapshot.profile.data.zoneId, busy: false, uncertain: false };$('fields').replaceChildren();$('editor-error').textContent = '';$('editor-notice').textContent = '';
   $('save').className = `btn ${state.remove ? 'btn-danger' : 'btn-primary'}`;
   $('editor-delete').hidden = !['work-sessions','tasks'].includes(state.collection) || !state.id || !!state.remove || !!state.command;
@@ -748,9 +749,13 @@ async function openRecord(collection, id = null, initial = {}, caption = null) {
   if (collection === 'projects') {clientField(value.clientId);$('fields').append(createProjectIconPicker(value.icon));}
   if (collection === 'labels') field(i18nText("ui.color_optional"), 'color', value.color, { hint: i18nText("ui.hex_color_for_example_176653") });
   if (collection === 'tasks') {
-    field(i18nText("ui.summary"), 'summary', value.summary, { required: true, max: 1024 });
-    editor.taskFields=taskEditorFields(field,value,()=>snapshot,id,taskHomes);
-    field(i18nText('record.url_optional'), 'url', value.url, { type: 'url', max: 4096 });
+    field(i18nText('tasks.title'), 'summary', value.summary, { required: true, max: 1024 });
+    const source=snapshot.tasks.find(task=>task.id===id)?.sourceNote;
+    const current=editor;
+    const openSource=originElement=>document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{
+      cancelable:true,detail:{entry:source,popup:true,guards:[()=>current===editor&&session===api],leave:[],originElement}
+    }));
+    editor.taskFields=taskEditorFields(field,value,()=>snapshot,id,taskHomes,source,openSource);
   }
   if (collection === 'activities') {
     const task = field(i18nText("ui.task"), 'taskId', value.taskId, { choices: [['', i18nText("ui.no_task")], ...snapshot.tasks.map((v) => [v.id, taskPresentation(v).title])] });task.disabled = !!id;
@@ -870,7 +875,7 @@ function values() {
   }
 }
 function freeze(state) {
-  for (const input of $('fields').querySelectorAll('input,select,textarea')) input.disabled = state || editor.collection === 'activities' && !!editor.id && input.name === 'taskId';
+  for (const input of $('fields').querySelectorAll('input,select,textarea,.task-editor button')) input.disabled = state || editor.collection === 'activities' && !!editor.id && input.name === 'taskId';
   $('editor-delete').disabled = state || !connected || !canWrite || editor.uncertain || editor.reviewRequired;
 }
 async function saveEditor(event, remove = editor?.remove) {

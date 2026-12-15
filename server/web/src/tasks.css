@@ -69,3 +69,25 @@
   .task-metadata { grid-template-columns:minmax(0,1fr);gap:0; }
   .task-metadata dd { margin-bottom:.5rem; }
 }
+
+.task-client-swatch {
+  display:inline-block;
+  width:.9em;
+  height:.9em;
+  border:1px solid color-mix(in srgb,currentColor 40%,transparent);
+  border-radius:.22em;
+  vertical-align:-.05em;
+}
+:is(.tasks-filter,.tasks-context,.task-metadata,.today-planned-task) :is(.task-client-swatch,[data-project-icon]) {
+  margin-inline-end:.35em;
+}
+.task-assignment-select { display:block;position:relative; }
+.task-assignment-select > :is(.task-client-swatch,[data-project-icon]) {
+  position:absolute;
+  top:50%;
+  transform:translateY(-50%);
+  inset-inline-start:.75rem;
+  font-size:1rem;
+  pointer-events:none;
+}
+.task-assignment-select > .form-select:not(:first-child) { padding-inline-start:2.5rem; }

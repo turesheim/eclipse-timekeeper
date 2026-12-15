@@ -1,3 +1,5 @@
+import {taskAssignmentMarkers} from './task-assignment.js';
+import {layoutTaskEditor} from './task-editor-layout.js';
 import {bindTextareaSnippets} from './snippets.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
@@ -19,7 +21,7 @@ export class NoteTaskControls {
     this.field=field;this.generation=0;
     this.action=button('',()=>void this.open());this.action.append(icon('plus-circle'));this.action.className='btn btn-sm btn-outline-primary note-task-action';this.action.setAttribute('aria-label',t('notes.edit_task'));this.action.title=t('notes.edit_task');this.action.hidden=true;
     this.action.addEventListener('mousedown',event=>event.preventDefault());field.root.append(this.action);
-    this.dialog=node('dialog',undefined,'app-dialog note-task-dialog');this.form=node('form');const heading=node('h2',t('notes.edit_task'));heading.id='note-task-'+crypto.randomUUID();this.dialog.setAttribute('aria-labelledby',heading.id);this.title=node('p','','note-task-title');this.inputs=node('div',undefined,'note-task-fields');
+    this.dialog=node('dialog',undefined,'app-dialog note-task-dialog task-editor');this.form=node('form');const heading=node('h2',t('notes.edit_task'));heading.id='note-task-'+crypto.randomUUID();this.dialog.setAttribute('aria-labelledby',heading.id);this.title=node('p','','note-task-title');this.inputs=node('div',undefined,'note-task-fields');
     this.error=node('p','','alert alert-danger');this.error.setAttribute('role','alert');this.error.hidden=true;
     this.cancel=button(t('ui.cancel'),()=>this.dialog.close());this.reload=button(t('notes.reload_task'),()=>{if(confirm(t('notes.reload_task_confirm')))void this.loadTask();});this.reload.hidden=true;
     this.check=button(t('notes.check_task_save'),()=>void this.checkSaved());this.check.hidden=true;this.save=node('button',t('ui.save'),'btn btn-primary');this.save.type='submit';const actions=node('div',undefined,'dialog-actions');actions.append(this.reload,this.check,this.cancel,this.save);this.form.append(heading,this.title,this.inputs,this.error,actions);this.dialog.append(this.form);field.root.append(this.dialog);
@@ -62,7 +64,7 @@ export class NoteTaskControls {
   }
   paintDialog(){
     const writable=this.current()?.writable&&!this.field.readOnly,disabled=this.busy||!writable;
-    for(const input of this.inputs.querySelectorAll('input,textarea,select'))input.disabled=disabled;
+    for(const input of this.inputs.querySelectorAll('input,textarea,select,button'))input.disabled=disabled;
     this.save.disabled=disabled||!this.task||this.stale||!!this.pending;this.cancel.disabled=!!this.saving;this.reload.hidden=!this.stale;this.reload.disabled=disabled;this.check.hidden=!this.pending;this.check.disabled=disabled;
     this.form.setAttribute('aria-busy',String(!!this.busy));
   }
@@ -95,8 +97,12 @@ export class NoteTaskControls {
     this.scheduled=field(t('tasks.scheduled_day'),'scheduledDate',value.scheduledDate||'',{type:'date'});this.due=taskMomentFields(field,'due',value.due,this.zone);
     this.priority=field(t('tasks.priority'),'priority',value.priority||'UNSPECIFIED',{choices:['UNSPECIFIED','LOW','NORMAL','HIGH'].map(key=>[key,t('tasks.priority_'+key.toLowerCase())])});
     this.notes=field(t('tasks.notes'),'bodyContent',value.body?.content||'',{multiline:true});
+    layoutTaskEditor(this);
+    const updateMarkers=taskAssignmentMarkers(this.client,this.project,()=>directory);
+    this.client.addEventListener('change',updateMarkers);
+    this.project.addEventListener('change',updateMarkers);
   }
-  values(){const value=this.task,projectId=this.project.value||null,clientId=projectId?null:this.client.value||null,changed=projectId!==(value.projectId||null)||!projectId&&clientId!==(value.clientId||null);return {summary:value.summary,url:value.url,clientId,projectId,parentTaskId:changed?null:value.parentTaskId,scheduledDate:this.scheduled.value||null,due:this.due(),priority:this.priority.value,body:{format:value.body?.format||'TEXT',content:this.notes.value}};}
+  values(){const value=this.task,projectId=this.project.value||null,clientId=projectId?null:this.client.value||null,changed=projectId!==(value.projectId||null)||!projectId&&clientId!==(value.clientId||null);return {summary:value.summary,url:value.url,clientId,projectId,parentTaskId:changed?null:value.parentTaskId,scheduledDate:this.scheduled.value||null,due:this.due.read(),priority:this.priority.value,body:{format:value.body?.format||'TEXT',content:this.notes.value}};}
   async commit(){
     const context=this.current(),cycle=this.generation;if(!same(context,this.openContext)||!context.writable||this.field.readOnly||this.busy||this.stale||this.pending||!this.task||!this.form.reportValidity())return;
     const body=this.values();this.busy=this.saving=true;this.error.hidden=true;this.paintDialog();

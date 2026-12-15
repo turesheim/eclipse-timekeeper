@@ -1,9 +1,12 @@
+import {taskAssignmentMarkers} from './task-assignment.js';
+import {layoutTaskEditor,moreTaskDetails} from './task-editor-layout.js';
 import {clientChoices,projectChoices} from './client-state.js';
 import {t} from './i18n.js';
 import {taskPresentation} from './model.js';
 
 /** Task-only controls retain the exact original timed deadline unless it is edited. */
-export function taskEditorFields(field,value,data,id,homes=[]){
+export function taskEditorFields(field,value,data,id,homes,source,openSource){
+  let more,updateMarkers;
   const originalClient=value.clientId||data().projects.find(item=>item.id===value.projectId)?.clientId||'';
   const client=field(t('ui.client'),'clientId',originalClient,{choices:[]});
   const project=field(t('ui.project'),'projectId',value.projectId||'',{choices:[]});
@@ -23,6 +26,8 @@ export function taskEditorFields(field,value,data,id,homes=[]){
     const retained=current.tasks.find(item=>item.id===selectedParent&&item.id===value.parentTaskId&&item.id!==id);
     if(retained&&client.value===originalClient&&project.value===(value.projectId||'')&&!candidates.some(([id])=>id===retained.id))candidates.push([retained.id,taskPresentation(retained).title+' · '+t('tasks.status.'+(retained.status||'NOT_STARTED')),true]);
     choices(parent,candidates,t('ui.no_parent'));parent.value=candidates.some(([id])=>id===selectedParent)?selectedParent:'';
+    more?.update();
+    updateMarkers?.();
   };
   // Install initial choices before selecting IDs, since an empty select drops its value.
   refresh();client.value=originalClient;refresh();project.value=value.projectId||'';refresh(value.parentTaskId||'');
@@ -40,9 +45,14 @@ export function taskEditorFields(field,value,data,id,homes=[]){
   const order=field(t('tasks.sibling_order'),'siblingOrder',value.siblingOrder||0,{type:'number'});order.min='0';order.step='1';
   const categories=field(t('tasks.categories'),'categories',(value.metadata?.categories||[]).join('\n'),{multiline:true,hint:t('tasks.categories_help')});
   const start=taskMomentFields(field,'start',value.start,data().profile.data.zoneId),due=taskMomentFields(field,'due',value.due,data().profile.data.zoneId);
+  const url=field(t('record.url_optional'),'url',value.url,{type:'url',max:4096});
+  more=moreTaskDetails(parent,home,categories,order,format);
+  layoutTaskEditor({notes,url,source,openSource,scheduled,due,start,client,project,status,priority});
+  updateMarkers=taskAssignmentMarkers(client,project,data);
+  notes.closest('label').parentElement.append(more.details);
   return {refresh,values:()=>({syncListId:home.value||null,status:status.value,scheduledDate:scheduled.value||null,
     completedAt:status.value==='COMPLETED'?(value.completedAt||null):null,body:{format:format.value,content:notes.value},priority:priority.value,siblingOrder:Number(order.value),
-    metadata:{...(value.metadata||{tags:[],links:[]}),categories:[...new Set(categories.value.split('\n').map(value=>value.trim()).filter(Boolean))]},start:start(),due:due()})};
+    metadata:{...(value.metadata||{tags:[],links:[]}),categories:[...new Set(categories.value.split('\n').map(value=>value.trim()).filter(Boolean))]},start:start.read(),due:due.read()})};
 }
 
 export function taskMomentFields(field,prefix,initial,zoneId){
@@ -51,8 +61,9 @@ export function taskMomentFields(field,prefix,initial,zoneId){
     const date=field(t('tasks.'+prefix+'_label'),prefix+'Date',initial?.date||'',{type:'date'}),time=field(t('tasks.'+clockPrefix+'_clock'),prefix+'Time',(initial?.time||'').split('.')[0],{type:'time'}),zone=field(t('tasks.'+clockPrefix+'_zone'),prefix+'Zone',initial?.timeZone||zoneId,{max:255});time.step='any';
     const visibility=()=>{date.closest('label').hidden=!kind.value;date.required=!!kind.value;for(const input of [time,zone]){input.closest('label').hidden=kind.value!=='DATE_TIME';input.required=kind.value==='DATE_TIME';}};
     kind.addEventListener('change',visibility);visibility();const original=[kind.value,date.value,time.value,zone.value];
-    return ()=>{
+    const read=()=>{
       if([kind.value,date.value,time.value,zone.value].every((part,index)=>part===original[index]))return initial||null;
       return !kind.value?null:{kind:kind.value,date:date.value,...(kind.value==='DATE_TIME'?{time:time.value===original[2]&&initial?.kind==='DATE_TIME'?initial.time:time.value,timeZone:zone.value}:{})};
     };
-  }
+    return {kind,date,time,zone,read};
+}
