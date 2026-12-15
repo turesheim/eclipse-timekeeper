@@ -528,7 +528,6 @@ for(const locale of ['en-GB','nb-NO'])test(`Today layout aligns the mini calenda
   const context=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,ignoreHTTPSErrors:true,locale}),page=await context.newPage();
   let running;
   try{
-    await page.route('**/web/notes.css*',route=>route.fulfill({path:'src/notes.css',contentType:'text/css'}));
     if(original.locale!==null){const profile=await api(request,'GET','/me');await api(request,'PUT','/me',{zoneId:original.zoneId,locale:null},{'If-Match':profile.headers().etag});}
     await page.goto('/web/');await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(token);await page.locator('#login-form button[type=submit]').click();
     await expect(page.locator('#today-note-editor')).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang',locale);
