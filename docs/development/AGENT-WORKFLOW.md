@@ -68,6 +68,34 @@ HEAD, staged blob identities and hashes/modes of dirty and untracked source file
 invalidates it; edits during execution cause the run to fail. Receipts describe
 executed command groups, not proof that acceptance criteria are met.
 
+## PR screenshots
+
+Capture screenshots locally with synthetic data. Keep the images out of Git
+and attach them directly to the PR. Do not create branches for screenshots.
+Use matching local paths in the Markdown and the `--attach` flags so GitHub CLI
+replaces each path with its uploaded URL in place.
+
+For example, in a local PR body file next to the two screenshots, include
+
+```markdown
+### Desktop · 1440 × 1000 px
+
+| Before | After |
+| --- | --- |
+| ![Desktop before](./before.png) | ![Desktop after](./after.png) |
+```
+
+From that directory, run the following command with the full PR description
+in `pr.md` and the repository selected.
+
+```sh
+gh pr create --body-file pr.md --attach ./before.png --attach ./after.png
+```
+
+For an existing PR, use `gh pr edit NUMBER` with the same flags. Preserve the
+existing description in the body file. Verify that the images render on the PR.
+See [GitHub CLI attachments](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli).
+
 ## Before opening a PR
 
 Run the preflight from the repository root:

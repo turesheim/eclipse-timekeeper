@@ -18,6 +18,7 @@ ci, browser, result = (module(name) for name in ('ci_changes', 'ci_browser', 'ci
 class ChangesTest(unittest.TestCase):
     def test_agent_tooling_has_separate_validation(self):
         for path in ("AGENTS.md", ".codex/hooks.json", ".agents/skills/dagsverk-web/SKILL.md",
+                     "scripts/check_dev_environment.py", "scripts/tests/test_check_dev_environment.py",
                      "scripts/quality.py", "scripts/agent_hooks.py", "evals/agent/cases.json"):
             with self.subTest(path=path):
                 self.assertEqual(ci.validation_jobs([path]), {"code": False, "eclipse": False})

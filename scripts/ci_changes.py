@@ -15,6 +15,7 @@ def agent_tooling(path):
     """Agent workflows have their own always-on validation job."""
     return path.startswith((".agents/", ".codex/", "evals/agent/")) or path in {
         "AGENTS.md", "skills-lock.json", "scripts/quality.py", "scripts/agent_hooks.py",
+        "scripts/check_dev_environment.py", "scripts/tests/test_check_dev_environment.py",
         "scripts/tests/test_quality.py", "scripts/tests/test_agent_hooks.py",
     }
 
