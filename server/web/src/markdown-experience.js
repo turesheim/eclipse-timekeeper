@@ -109,12 +109,11 @@ export function buildExperience(field){
     if(state.key===lastQuery){if(!suggestions.hidden)place();return;}lastQuery=state.key;const current=++completion;clearSuggestions();
     const valid=()=>current===completion&&context()?.key===state.key;
     const add=(label,run)=>{
-      const button=el('button',label);button.type='button';button.className='btn btn-light';button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.addEventListener('mousedown',event=>event.preventDefault());
+      const button=el('button',label);button.type='button';button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.addEventListener('mousedown',event=>event.preventDefault());
       button.addEventListener('focus',()=>{for(const choice of suggestions.children)choice.setAttribute('aria-selected',String(choice===button));});
       button.addEventListener('click',()=>{if(!valid())return;f.dismissSuggestions();run();});suggestions.append(button);
     };
     const {wiki,slash,emoji}=state;
-    suggestions.classList.toggle('markdown-emoji-suggestions',!!emoji);
     suggestions.classList.toggle('markdown-wiki-suggestions',!!wiki);
     if(emoji)for(const {name,emoji:character}of emojiSuggestions(emoji.query))add(character+' :'+name+':',()=>f.editor.insertEmoji(emoji,name));
     if(slash)for(const name of ['heading','list','ordered','tasks','quote','code_block','table','hr'])if(t('markdown.'+name).toLocaleLowerCase().includes(slash.query.toLocaleLowerCase()))add(t('markdown.'+name),()=>f.editor.replaceSlash(name));
