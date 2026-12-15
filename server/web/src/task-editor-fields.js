@@ -1,3 +1,4 @@
+import {taskAssignmentMarkers} from './task-assignment.js';
 import {layoutTaskEditor,moreTaskDetails} from './task-editor-layout.js';
 import {clientChoices,projectChoices} from './client-state.js';
 import {t} from './i18n.js';
@@ -5,7 +6,7 @@ import {taskPresentation} from './model.js';
 
 /** Task-only controls retain the exact original timed deadline unless it is edited. */
 export function taskEditorFields(field,value,data,id,homes,source,openSource){
-  let more;
+  let more,updateMarkers;
   const originalClient=value.clientId||data().projects.find(item=>item.id===value.projectId)?.clientId||'';
   const client=field(t('ui.client'),'clientId',originalClient,{choices:[]});
   const project=field(t('ui.project'),'projectId',value.projectId||'',{choices:[]});
@@ -26,6 +27,7 @@ export function taskEditorFields(field,value,data,id,homes,source,openSource){
     if(retained&&client.value===originalClient&&project.value===(value.projectId||'')&&!candidates.some(([id])=>id===retained.id))candidates.push([retained.id,taskPresentation(retained).title+' · '+t('tasks.status.'+(retained.status||'NOT_STARTED')),true]);
     choices(parent,candidates,t('ui.no_parent'));parent.value=candidates.some(([id])=>id===selectedParent)?selectedParent:'';
     more?.update();
+    updateMarkers?.();
   };
   // Install initial choices before selecting IDs, since an empty select drops its value.
   refresh();client.value=originalClient;refresh();project.value=value.projectId||'';refresh(value.parentTaskId||'');
@@ -46,6 +48,7 @@ export function taskEditorFields(field,value,data,id,homes,source,openSource){
   const url=field(t('record.url_optional'),'url',value.url,{type:'url',max:4096});
   more=moreTaskDetails(parent,home,categories,order,format);
   layoutTaskEditor({notes,url,source,openSource,scheduled,due,start,client,project,status,priority});
+  updateMarkers=taskAssignmentMarkers(client,project,data);
   notes.closest('label').parentElement.append(more.details);
   return {refresh,values:()=>({syncListId:home.value||null,status:status.value,scheduledDate:scheduled.value||null,
     completedAt:status.value==='COMPLETED'?(value.completedAt||null):null,body:{format:format.value,content:notes.value},priority:priority.value,siblingOrder:Number(order.value),

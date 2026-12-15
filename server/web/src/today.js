@@ -423,7 +423,13 @@ export class TodayView {
       const presentation=taskPresentation(task),project=this.data.projects.find(value=>value.id===task.projectId),client=this.data.clients.find(value=>value.id===(project?.clientId||task.clientId));
       if(entry.title.textContent!==presentation.title)entry.title.textContent=presentation.title;
       entry.action.setAttribute('aria-label',t('tasks.open',{title:presentation.title}));entry.action.style.setProperty('--client-color',clientColors(client?.color).background);
-      const context=[client?.name,project?.name].filter(Boolean).join(' · ');if(entry.context.textContent!==context)entry.context.textContent=context;if(entry.context.hidden!==!context)entry.context.hidden=!context;
+      const context=[client?.name,project?.name].filter(Boolean).join(' · ');
+      if(entry.context.textContent!==context||entry.projectIcon!==project?.icon){
+        entry.context.replaceChildren(client?.name||'');
+        if(project)entry.context.append(client?' · ':'',projectIcon(project)||'',project.name);
+        entry.projectIcon=project?.icon;
+      }
+      entry.context.hidden=!context;
       if(list.children[index]!==entry.item)list.insertBefore(entry.item,list.children[index]||null);
     });
     for(const [id,entry]of this.plannedRows)if(!keys.has(id)){entry.item.remove();this.plannedRows.delete(id);}

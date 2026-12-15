@@ -309,3 +309,36 @@ for(const locale of ['en-GB','nb-NO'])test('ordinary editor preserves notes, dat
   await page.locator('#field-categories').fill('Work\nReview');await page.locator('#save').click();await expect(page.locator('#editor')).toBeHidden();
   const saved=await(await api('GET','/tasks/'+native.local.id)).json();expect(saved.body).toEqual({format:'TEXT',content:'Exact notes <keep>'});expect(saved.status).toBe('IN_PROGRESS');expect(saved.scheduledDate).toBe('2026-12-01');expect(saved.start).toMatchObject({kind:'DATE_TIME',date:'2026-12-01',time:'08:30',timeZone:'Europe/Oslo'});expect(saved.due).toMatchObject({kind:'DATE_TIME',date:'2026-12-01',time:'17:15',timeZone:'America/New_York'});expect(saved.metadata.categories.sort()).toEqual(['Review','Work']);
 });
+
+test('task assignments show the selected client color and project icon without stale markers',async({page,request})=>{
+  await page.setViewportSize({width:1440,height:1000});
+  const {clientA,clientB,project}=await setup(page,request,{remoteCount:0});
+  const linked=row(page,'M-42: Imported review'),details=page.locator('#task-details'),editor=page.locator('#editor');
+  const swatch=root=>root.locator('.task-client-swatch'),glyph=root=>root.locator('[data-project-icon="code"]');
+  await expect(swatch(filter(page,'Client A'))).toHaveCSS('background-color','rgb(23, 102, 83)');
+  await filter(page,'Projects for Client A').click();
+  await expect(glyph(filter(page,'Mylyn category'))).toBeVisible();
+  await expect(glyph(linked)).toBeVisible();
+  await expect(swatch(linked)).toHaveCSS('background-color','rgb(23, 102, 83)');
+  await expect(swatch(row(page,'Local task'))).toHaveCount(0);
+  await captureScreenshot(page,{path:'test-results/desktop-task-assignments.png'});
+  await linked.click();
+  await expect(glyph(details)).toBeVisible();
+  await expect(swatch(details)).toHaveCSS('background-color','rgb(23, 102, 83)');
+  await captureScreenshot(page,{path:'test-results/desktop-task-assignment-details.png'});
+  await details.getByRole('button',{name:'Edit task',exact:true}).click();
+  const clients=editor.getByLabel('Client',{exact:true}),projects=editor.getByLabel('Project',{exact:true});
+  await expect(glyph(editor)).toBeVisible();
+  await expect(swatch(editor)).toHaveCSS('background-color','rgb(23, 102, 83)');
+  await captureScreenshot(page,{path:'test-results/desktop-task-assignment-editor.png'});
+  await clients.selectOption(clientB.id);
+  await expect(swatch(editor)).toHaveCSS('background-color','rgb(103, 80, 164)');
+  await expect(glyph(editor)).toHaveCount(0);
+  await clients.selectOption('');
+  await expect(swatch(editor)).toHaveCount(0);
+  await projects.selectOption(project.id);
+  await expect(clients).toHaveValue(clientA.id);
+  await expect(swatch(editor)).toHaveCSS('background-color','rgb(23, 102, 83)');
+  await expect(glyph(editor)).toBeVisible();
+  await page.locator('#cancel').click();
+});

@@ -16,7 +16,7 @@ export function taskRows(data,calendars=[]){
   const make=(record,source)=>{
     const project=source==='task'?projects.get(record.projectId):null,clientId=source==='task'?project?.clientId||record.clientId||null:(record.clientId??null);
     const start=taskMomentDate(record.start,zone),due=taskMomentDate(record.due,zone),presentation=taskPresentation(record);
-    return {key:source+':'+record.id,id:record.id,source,record,clientId,projectId:project?.id??null,projectName:project?.name||'',title:presentation.title,url:presentation.url,
+    return {key:source+':'+record.id,id:record.id,source,record,clientId,project,projectId:project?.id??null,projectName:project?.name||'',title:presentation.title,url:presentation.url,
       status:record.status==='NEEDS-ACTION'?'NOT_STARTED':record.status==='IN-PROCESS'?'IN_PROGRESS':record.status||'NOT_STARTED',
       categories:[...new Set([...(record.metadata?.categories||record.categories||[]),...(project?[project.name]:[])])],
       scheduledDate:record.scheduledDate||null,startDate:start.date,dueDate:due.date,unresolvedTiming:start.unresolved||due.unresolved,urgent:!!record.urgent,

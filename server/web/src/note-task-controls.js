@@ -1,3 +1,4 @@
+import {taskAssignmentMarkers} from './task-assignment.js';
 import {layoutTaskEditor} from './task-editor-layout.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
@@ -96,6 +97,9 @@ export class NoteTaskControls {
     this.priority=field(t('tasks.priority'),'priority',value.priority||'UNSPECIFIED',{choices:['UNSPECIFIED','LOW','NORMAL','HIGH'].map(key=>[key,t('tasks.priority_'+key.toLowerCase())])});
     this.notes=field(t('tasks.notes'),'bodyContent',value.body?.content||'',{multiline:true});
     layoutTaskEditor(this);
+    const updateMarkers=taskAssignmentMarkers(this.client,this.project,()=>directory);
+    this.client.addEventListener('change',updateMarkers);
+    this.project.addEventListener('change',updateMarkers);
   }
   values(){const value=this.task,projectId=this.project.value||null,clientId=projectId?null:this.client.value||null,changed=projectId!==(value.projectId||null)||!projectId&&clientId!==(value.clientId||null);return {summary:value.summary,url:value.url,clientId,projectId,parentTaskId:changed?null:value.parentTaskId,scheduledDate:this.scheduled.value||null,due:this.due.read(),priority:this.priority.value,body:{format:value.body?.format||'TEXT',content:this.notes.value}};}
   async commit(){
