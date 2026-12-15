@@ -1,21 +1,20 @@
 import {iconButton} from './icons.js';
 import {t} from './i18n.js';
 
-/** Main actions expose only the sidebars supplied by the current view. */
+/** Each view owns its controls and state, even while another view occupies the title bar. */
 export class SidebarActions {
-  constructor(host,layout,panes,changed=()=>{},{fixedLayout,focusFallback}={}){
+  constructor(idPrefix,layout,panes,changed=()=>{},{fixedLayout,focusFallback}={}){
     Object.assign(this,{layout,changed,fixedLayout,focusFallback,items:[],narrow:matchMedia('(max-width:1050px)')});
     const group=document.createElement('div');group.className='btn-group sidebar-actions';group.setAttribute('role','group');group.setAttribute('aria-label',t('layout.sidebar_actions'));
     this.group=group;
     for(const side of ['left','right']){
       const spec=panes[side];layout.classList.toggle('sidebar-'+side+'-collapsed',!spec?.panel);
       if(!spec?.panel){if(spec?.separator)spec.separator.hidden=true;continue;}
-      const button=document.createElement('button');button.type='button';button.id=host.id+'-toggle-'+side+'-sidebar';
-      spec.panel.id||=host.id+'-'+side+'-sidebar';button.setAttribute('aria-controls',spec.panel.id);
+      const button=document.createElement('button');button.type='button';button.id=idPrefix+'-toggle-'+side+'-sidebar';
+      spec.panel.id||=idPrefix+'-'+side+'-sidebar';button.setAttribute('aria-controls',spec.panel.id);
       const item={...spec,side,button,media:spec.breakpoint?matchMedia(`(max-width:${spec.breakpoint}px)`):this.narrow};this.items.push(item);group.append(button);
       button.addEventListener('click',()=>this.setExpanded(side,!item[item.media.matches?'narrow':'wide']));
     }
-    if(this.items.length)host.prepend(group);
     for(const media of new Set(this.items.map(item=>item.media)))media.addEventListener('change',()=>this.paint());
     fixedLayout?.addEventListener('change',()=>this.paint());
     document.addEventListener('focusin',event=>{for(const item of this.items)item.focused=item.panel.contains(event.target)||item.separator===event.target;});

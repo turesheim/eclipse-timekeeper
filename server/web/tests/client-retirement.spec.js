@@ -25,7 +25,7 @@ async function fresh(page,request){
 const clientRow=(page,name)=>page.locator('#clients tbody tr').filter({has:page.locator('td:first-child').filter({hasText:new RegExp('^'+name+'$')})});
 async function save(page){await page.locator('#save').click();await expect(page.locator('#editor')).toBeHidden();await expect(page.locator('#status')).toHaveText('Up to date');}
 async function openNote(page,path){
-  await navigateView(page,'notes');const nav=page.locator('#notes-navigation'),expand=page.locator('#notes-panel').getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await nav.getByRole('button',{name:'Refresh',exact:true}).click();await expect(nav.locator('[role=tree]')).toHaveAttribute('aria-busy','false');
+  await navigateView(page,'notes');const nav=page.locator('#notes-navigation'),expand=page.locator('#titlebar-sidebars').getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await nav.getByRole('button',{name:'Refresh',exact:true}).click();await expect(nav.locator('[role=tree]')).toHaveAttribute('aria-busy','false');
   if(!await noteEntry(nav,path).isVisible())await noteEntry(nav,'Notes').click();await noteEntry(nav,path).click();await expect(page.locator('#notes-document-title')).toBeVisible();
 }
 async function noteChoice(page){await clickNoteAction(page,page.locator('#notes-panel'),'Associate with client or project');const dialog=page.getByRole('dialog',{name:'Associate with client or project',exact:true});await expect(dialog.getByLabel('Note client',{exact:true})).toBeEnabled();return dialog;}

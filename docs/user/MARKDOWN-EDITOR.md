@@ -165,16 +165,16 @@ and available shortcut; active formatting is indicated. Use the main toolbar to
 format a selection. Type `/` at the start of a paragraph for commands.
 Formatting actions wrap on narrow screens and scroll horizontally on short
 screens. **Note tools** opens a keyboard-accessible menu for existing attachments
-and image properties. In Notes, **Main actions** contains revisions, client
-association, delete, rename/move and reload, alongside the left/right sidebar
-controls. Today also exposes revisions, client association and deletion in
+and image properties. In Notes, this menu also contains revisions, client
+association, delete, rename/move and reload. The sidebar buttons are to the
+right of **Search**. Today also exposes revisions, client association and deletion in
 **Main actions**. Dialog editors retain these actions in **Note tools**.
 Returning to a note retains its
 in-memory mode, cursor and scroll position while the session remains open.
 Notes open in formatted mode by default.
 
-Notes has separate **Folders and notes** and **Recent notes** cards on the left,
-and a live **Table of contents** on the right. Selecting a heading moves the
+Notes shows **Folders and notes** on the left and a live **Table of contents**
+above **Recent notes** on the right. Selecting a heading moves the
 caret without changing the document in either editor mode. Drag a desktop
 sidebar separator to resize the panel, or focus it and use Left/Right, Home and
 End. The same resize controls are available for both Today sidebars.

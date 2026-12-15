@@ -54,7 +54,7 @@ export class TasksView {
       }
     });
     this.count=node('p','','hint');this.count.setAttribute('role','status');this.list=node('ul',undefined,'tasks-list');this.list.id='tasks-list';this.empty=node('p',t('tasks.empty'),'hint');this.more=button(t('tasks.more'),()=>{this.visibleLimit+=50;this.paint();});this.more.hidden=true;content.append(this.listTitle,toolbar,this.count,this.list,this.empty,this.more);layout.append(this.navigation,this.resize,content,this.recentHost);root.append(heading,this.error,this.warning,layout);
-    this.sidebarActions=new SidebarActions(this.mainActions,root,{left:{panel:this.navigation,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.recentHost,collapseOnNarrow:true}});this.toggle=this.sidebarActions.items[0].button;
+    this.sidebarActions=new SidebarActions(this.mainActions.id,root,{left:{panel:this.navigation,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.recentHost,collapseOnNarrow:true}});this.toggle=this.sidebarActions.items[0].button;
     this.buildTaskActions();
     this.detail=node('dialog',undefined,'app-dialog task-details');this.detail.id='task-details';this.detailTitle=node('h2');this.detailTitle.id='task-details-title';this.detail.setAttribute('aria-labelledby',this.detailTitle.id);
     const close=button(t('ui.close'),()=>this.detail.close(),'close');close.classList.add('task-details-close');this.detailBody=node('div');

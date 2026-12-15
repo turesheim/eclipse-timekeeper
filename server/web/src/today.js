@@ -46,7 +46,7 @@ export class TodayView {
     this.contents=new NoteContents(byId('today-outline'),this.journal.markdown);
     this.contentsResize=new SidebarResize(root,byId('today-contents'),{side:'right',variable:'--today-contents-width',label:t('today.resize_contents'),changed:()=>this.sizeEditor(),focusFallback:()=>byId('today-main-actions-toggle-right-sidebar'),className:'today-contents-resize'}).element;
     byId('today-contents').before(this.contentsResize);
-    this.sidebarActions=new SidebarActions(mainActions,root.querySelector('.today-layout'),{
+    this.sidebarActions=new SidebarActions(mainActions.id,root.querySelector('.today-layout'),{
       left:{panel:this.sidebar,separator:this.sidebarResize,expandedInFixedLayout:true},
       right:{panel:byId('today-contents'),separator:this.contentsResize,collapseOnNarrow:true}
     },()=>this.sizeEditor(),{fixedLayout:phone,focusFallback:()=>this.title});

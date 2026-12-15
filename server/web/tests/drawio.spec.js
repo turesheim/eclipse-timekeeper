@@ -28,7 +28,7 @@ async function fresh(page,request){
   await api('GET','/notes');const put=async(path,bytes)=>(await api('PUT','/notes/files?'+new URLSearchParams({path}),Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();return {api,raw,put};
 }
 async function open(page,path){
-  await page.locator('[data-tab=notes]').click();const root=page.locator('#notes-panel'),expand=root.getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await root.getByRole('button',{name:'Refresh',exact:true}).first().click();await expect(page.locator('#notes-navigation [role=tree]')).toHaveAttribute('aria-busy','false');await noteEntry(page.locator('#notes-navigation'),path).click();await root.getByRole('button',{name:'Formatted',exact:true}).click();await expect(root.locator('.ProseMirror')).toBeVisible();return root;
+  await page.locator('[data-tab=notes]').click();const root=page.locator('#notes-panel'),expand=page.locator('#titlebar-sidebars').getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await root.getByRole('button',{name:'Refresh',exact:true}).first().click();await expect(page.locator('#notes-navigation [role=tree]')).toHaveAttribute('aria-busy','false');await noteEntry(page.locator('#notes-navigation'),path).click();await root.getByRole('button',{name:'Formatted',exact:true}).click();await expect(root.locator('.ProseMirror')).toBeVisible();return root;
 }
 async function insert(page,root,name='system.drawio.png'){
   await expect(root.locator('.ProseMirror')).toBeVisible();

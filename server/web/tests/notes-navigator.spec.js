@@ -29,7 +29,7 @@ const put=(api,path,text='Body.')=>api('PUT','/notes/files?'+new URLSearchParams
 
 test('Notes separates navigation and recent notes, groups note actions in the toolbar menu and follows live headings in both editor modes',async({page,request})=>{
   const {api}=await setup(page,request),body='# Outline\n\n## Planning\n\nDecisions.\n\n```md\n# Not a heading\n```\n\n## Delivery\n\nNext steps.\n';
-  await openLayoutNote(page,api,body);const panel=page.locator('#notes-panel'),contents=page.locator('#notes-contents'),rich=page.locator('#notes-formatted .ProseMirror'),actions=page.locator('#notes-main-actions'),entry=await(await api('GET','/notes/resolve?path=Notes%2FLayout.md')).json();
+  await openLayoutNote(page,api,body);const panel=page.locator('#notes-panel'),contents=page.locator('#notes-contents'),rich=page.locator('#notes-formatted .ProseMirror'),actions=page.locator('#titlebar-sidebars'),entry=await(await api('GET','/notes/resolve?path=Notes%2FLayout.md')).json();
   await expect(page.locator('#notes-sidebar > #notes-navigation')).toHaveCount(1);await expect(page.locator('#notes-contents > .notes-recent .recent-notes')).toBeVisible();await expect(page.locator('#notes-navigation .recent-notes')).toHaveCount(0);
   for(const name of ['Collapse left sidebar','Collapse right sidebar'])await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
   const trigger=panel.locator('.markdown-toolbar').getByRole('button',{name:'Note tools',exact:true});
@@ -284,12 +284,12 @@ test('expand and collapse cover nested folders, exclude a hidden journal and can
   expect(parents).not.toContain(journal.id);await expect(page.locator('#notes-body')).toHaveValue('Retain this draft.');
 });
 
-test('Notes main actions collapse sidebars while preserving the draft and navigator width',async({page,request})=>{
+test('Notes title bar controls collapse sidebars while preserving the draft and navigator width',async({page,request})=>{
   await page.setViewportSize({width:1440,height:900});
   const {api}=await setup(page,request);await put(api,'Notes/Review.md','# Project review\n\nNotes for the next release.\n');
   const navigation=page.locator('#notes-navigation'),toggle=page.locator('.notes-drawer-toggle'),editor=page.locator('.notes-editor'),title=page.locator('#notes-document-title'),resize=page.getByRole('separator',{name:'Resize notes navigation'});
   const rightToggle=page.locator('#notes-main-actions-toggle-right-sidebar');
-  await expect(page.locator('#notes-main-actions .notes-drawer-toggle')).toHaveCount(1);
+  await expect(page.locator('#titlebar-sidebars .notes-drawer-toggle')).toHaveCount(1);
   await navigation.getByRole('button',{name:'Refresh',exact:true}).click();await navigation.getByRole('button',{name:'Notes',exact:true}).click();await noteEntry(navigation,'Notes/Review.md').click();
   await expect(title).toHaveText('Review');await expect(toggle).toHaveAttribute('aria-expanded','true');
   const panel=page.locator('#notes-panel'),toolbar=await editor.locator('.markdown-toolbar').boundingBox(),card=await editor.boundingBox();

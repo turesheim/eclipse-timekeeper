@@ -25,7 +25,7 @@ async function fresh(page,request){
   return {api,put};
 }
 async function openNote(page,path){
-  await page.locator('[data-tab=notes]').click();const root=page.locator('#notes-panel'),expand=root.getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await root.getByRole('button',{name:'Refresh',exact:true}).first().click();
+  await page.locator('[data-tab=notes]').click();const root=page.locator('#notes-panel'),expand=page.locator('#titlebar-sidebars').getByRole('button',{name:'Expand left sidebar',exact:true});if(await expand.isVisible())await expand.click();await root.getByRole('button',{name:'Refresh',exact:true}).first().click();
   const tree=page.locator('#notes-navigation [role=tree]');await expect(tree).toHaveAttribute('aria-busy','false');
   const entry=noteEntry(page.locator('#notes-navigation'),path);if(!await entry.isVisible()){await noteEntry(page.locator('#notes-navigation'),path.split('/')[0]).click();await expect(tree).toHaveAttribute('aria-busy','false');}
   await entry.click();await root.getByRole('button',{name:'Formatted',exact:true}).click();await expect(root.locator('.ProseMirror')).toBeVisible();return root;

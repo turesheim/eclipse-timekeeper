@@ -45,7 +45,7 @@ export class JournalNoteEditor {
       // A resize can hide both the popup's source and its sidebar toggle.
       if(!origin.getClientRects().length){
         const pane=origin.closest('[hidden][id]');
-        origin=pane?root.querySelector('.sidebar-actions button[aria-controls="'+CSS.escape(pane.id)+'"]'):null;
+        origin=pane?document.querySelector('.sidebar-actions button[aria-controls="'+CSS.escape(pane.id)+'"]'):null;
         if(!origin?.getClientRects().length&&pane?.id==='today-contents')origin=root.querySelector('#today-title');
       }
       if(origin?.getClientRects().length)origin.focus();

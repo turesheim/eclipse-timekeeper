@@ -9,6 +9,9 @@ Use the **Focus** button below it to select a focus area or clear it with
 **No focus**. **Administration**, **About** and **Sign out** are at the bottom
 of the toolbar. Administration is available to administrators.
 
+In **Today**, **Notes** and **Tasks**, use the buttons to the right of **Search**
+to show or hide the left and right sidebars. Each view keeps its own settings.
+
 - **Today** opens your daily journal. Use the mini calendar to browse months,
   open a daily or weekly journal, or return to the current day with **Today**.
   The day overview lists work sessions, calendar events and scheduled tasks.

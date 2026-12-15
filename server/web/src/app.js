@@ -228,6 +228,10 @@ async function tab(name) {
   for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
   $('week-toolbar').hidden = name !== 'activities';
   $('workspace').dataset.view = name;if (name === 'calendar') calendar.show();else calendar.hide();
+  const sidebarGroup={today,notes,tasks}[name]?.sidebarActions.group;
+  const controls=$('titlebar-sidebars');
+  if(!sidebarGroup)controls.replaceChildren();
+  else if(controls.firstElementChild!==sidebarGroup)controls.replaceChildren(sidebarGroup);
   if(name==='notes')notes.show();else notes.hide();
   if(name==='tasks')tasks.show();else tasks.hide();
   if (name === 'track') track.show();else track.hide();

@@ -92,7 +92,7 @@ p { margin-block: .5rem; }
 .form-control-color { width: 5rem; }
 .hint { color: var(--muted); font-size: var(--font-hint); font-weight: 400; overflow-wrap: anywhere; }
 .eyebrow { color: var(--accent); font-size: var(--font-eyebrow); font-weight: 750; letter-spacing: .12em; margin-bottom: .35rem; }
-.app-header { background: #fff; border-bottom: 1px solid var(--line); padding: 1rem max(1.5rem, calc((100vw - 1332px) / 2)); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.app-header { background: #fff; border-bottom: 1px solid var(--line); padding: 1rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .brand { font-size: var(--font-brand); font-weight: 750; text-decoration: none; color: inherit; white-space: nowrap; }
 /* Keep the accessible wordmark local and scale it with the brand preference. */
 .brand { display: inline-flex; align-items: center; max-width: 100%; }
@@ -143,7 +143,7 @@ p { margin-block: .5rem; }
   .app-header:has(.workspace-account:not([hidden]) .workspace-account-group) { padding-block: .5rem; row-gap: .25rem; }
 }
 .app-header #session.workspace-account:not(:has(.workspace-account-group)) { display: none; }
-main { max-width: 1380px; padding: 1.5rem; margin: auto; }
+main { width: 100%; padding: 1.5rem; }
 .skip-link { position: absolute; z-index: 10; left: 1rem; top: -10rem; background: #fff; padding: .75rem; }
 .skip-link:focus { top: .5rem; }
 .login { max-width: 500px; margin: 5vh auto; padding: 2.5rem; box-shadow: 0 .5rem 2rem #233b3808; }
@@ -173,7 +173,6 @@ main { max-width: 1380px; padding: 1.5rem; margin: auto; }
 #stop { display: inline-flex; align-items: center; gap: .6rem; white-space: nowrap; }
 #workspace-shell { padding-block-end: calc(var(--workspace-nav-height) + 1rem); }
 .workspace-nav { --bs-navbar-color: #3f554c; --bs-navbar-hover-color: #104e3f; height: var(--workspace-nav-height); padding: .35rem max(env(safe-area-inset-left, 0px), .25rem) calc(.35rem + var(--workspace-nav-bottom-inset)); box-shadow: 0 -.25rem 1rem #233b380d; }
-.workspace-nav .container-fluid { max-width: 1332px; }
 .workspace-nav .navbar-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(2rem, 1fr); width: 100%; overflow-x: auto; }
 /* Switching text and background colors together must not pass through low contrast. */
 .workspace-nav .nav-link { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: var(--control-target-size); min-width: 0; padding: .5rem .25rem; border-radius: var(--bs-border-radius); font-weight: 600; transition: none; }
@@ -266,7 +265,6 @@ body:has(#workspace-shell[data-navigation=side]:not([hidden])) > .app-header {
 .today-sidebar { --today-sidebar-heading-font-size: var(--font-today-sidebar-heading); --today-calendar-font-size: var(--font-today-calendar); }
 .today-sidebar, .today-calendar { display: grid; gap: .75rem; }
 .today-main-actions { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; grid-column: 2; grid-row: 1; align-self: center; }
-.sidebar-actions { padding-inline-end: .5rem; margin-inline-end: .15rem; border-inline-end: 1px solid var(--line); }
 .today-document-actions, .today-client-action { display: contents; }
 .today-contents { display: flex; flex-direction: column; gap: .75rem; min-width: 0; overscroll-behavior: contain; position: absolute; inset-block-start: 0; inset-inline-end: 0; width: var(--today-contents-width,16rem); grid-column: auto; grid-row: auto; }
 .today-contents > *, .notes-contents > * { flex-shrink: 0; }
@@ -500,7 +498,6 @@ button.calendar-summary-card:disabled { opacity: .65; }
 .about-notices li:last-child { border-bottom: 0; }
 .about-notices p { margin-block: .25rem; }
 .about-component-title { font-weight: 600; }
-#account-page { max-width: 1200px; margin-inline: auto; }
 .account-page-heading { margin-bottom: 1.5rem; }
 .account-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 1.5rem; }
 #account-navigation { flex-direction: column; align-self: start; gap: .25rem; }

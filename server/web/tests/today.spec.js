@@ -246,12 +246,14 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
     await expect(weekly).toBeVisible();await expect(daily).toBeHidden();
     await expect(page.locator('#today-title')).toHaveText('Week note 2025-W20');
     const actions=page.locator('#today-main-actions');
-    for(const name of ['Collapse left sidebar','Collapse right sidebar','Note revisions','Associate with client or project','Delete note'])
+    const sidebars=page.locator('#titlebar-sidebars');
+    await expect(sidebars.getByRole('button',{name:'Collapse left sidebar',exact:true})).toBeVisible();
+    for(const name of ['Note revisions','Associate with client or project','Delete note'])
       await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
     await expect(weekly.getByRole('button',{name:/^(Close|Open in workspace)$/})).toHaveCount(0);
-    await actions.getByRole('button',{name:'Collapse right sidebar',exact:true}).click();
+    await sidebars.getByRole('button',{name:'Collapse right sidebar',exact:true}).click();
     await expect(page.locator('#today-contents')).toBeHidden();
-    await actions.getByRole('button',{name:'Expand right sidebar',exact:true}).click();
+    await sidebars.getByRole('button',{name:'Expand right sidebar',exact:true}).click();
     await expect(page.locator('#today-contents')).toBeVisible();
     await captureScreenshot(page,{path:'test-results/today-weekly-inline-desktop.png'});
     await expect(page.locator('#today-month-grid [data-week="2025-W20"]')).toHaveAttribute('aria-pressed','true');
@@ -555,7 +557,7 @@ for(const locale of ['en-GB','nb-NO'])test(`Today layout aligns the mini calenda
         expect(Math.abs(geometry.titleCenterY-geometry.actionsCenter)).toBeLessThan(2);
       }else{
         expect(Math.abs(geometry.titleCenterX-(geometry.mainLeft+geometry.mainRight)/2)).toBeLessThan(2);
-        for(const selector of ['#today-contents','.today-main-actions .sidebar-actions'])await expect(page.locator(selector)).toBeHidden();
+        for(const selector of ['#today-contents','#titlebar-sidebars .sidebar-actions'])await expect(page.locator(selector)).toBeHidden();
         const label=await page.locator('#today-day-label').boundingBox();
         expect(label.y).toBeGreaterThanOrEqual(geometry.titleBottom);
         expect(label.y+label.height).toBeLessThanOrEqual(geometry.actionsTop);
