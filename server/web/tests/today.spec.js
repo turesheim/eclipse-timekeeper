@@ -343,7 +343,7 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
   }
 });
 
-for(let repeat=0;repeat<5;repeat++)test('Today phone journal applies native and menu formatting and reopens in rich text '+repeat,async({browser,request})=>{
+test('Today phone journal applies native and menu formatting and reopens in rich text',async({browser,request})=>{
   const date='2025-04-14',path='/day-notes/'+date+'/content',original=await api(request,'GET',path);
   const originalBody=(await original.json()).body;
   await api(request,'PUT',path,{body:'Alpha Beta Gamma\n'},{'If-Match':original.headers().etag});
@@ -380,8 +380,6 @@ for(let repeat=0;repeat<5;repeat++)test('Today phone journal applies native and 
     await journal.getByRole('menuitem',{name:'Bold',exact:true}).tap();
     await expect(rich.locator('strong')).toHaveText('Alpha');
     await select('Gamma');
-    page.on('console',msg=>{if(msg.text().startsWith('TOUCH'))console.log(msg.text())});
-    await trigger.evaluate(button=>{for(const name of ['pointerdown','pointerup','pointercancel','click','mousedown','touchstart','touchend'])button.addEventListener(name,()=>console.log('TOUCH',name, getSelection().toString(), document.activeElement.tagName),true)});
     // Touch selection can move between pressing the toolbar and opening its menu.
     await trigger.evaluate(button=>button.addEventListener('pointerup',()=>{
       const alpha=document.querySelector('#today-note-editor .ProseMirror strong').firstChild;
@@ -554,8 +552,8 @@ for(const locale of ['en-GB','nb-NO'])test(`Today layout aligns the mini calenda
         const rect=selector=>document.querySelector(selector).getBoundingClientRect(),toolbar=rect('.today-toolbar'),title=rect('#today-title'),sidebar=rect('.today-sidebar'),editor=rect('#today-note-editor'),dock=rect(dockSelector),main=rect('.today-main'),session=rect('#work-session'),actions=rect('#today-main-actions');
         return {sidebarTop:sidebar.top,sidebarBottom:sidebar.bottom,headerTop:toolbar.top,actionsTop:actions.top,actionsCenter:actions.top+actions.height/2,contentsTop:rect('#today-contents').top,calendarTop:rect('.today-month').top,editorTop:editor.top,sidebarRight:sidebar.right,titleBottom:title.bottom,titleCenterY:title.top+title.height/2,titleCenterX:title.left+title.width/2,mainLeft:main.left,mainRight:main.right,editorBottom:editor.bottom,dockTop:dock.top,sessionBottom:session.bottom,overflow:document.documentElement.scrollWidth>innerWidth};
       },workspaceDockSelector);
-      if(geometry.overflow)console.log('OVERFLOW',JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(n=>n.getBoundingClientRect().right>innerWidth||n.matches('.app-header,.app-header > *, .titlebar-tools *')).slice(0,28).map(n=>[n.id||n.className,n.getBoundingClientRect().x,n.getBoundingClientRect().width,n.scrollWidth]))));
       expect(geometry.overflow,`${locale}: viewport ${width}px, base font ${font}px, heading ${heading||'default'}, brand ${brand||'default'}`).toBe(false);
+      if(width===768)expect(await page.locator('#status').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
       await expect(calendar).toBeVisible();
       if(width>650){
         expect(Math.abs(geometry.titleCenterY-geometry.actionsCenter)).toBeLessThan(2);

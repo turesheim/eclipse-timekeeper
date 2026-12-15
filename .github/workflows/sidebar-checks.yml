@@ -49,4 +49,4 @@ jobs:
       - name: Check failed scenarios
         if: always()
         run: |
-          python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec today.spec.js --grep 'Today layout aligns|Today phone journal applies'
+          python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec today.spec.js --spec today-layout.spec.js --spec tasks.spec.js --grep 'Today layout aligns|Today phone journal applies|Tasks uses the standard left|Today main actions reuse'
