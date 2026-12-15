@@ -552,6 +552,7 @@ for(const locale of ['en-GB','nb-NO'])test(`Today layout aligns the mini calenda
         return {sidebarTop:sidebar.top,sidebarBottom:sidebar.bottom,headerTop:toolbar.top,actionsTop:actions.top,actionsCenter:actions.top+actions.height/2,contentsTop:rect('#today-contents').top,calendarTop:rect('.today-month').top,editorTop:editor.top,sidebarRight:sidebar.right,titleBottom:title.bottom,titleCenterY:title.top+title.height/2,titleCenterX:title.left+title.width/2,mainLeft:main.left,mainRight:main.right,editorBottom:editor.bottom,dockTop:dock.top,sessionBottom:session.bottom,overflow:document.documentElement.scrollWidth>innerWidth};
       },workspaceDockSelector);
       expect(geometry.overflow,`${locale}: viewport ${width}px, base font ${font}px, heading ${heading||'default'}, brand ${brand||'default'}`).toBe(false);
+      if(width===768)expect(await page.locator('#status').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
       await expect(calendar).toBeVisible();
       if(width>650){
         expect(Math.abs(geometry.titleCenterY-geometry.actionsCenter)).toBeLessThan(2);

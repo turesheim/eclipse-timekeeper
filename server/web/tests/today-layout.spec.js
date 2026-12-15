@@ -112,7 +112,8 @@ test('Today main actions reuse revisions, client association and confirmed delet
   const client=await(await api(request,'POST','/clients',{name:'Main actions '+randomUUID().slice(0,6),color:'#176653'})).json();
   try{
     await signIn(page);await chooseTodayDate(page,date);const actions=page.getByRole('group',{name:'Main actions',exact:true});
-    await expect(actions.getByRole('button')).toHaveCount(5);
+    await expect(actions.getByRole('button')).toHaveCount(3);
+    await expect(page.locator('#titlebar-sidebars').getByRole('button')).toHaveCount(2);
     for(const name of ['Note revisions','Associate with client or project','Delete note'])await expect(page.locator('#today-note-editor .markdown-actions-menu').getByRole('menuitem',{name,exact:true,includeHidden:true})).toHaveCount(0);
     const history=actions.getByRole('button',{name:'Note revisions',exact:true});await history.focus();await history.press('Enter');await expect(page.getByRole('dialog',{name:'Note revisions',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(history).toBeFocused();
     const associate=actions.getByRole('button',{name:'Associate with client or project',exact:true});await expect(associate).toBeEnabled();await associate.click();const dialog=page.getByRole('dialog',{name:'Associate with client or project',exact:true});await dialog.getByLabel('Note client',{exact:true}).selectOption(client.id);
