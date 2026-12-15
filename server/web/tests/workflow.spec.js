@@ -213,11 +213,11 @@ test('manual intervals spanning midnight create editable daily records with exac
 });
 test('live peer changes preserve a draft and a stale save cannot overwrite them', async ({page, request, browser}) => {
   const task = await createTask(request); await signIn(page); await openTaskHistory(page,task,request);
-  await page.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await page.getByLabel('Summary', {exact:true}).fill('My unsaved draft');
+  await page.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await page.getByLabel('Title', {exact:true}).fill('My unsaved draft');
   const peer = await browser.newPage({baseURL:process.env.TIMEKEEPER_WEB_URL}); await signIn(peer); await openTaskHistory(peer,task,request);
-  await peer.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await peer.getByLabel('Summary', {exact:true}).fill('Peer edit ' + task.id); await save(peer);
-  await expect(page.locator('#activities')).toContainText('Peer edit ' + task.id); await expect(page.getByLabel('Summary', {exact:true})).toHaveValue('My unsaved draft');
-  await page.locator('#editor').getByRole('button', {name:'Save', exact:true}).click(); await expect(page.locator('#editor-error')).toContainText('This record changed'); await expect(page.getByLabel('Summary', {exact:true})).toHaveValue('My unsaved draft'); await expect(page.getByLabel('Summary', {exact:true})).toBeEnabled();
+  await peer.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await peer.getByLabel('Title', {exact:true}).fill('Peer edit ' + task.id); await save(peer);
+  await expect(page.locator('#activities')).toContainText('Peer edit ' + task.id); await expect(page.getByLabel('Title', {exact:true})).toHaveValue('My unsaved draft');
+  await page.locator('#editor').getByRole('button', {name:'Save', exact:true}).click(); await expect(page.locator('#editor-error')).toContainText('This record changed'); await expect(page.getByLabel('Title', {exact:true})).toHaveValue('My unsaved draft'); await expect(page.getByLabel('Title', {exact:true})).toBeEnabled();
   const record = await (await api(request, 'GET', '/tasks/' + task.id)).json(); expect(record.summary).toBe('Peer edit ' + task.id); await peer.close();
 });
 test('read-only catalog actions are disabled and account validation preserves the draft', async ({page}) => {
@@ -318,14 +318,14 @@ test('future starts are rejected without losing browser drafts or changing recor
 });
 test('offline reconnect catches missed peer writes without replacing an open draft', async ({page, request}) => {
   const task = await createTask(request); await signIn(page); await openTaskHistory(page,task,request);
-  await page.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await page.getByLabel('Summary', {exact:true}).fill('Offline draft');
+  await page.locator('#activities tr[data-kind=task]').filter({hasText:task.summary}).getByRole('button', {name:'Edit task', exact:true}).click(); await page.getByLabel('Title', {exact:true}).fill('Offline draft');
   await page.route('**/api/v1/**', route => route.abort('failed'));
   await expect(page.locator('#status')).toContainText('Reconnecting');
   const read = await api(request, 'GET', '/tasks/' + task.id);
   await api(request, 'PUT', '/tasks/' + task.id, {summary:'Missed peer ' + task.id, projectId:null, parentTaskId:null, url:null}, {'If-Match':read.headers().etag});
-  await expect(page.getByLabel('Summary', {exact:true})).toHaveValue('Offline draft');
+  await expect(page.getByLabel('Title', {exact:true})).toHaveValue('Offline draft');
   await page.unroute('**/api/v1/**'); await expect(page.locator('#status')).toHaveText('Up to date'); await expect(page.locator('#activities')).toContainText('Missed peer ' + task.id);
-  await expect(page.getByLabel('Summary', {exact:true})).toHaveValue('Offline draft');
+  await expect(page.getByLabel('Title', {exact:true})).toHaveValue('Offline draft');
   await page.locator('#editor').getByRole('button', {name:'Save', exact:true}).click(); await expect(page.locator('#editor-error')).toContainText('This record changed');
 });
 
@@ -641,7 +641,7 @@ test('full provider task titles remain editable without truncation',async({page,
   try {
     await signIn(page);const row=await openTaskHistory(page,task,request);
     await row.getByRole('button',{name:'Edit task',exact:true}).click();
-    const summary=page.getByLabel('Summary',{exact:true});
+    const summary=page.getByLabel('Title',{exact:true});
     await expect(summary).toHaveAttribute('maxlength','1024');await expect(summary).toHaveValue(title);
     const edited='R'+title.slice(1);await summary.fill(edited);await save(page);
     expect((await (await api(request,'GET','/tasks/'+task.id)).json()).summary).toBe(edited);

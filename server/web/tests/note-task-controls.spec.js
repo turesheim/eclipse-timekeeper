@@ -47,6 +47,7 @@ test('journal task details show editable daily and weekly schedule defaults',asy
   dialog=await edit(weekly,weekly.locator('li p'));
   await expect(dialog.getByLabel('Scheduled day',{exact:true})).toHaveValue('2026-12-28');
   await expect(dialog.getByLabel('Due',{exact:true})).toHaveValue('2027-01-03');
+  for(const key of ['scheduled_day','deadline'])await dialog.locator('[data-task-row='+key+'] summary').click();
   await dialog.getByLabel('Scheduled day',{exact:true}).fill('2026-12-30');
   await dialog.getByLabel('Due',{exact:true}).fill('2027-01-05');
   await dialog.getByRole('button',{name:'Save',exact:true}).click();
@@ -81,6 +82,7 @@ test('rich task controls edit the selected duplicate with exact source and deadl
   const api=await setup(page,request),client=await(await api('POST','/clients',{name:'Chosen client',color:'#176653'})).json(),project=await(await api('POST','/projects',{name:'Chosen project',clientId:client.id,icon:null})).json();
   const text='\uFEFF---\r\ncustom: [preserved, metadata]\r\n---\r\n# Work 😀\r\n- [ ] Same **title**\r\n  - [ ] Same **title**\r\n';const entry=await put(api,'Task properties.md',text),before=await api('GET','/notes/entries/'+entry.id+'/content');
   const root=await openNote(page,'Task properties.md'),paragraph=root.locator('li li p').first(),dialog=await edit(root,paragraph);
+  for(const key of ['scheduled_day','deadline'])await dialog.locator('[data-task-row='+key+'] summary').click();
   await dialog.getByLabel('Client',{exact:true}).selectOption(client.id);await dialog.getByLabel('Project',{exact:true}).selectOption(project.id);await dialog.getByLabel('Scheduled day',{exact:true}).fill('2026-11-20');await dialog.getByLabel('Deadline type',{exact:true}).selectOption('DATE_TIME');await dialog.getByLabel('Due',{exact:true}).fill('2026-11-21');await dialog.getByLabel('Deadline time',{exact:true}).fill('12:13:14');await expect(dialog.getByLabel('Deadline time zone',{exact:true})).toHaveValue('Europe/Oslo');await dialog.getByLabel('Priority',{exact:true}).selectOption('HIGH');await dialog.getByLabel('Notes',{exact:true}).fill('Task notes\nSecond line');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toBeHidden();
   const values=await tasks(api),chosen=values.find(task=>task.priority==='HIGH');expect(values).toHaveLength(2);expect(chosen).toMatchObject({projectId:project.id,scheduledDate:'2026-11-20',due:{kind:'DATE_TIME',date:'2026-11-21',time:'12:13:14',timeZone:'Europe/Oslo'},body:{format:'TEXT',content:'Task notes\nSecond line'}});
   expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(text);expect((await api('GET','/notes/entries/'+entry.id+'/content')).headers().etag).toBe(before.headers().etag);
@@ -118,7 +120,11 @@ test('an uncertain task save is read back without repeating the write',async({pa
 
 for(const locale of ['en-GB','nb-NO'])test('daily task dialog fits both themes and narrow screens in '+locale,async({page,request})=>{
   const api=await setup(page,request,locale),nb=locale==='nb-NO';await put(api,'journal/2026-11-02.md','- [ ] Daily task\n');await chooseTodayDate(page,'2026-11-02');const root=page.locator('#today-note-editor');await expect(root.locator('.ProseMirror li p')).toBeVisible();await caret(root.locator('li p'));await root.getByRole('button',{name:nb?'Rediger oppgavedetaljer':'Edit task details',exact:true}).click();const dialog=root.locator('.note-task-dialog');await expect(dialog.locator('select[name=priority]')).toBeEnabled();
-  for(const width of [1200,320])for(const theme of ['timekeeper','timekeeper-dark']){await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect((await new AxeBuilder({page}).include('.note-task-dialog[open]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);}
-  await captureScreenshot(page,{path:'test-results/note-task-'+locale+'-320.png'});await dialog.getByRole('button',{name:nb?'Avbryt':'Cancel',exact:true}).click();await expect(dialog).toBeHidden();
+  for(const width of [1200,320])for(const theme of ['timekeeper','timekeeper-dark']){await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);const modal=page.locator('.note-task-dialog[open]');
+    await expect(modal.locator('[type=submit]')).toBeInViewport({ratio:1});
+    expect(await modal.evaluate(node=>[node,node.querySelector('#fields,.note-task-fields')].every(el=>el.scrollWidth<=el.clientWidth))).toBe(true);
+    await captureScreenshot(page,{path:`test-results/desktop-note-task-${locale}-${theme}-${width}.png`});
+    expect((await new AxeBuilder({page}).include('.note-task-dialog[open]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);}
+  await dialog.getByRole('button',{name:nb?'Avbryt':'Cancel',exact:true}).click();await expect(dialog).toBeHidden();
   for(const width of [1200,320])for(const theme of ['timekeeper','timekeeper-dark']){await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);await taskAction(root,root.locator('li p'),nb?'Rediger oppgavedetaljer':'Edit task details');await captureScreenshot(page,{path:`test-results/note-task-action-${locale}-${theme}-${width}.png`});}
 });

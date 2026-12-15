@@ -301,6 +301,7 @@ for(const locale of ['en-GB','nb-NO'])test('ordinary editor preserves notes, dat
   const {api,native}=await setup(page,request,{locale,remoteCount:0});const nb=locale==='nb-NO';
   await page.locator('#tasks-list').getByRole('button',{name:nb?'Åpne oppgaven Local task':'Open task Local task',exact:true}).click();
   await page.locator('#task-details').getByRole('button',{name:nb?'Rediger oppgave':'Edit task',exact:true}).click();await expect(page.locator('#editor')).toBeVisible();
+  for(const key of ['scheduled_day','start_row','deadline','more_details'])await page.locator('#editor [data-task-row='+key+'] summary').click();
   await expect(page.locator('#field-syncListId')).toHaveValue('');await page.locator('#field-bodyContent').fill('Exact notes <keep>');await page.locator('#field-status').selectOption('IN_PROGRESS');await page.locator('#field-scheduledDate').fill('2026-12-01');
   const editor=page.locator('#editor');
   await page.locator('#field-startKind').selectOption('DATE_TIME');await page.locator('#field-startDate').fill('2026-12-01');await editor.getByLabel(nb?'Klokkeslett for start':'Start time',{exact:true}).fill('08:30');await editor.getByLabel(nb?'Tidssone for start':'Start time zone',{exact:true}).fill('Europe/Oslo');
