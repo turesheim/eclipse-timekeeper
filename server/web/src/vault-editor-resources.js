@@ -31,21 +31,44 @@ export function vaultEditorResources(session,origin=()=>'',open,{canCreate=()=>f
       infoRequest=pending;void pending.finally(()=>{if(infoRequest===pending)infoRequest=null;}).catch(()=>{});}
     return infoRequest;
   };
-  const catalogSnapshot=async(query='')=>{
+  // Share pages across queries. Completion can stop early, while resolution
+  // still reads the entire snapshot to detect ambiguous references.
+  const catalogSnapshot=async(query,match,limit)=>{
     const current=currentSession(),cycle=generation;
     let cached=query===''?allCache:cache;
-    if(!cached||cached.query!==query||Date.now()-cached.at>5000){const pending={at:Date.now(),query};pending.promise=(async()=>{
-      const collection=await collectionInfo(),rows=[];let offset=0;
-      do{const page=(await current.request('/notes/entries?'+new URLSearchParams({query,offset,limit:collection.limits.pageSize}),{etag:collection.snapshot})).data;rows.push(...page.items);offset=page.nextOffset;}while(offset!==undefined);
-      if(current!==session())throw new Error(t('notes.invalid_link'));if(cycle!==generation)throw catalogChanged();info=collection;return rows;
-    })();cached=pending;if(query==='')allCache=pending;else cache=pending;
-      pending.promise.catch(()=>{if(cache===pending)cache=null;if(allCache===pending)allCache=null;});}
-    return cached.promise;
+    if(!cached||cached.query!==query||Date.now()-cached.at>5000){
+      cached={at:Date.now(),query,collection:collectionInfo(),pages:new Map()};
+      if(query==='')allCache=cached;else cache=cached;
+    }
+    try{
+      const ensureCurrent=()=>{
+        if(current!==session())throw new Error(t('notes.invalid_link'));
+        if(cycle!==generation)throw catalogChanged();
+      };
+      const collection=await cached.collection,rows=[];let offset=0;
+      ensureCurrent();
+      do{
+        if(!cached.pages.has(offset)){
+          const params=new URLSearchParams({query,offset,limit:collection.limits.pageSize});
+          cached.pages.set(offset,current.request('/notes/entries?'+params,{etag:collection.snapshot}));
+        }
+        const page=(await cached.pages.get(offset)).data;
+        ensureCurrent();info=collection;
+        for(const entry of page.items){
+          if(match&&!match(entry))continue;
+          rows.push(entry);if(rows.length===limit)return rows;
+        }
+        offset=page.nextOffset;
+      }while(offset!==undefined);
+      return rows;
+    }catch(error){
+      if(cache===cached)cache=null;if(allCache===cached)allCache=null;throw error;
+    }
   };
-  const catalog=async(query='')=>{
+  const catalog=async(query='',match,limit)=>{
     const current=currentSession(),source=JSON.stringify(origin()),active=()=>current===session()&&source===JSON.stringify(origin());
     for(let attempt=0;;attempt++){
-      try{const rows=await catalogSnapshot(query);if(!active())throw new Error(t('notes.invalid_link'));return rows;}
+      try{const rows=await catalogSnapshot(query,match,limit);if(!active())throw new Error(t('notes.invalid_link'));return rows;}
       catch(error){
         if(!active()||attempt===2||error.status!==412&&error.code!=='NOTE_CATALOG_CHANGED')throw error;
         // Background metadata can invalidate a lookup without changing its owner
@@ -216,7 +239,11 @@ export function vaultEditorResources(session,origin=()=>'',open,{canCreate=()=>f
         &&/\.(png|jpe?g|gif|webp)$/i.test(entry.path)
         &&(fold(entry.path).includes(term)||fold(noteTitle(entry)).includes(term)));
     },
-    complete:async(query,options={})=>(await catalog()).filter(entry=>!entry.deleted&&entry.kind!=='FOLDER'&&(options.assetsOnly?['ASSET','BINARY'].includes(entry.kind):!!wikiReference(entry.path))&&[entry.path,noteTitle(entry),emojiText(entry.heading||'')].some(value=>fold(value).includes(fold(query)))).slice(0,30),
+    complete:async(query,{assetsOnly=false}={})=>{
+      const term=fold(query),kinds=assetsOnly?['ASSET','BINARY']:['MARKDOWN','DAY','WEEK','EVENT'];
+      return catalog('',entry=>!entry.deleted&&kinds.includes(entry.kind)&&(assetsOnly||wikiReference(entry.path))
+        &&(!term||[entry.path,noteTitle(entry),emojiText(entry.heading||'')].some(value=>fold(value).includes(term))),30);
+    },
     openWiki:async(reference,source)=>{
       if(opening)return;opening=true;const current=session(),active=()=>!!current&&current===session()&&(!source||source.isConnected);let entry,popup=false;
       try{

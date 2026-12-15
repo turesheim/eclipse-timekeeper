@@ -828,6 +828,30 @@ test('Notes completes and follows an internal document link with actual private 
   await rich.locator('[data-wiki-reference="Notes/Target"]').click();await expect(page.locator('#notes-document-title')).toHaveText('Target');await expect(page.locator('#notes-formatted')).toContainText('Private target body.');
 });
 
+test('Formatted Notes offers documents on the second bracket and autosaves the selected wikilink',async({page,request})=>{
+  const api=await setup(page,request),path='Notes/Links.md';
+  const create=async(path,body)=>(await api('PUT','/notes/files?'+new URLSearchParams({path}),Buffer.from(body),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
+  await create('Notes/Design.md','Design body.');await create('Notes/Design.pdf','%PDF-1.4');
+  const entry=await create(path,'See');
+  const panel=page.locator('#notes-panel'),navigation=page.locator('#notes-navigation');
+  await panel.getByRole('button',{name:'Refresh',exact:true}).first().click();await noteEntry(navigation,'Notes').click();await noteEntry(navigation,path).click();
+  const rich=page.locator('#notes-formatted .ProseMirror'),options=panel.locator('.markdown-suggestions').getByRole('option');
+  await rich.click();await page.keyboard.press('End');await page.keyboard.type(' ');
+  await page.keyboard.type('[');await expect(rich).toHaveText('See []');
+  await page.keyboard.type('[');await expect(rich).toHaveText('See [[]]');
+  await expect(options.filter({hasText:'Notes/Design.md'})).toBeVisible();await expect(options.filter({hasText:'Design.pdf'})).toHaveCount(0);
+  const saved=async()=>(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).trim();
+  await expect.poll(saved).toBe('See [[]]');
+  await page.keyboard.type('Des');await expect(options).toHaveCount(1);await expect(options.first()).toContainText('Notes/Design.md');
+  await page.keyboard.press('ArrowDown');await expect(options.first()).toBeFocused();await page.keyboard.press('Enter');
+  const link=rich.locator('[data-wiki-reference="Notes/Design"]');await expect(link).toHaveCount(1);
+  await expect.poll(saved).toBe('See [[Notes/Design]]');
+  await expect(await notesSource(page)).toHaveValue(/^See \[\[Notes\/Design\]\]\s*$/);
+  await panel.getByRole('button',{name:'Formatted',exact:true}).click();await expect(link).toBeVisible();
+  await noteEntry(navigation,'Notes/Design.md').click();await expect(rich).toContainText('Design body.');
+  await noteEntry(navigation,path).click();await expect(link).toBeVisible();await link.click();await expect(rich).toContainText('Design body.');
+});
+
 test('bookmarks persist in Notes without changing a rejected body draft, bytes or saved dates',async({page,request})=>{
   const api=await setup(page,request),path='Notes/Bookmark.md',body='# Bookmark\r\n\r\nExact spaces  \r\n';
   const entry=await(await api('PUT','/notes/files?'+new URLSearchParams({path}),Buffer.from(body),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();

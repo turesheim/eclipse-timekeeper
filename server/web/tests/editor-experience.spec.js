@@ -550,6 +550,18 @@ test('bracket assistance leaves code, escaped links and read-only documents lite
   }
 });
 
+test('Escape dismisses a pending formatted lookup and keeps the paired brackets',async({page})=>{
+  await field(page,'',true,[{path:'Notes/Design.md',kind:'MARKDOWN'}]);
+  await page.evaluate(()=>{globalThis.field.resources.complete=()=>new Promise(resolve=>globalThis.finishLookup=resolve);});
+  const rich=page.locator('#experience-formatted .ProseMirror'),list=page.locator('#experience-field .markdown-suggestions');
+  await rich.click();await page.keyboard.type('[');await page.keyboard.type('[');
+  await expect(list).toBeVisible();await expect(list).toHaveAttribute('aria-busy','true');
+  await page.keyboard.press('Escape');await expect(list).toBeHidden();await expect(rich).toBeFocused();
+  await page.evaluate(()=>globalThis.finishLookup([{path:'Notes/Design.md',kind:'MARKDOWN'}]));
+  await expect(list).toBeHidden();await expect(rich).toHaveText('[[]]');
+  await page.keyboard.type('Des');await expect(rich).toHaveText('[[Des]]');
+});
+
 test('document assistance rejects delayed old results and clears them when its document changes',async({page})=>{
   const catalog=[{path:'Notes/Design.md',kind:'MARKDOWN'},{path:'Notes/Diary.md',kind:'MARKDOWN'}];
   for(const formatted of [true,false]){

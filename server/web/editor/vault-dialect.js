@@ -44,7 +44,8 @@ export function vaultDialect({unsupported,resources,readOnly,linkAllowed,emptyMa
     leafText:node=>(node.attrs.embed?'!':'')+'[['+node.attrs.value+']]',
     toDOM:node=>['span',{'data-wiki-reference':node.attrs.value},wikiReference(node.attrs.value,node.attrs.embed)?.label||node.attrs.value],
     parseMarkdown:{match:node=>['vaultWikilink','vaultEmbed'].includes(node.type),runner:(state,node,type)=>state.addNode(type,{value:node.value,embed:node.type==='vaultEmbed'})},
-    toMarkdown:{match:node=>node.type.name==='vault_wikilink',runner:(state,node)=>state.addNode(node.attrs.embed?'vaultEmbed':'vaultWikilink',undefined,node.attrs.value)}
+    // Milkdown drops empty positional values. Preserve the pending target in properties.
+    toMarkdown:{match:node=>node.type.name==='vault_wikilink',runner:(state,node)=>state.addNode(node.attrs.embed?'vaultEmbed':'vaultWikilink',undefined,undefined,{value:node.attrs.value})}
   }));
   const footnote=$node('footnote_reference',()=>({inline:true,group:'inline',atom:true,
     attrs:{identifier:{default:'',validate:'string'},label:{default:'',validate:'string'}},
