@@ -1,3 +1,4 @@
+import {bindTextareaSnippets} from './snippets.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
 import {noteClientDirectory} from './note-client.js';
@@ -84,7 +85,7 @@ export class NoteTaskControls {
   accept(reply){
     this.task=reply.data;this.etag=reply.etag;this.stale=false;this.pending=null;this.inputs.replaceChildren();this.error.hidden=true;this.title.textContent=this.task.summary;
     const field=(label,name,value,{choices,type='text',multiline=false,max=65536}={})=>{
-      const wrap=node('label',undefined,'form-label'),caption=node('span',label),input=node(choices?'select':multiline?'textarea':'input',undefined,choices?'form-select':'form-control');caption.id='task-field-'+crypto.randomUUID();input.setAttribute('aria-labelledby',caption.id);input.name=name;if(!choices&&!multiline)input.type=type;if(choices)for(const [key,text]of choices)input.append(new Option(text,key));input.value=value;input.maxLength=max;if(multiline)input.rows=3;wrap.append(caption,input);this.inputs.append(wrap);return input;
+      const wrap=node('label',undefined,'form-label'),caption=node('span',label),input=node(choices?'select':multiline?'textarea':'input',undefined,choices?'form-select':'form-control');caption.id='task-field-'+crypto.randomUUID();input.setAttribute('aria-labelledby',caption.id);input.name=name;if(!choices&&!multiline)input.type=type;if(choices)for(const [key,text]of choices)input.append(new Option(text,key));input.value=value;input.maxLength=max;if(multiline){input.rows=3;bindTextareaSnippets(input);}wrap.append(caption,input);this.inputs.append(wrap);return input;
     };
     const directory=noteClientDirectory(this.openContext.session)||{clients:[],projects:[]},value=this.task,currentClient=value.clientId||directory.projects.find(item=>item.id===value.projectId)?.clientId||'';
     this.client=field(t('ui.client'),'clientId',currentClient,{choices:[['',t('ui.unassigned')],...clientChoices(directory.clients,[currentClient]).map(item=>[item.id,item.name])]});

@@ -1,5 +1,5 @@
 import {highlightPicker} from './markdown-highlight-picker.js';
-import {snippetAt,sourceSnippetAt} from './snippets.js';
+import {snippetAt,sourceSnippetAt,bindTextareaSnippets} from './snippets.js';
 import {NoteBookmark} from './note-bookmark.js';
 import {NoteClient} from './note-client.js';
 import {NoteTaskControls} from './note-task-controls.js';
@@ -171,43 +171,13 @@ export class MarkdownField {
       this.controls();
     }));
     this.source.addEventListener('click',()=>void this.showSource());this.formatted.addEventListener('click',()=>void this.showFormatted());
-    this.text.addEventListener('keydown',event=>{if(this.expandSourceSnippet(event))return;if(event.key==='Escape'){this.escapeTab=true;return;}if(event.key==='Tab'&&this.escapeTab){this.escapeTab=false;return;}this.escapeTab=false;if(event.key==='Tab'&&!this.readOnly){event.preventDefault();this.text.setRangeText('  ',this.text.selectionStart,this.text.selectionEnd,'end');this.text.dispatchEvent(new Event('input'));}});
+    bindTextareaSnippets(this.text,sourceSnippetAt);
+    this.text.addEventListener('keydown',event=>{if(event.key==='Escape'){this.escapeTab=true;return;}if(event.key==='Tab'&&this.escapeTab){this.escapeTab=false;return;}this.escapeTab=false;if(event.key==='Tab'&&!this.readOnly){event.preventDefault();this.text.setRangeText('  ',this.text.selectionStart,this.text.selectionEnd,'end');this.text.dispatchEvent(new Event('input'));}});
     this.text.addEventListener('paste',event=>{const files=[...(event.clipboardData?.files||[])];if(files.length&&!this.readOnly&&this.onUpload){event.preventDefault();void this.uploadFiles(files);}});
     if(resources?.bookmark)this.bookmark=new NoteBookmark(root,resources.bookmark);
     this.insertControl=new MarkdownInsert(this);
     buildExperience(this);dailyBannerTools(this);if(resources?.noteClient)this.client=new NoteClient(this,resources.noteClient);this.caret=new MarkdownCaret(this);this.clearFileDrop=bindMarkdownFileDrop(this);if(DrawioTools&&resources?.readAsset)this.drawio=new DrawioTools(this);if(resources?.readTaskSource)this.taskControls=new NoteTaskControls(this);
     this.text.addEventListener('input',()=>{this.unterminated=false;this.status.textContent='';this.onChange();});this.clear();
-  }
-  closeSourceTyping(){
-    // WebKit coalesces execCommand replacements with the preceding typed word.
-    // Restoring the native typing step closes that group while retaining its
-    // Undo/Redo history. Intermediate history events must not publish drafts.
-    if(!document.queryCommandEnabled('undo'))return;
-    const value=this.text.value,start=this.text.selectionStart,end=this.text.selectionEnd,direction=this.text.selectionDirection,top=this.text.scrollTop,left=this.text.scrollLeft;
-    let undone=false;
-    const history=event=>{
-      if(!['historyUndo','historyRedo'].includes(event.inputType))return;
-      if(event.target!==this.text){if(event.type==='beforeinput')event.preventDefault();return;}
-      event.stopImmediatePropagation();
-      if(event.type==='input'&&event.inputType==='historyUndo')undone=true;
-    };
-    document.addEventListener('beforeinput',history,true);document.addEventListener('input',history,true);
-    try{document.execCommand('undo');if(undone)document.execCommand('redo');}
-    finally{
-      document.removeEventListener('beforeinput',history,true);document.removeEventListener('input',history,true);
-      // A programmatically loaded value may supersede the browser's old step.
-      if(this.text.value!==value)this.text.value=value;
-      this.text.setSelectionRange(start,end,direction);this.text.scrollTop=top;this.text.scrollLeft=left;
-    }
-  }
-  expandSourceSnippet(event){
-    if(event.key!==' '||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||this.readOnly||this.text.selectionStart!==this.text.selectionEnd)return false;
-    const end=this.text.selectionStart,result=sourceSnippetAt(this.text.value.slice(0,end));if(!result)return false;
-    event.preventDefault();this.closeSourceTyping();this.text.setSelectionRange(end-result.length,end);
-    const inserted=result.text+' ';
-    if(!document.execCommand('insertText',false,inserted)){this.text.setRangeText(inserted,end-result.length,end,'end');this.text.dispatchEvent(new Event('input'));}
-    if(result.cursor!==null)this.text.setSelectionRange(end-result.length+result.cursor,end-result.length+result.cursor);
-    return true;
   }
   focus(){if(this.rich.hidden)this.text.focus({preventScroll:true});else this.editor?.focus();}
   editLink(){
