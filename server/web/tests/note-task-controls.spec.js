@@ -38,6 +38,12 @@ test('journal task details show editable daily and weekly schedule defaults',asy
 
   const daily=page.locator('#today-note-editor');
   let dialog=await edit(daily,daily.locator('li p'));
+  const notes=dialog.locator('textarea[name=bodyContent]');
+  await notes.fill('');
+  await notes.pressSequentially(';dd ');
+  await expect(notes).toHaveValue(/^\d{4}-\d{2}-\d{2} $/);
+  await notes.press('ControlOrMeta+z');
+  await expect(notes).toHaveValue(';dd');
   await expect(dialog.getByLabel('Scheduled day',{exact:true})).toHaveValue(date);
   await expect(dialog.getByLabel('Due',{exact:true})).toHaveValue(date);
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();

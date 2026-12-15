@@ -74,3 +74,45 @@ export function sourceSnippetAt(prefix){
   if(fence||/^(?: {4}|\t)|<|\]\([^)]*$|\[\[[^\]]*$/.test(line)||inline)return null;
   return snippetAt(prefix);
 }
+
+function closeTyping(text){
+  // WebKit coalesces execCommand replacements with the preceding typed word.
+  // Restoring the native typing step closes that group while retaining its
+  // Undo/Redo history. Intermediate history events must not publish drafts.
+  if(!document.queryCommandEnabled('undo'))return;
+  const value=text.value,start=text.selectionStart,end=text.selectionEnd,direction=text.selectionDirection,top=text.scrollTop,left=text.scrollLeft;
+  let undone=false;
+  const history=event=>{
+    if(!['historyUndo','historyRedo'].includes(event.inputType))return;
+    if(event.target!==text){if(event.type==='beforeinput')event.preventDefault();return;}
+    event.stopImmediatePropagation();
+    if(event.type==='input'&&event.inputType==='historyUndo')undone=true;
+  };
+  document.addEventListener('beforeinput',history,true);document.addEventListener('input',history,true);
+  try{document.execCommand('undo');if(undone)document.execCommand('redo');}
+  finally{
+    document.removeEventListener('beforeinput',history,true);document.removeEventListener('input',history,true);
+    // A programmatically loaded value may supersede the browser's old step.
+    if(text.value!==value)text.value=value;
+    text.setSelectionRange(start,end,direction);text.scrollTop=top;text.scrollLeft=left;
+  }
+}
+
+export function bindTextareaSnippets(text,lookup=snippetAt){
+  text.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.key!==' '||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||
+      text.readOnly||text.disabled||text.selectionStart!==text.selectionEnd)return;
+    const end=text.selectionStart,result=lookup(text.value.slice(0,end));
+    if(!result)return;
+    const start=end-result.length,inserted=result.text+' ';
+    if(text.maxLength>=0&&text.value.length-result.length+inserted.length>text.maxLength)return;
+    event.preventDefault();
+    closeTyping(text);
+    text.setSelectionRange(start,end);
+    if(!document.execCommand('insertText',false,inserted)){
+      text.setRangeText(inserted,start,end,'end');
+      text.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    if(result.cursor!==null)text.setSelectionRange(start+result.cursor,start+result.cursor);
+  });
+}

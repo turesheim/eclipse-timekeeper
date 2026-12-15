@@ -1,3 +1,4 @@
+import {configureSnippets} from '/web/snippets.js';
 import { authentication } from '/web/auth.js';
 import { activeClients } from '/web/client-state.js';
 import { calendarItemWhen } from '/web/calendar-item.js';
@@ -268,6 +269,7 @@ const auth = authentication({
     const loaded = await current.initializeTimeZone();
     if (session !== current) return false;
     profile = loaded.data;
+    configureSnippets(profile);
     if (localeForPreference(profile.locale) !== getLocale()) {
       location.reload();
       return false;
@@ -285,6 +287,7 @@ const auth = authentication({
   beforeSignOut: () => !operation && journal.canLeaveInline(),
   clear({ restoring }) {
     request?.abort();
+    configureSnippets(null);
     request = session = profile = snapshot = selectedDate = operation = null;
     writable = false;
     editorPreferences.reset();

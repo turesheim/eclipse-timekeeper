@@ -1,5 +1,5 @@
 import {activeClients,clientChoices,projectChoices} from './client-state.js';
-import {configureSnippets} from './snippets.js';
+import {configureSnippets,bindTextareaSnippets} from './snippets.js';
 import {updateNoteClientDirectory} from './note-client.js';
 import {editorPreferences} from './editor-preferences.js';
 import {RecentNotes} from './recent-notes.js';
@@ -648,7 +648,7 @@ function field(labelText, key, value = '', options = {}) {
   const label = element('label', labelText),input = element(options.choices ? 'select' : options.multiline ? 'textarea' : 'input');input.name = key;
   input.id = `field-${key}`;label.htmlFor = input.id;input.setAttribute('aria-label', labelText);
   if (options.choices) for (const [id, text] of options.choices) {const option = element('option', text);option.value = id;input.append(option);} else
-  {if (options.multiline) input.rows = 3;else input.type = options.type || 'text';if (options.max) input.maxLength = options.max;}
+  {if (options.multiline) {input.rows = 3;bindTextareaSnippets(input);}else input.type = options.type || 'text';if (options.max) input.maxLength = options.max;}
   input.value = value ?? '';input.required = !!options.required;label.append(input);
   label.className = 'form-label';input.className = options.choices ? 'form-select' : `form-control${input.type === 'color' ? ' form-control-color' : ''}`;
   if (options.hint) {const hint = element('p', options.hint, 'hint');hint.id = `hint-${key}`;label.append(hint);input.setAttribute('aria-describedby', hint.id);}

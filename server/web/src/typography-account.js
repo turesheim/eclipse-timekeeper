@@ -1,3 +1,4 @@
+import {bindTextareaSnippets} from './snippets.js';
 import {t} from './i18n.js';
 import {node, button, section} from './account-ui.js';
 import {cssEditor} from './css-editor.js';
@@ -20,6 +21,7 @@ export async function renderTypography(view) {
   editor.autocapitalize = 'off';editor.setAttribute('autocorrect', 'off');
   editor.setAttribute('aria-describedby', `${description.id} ${help.id}`);
   editor.value = loaded.data.typographyCss ?? defaults;editor.setSelectionRange(0, 0);
+  bindTextareaSnippets(editor);
   const syntax=cssEditor(editor);view.cleanup.add(()=>syntax.destroy());
   const feedback = node('p', '', 'form-feedback');feedback.setAttribute('role', 'status');
   const save = node('button', t('typography.save'), 'btn btn-primary');save.type = 'submit';
