@@ -303,7 +303,7 @@ export class TrackDayNotes {
       if(previousFrontmatter!==editor.frontmatter&&this.markdown.editor)this.markdown.banner.update(this.markdown.frontmatter,this.markdown.resources);
       this.controls();
     }else this.closeEditor();
-    this.callbacks.onChanged();
+    this.callbacks.onChanged?.();
     if(this.weekly&&reply.data.deleted&&sent.delete)this.callbacks.onDeleted();
   }
   async commit({keepalive=false}={}){
