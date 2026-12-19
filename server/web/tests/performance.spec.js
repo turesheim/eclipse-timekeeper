@@ -79,6 +79,8 @@ test('public shells pin one cacheable asset graph and reject a stale build path'
   const stale = await request.get(staleRoot + '/web/app.js');
   expect(stale.status()).toBe(410);
   expect(stale.headers()['cache-control']).toBe('no-store');
+  const conditional = await request.get('/web/', { headers: { 'If-None-Match': response.headers().etag } });
+  expect(conditional.status()).toBe(304);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-timekeeper-assets', root);
   await expect(page.locator('#login')).toBeVisible();
@@ -110,7 +112,12 @@ test('Desktop performance measures workspace readiness and browser data transfer
   for (let index = 0; index < fixture.warmReloads; index++) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForToday(page);
-    phases.push(await measureBrowserPhase(page, `warm-reload-${index + 1}`));
+    const warm = await measureBrowserPhase(page, `warm-reload-${index + 1}`);
+    phases.push(warm);
+    if (browserName === 'chromium') {
+      expect(warm.assets.cachedResponses).toBeGreaterThan(0);
+      expect(warm.assets.transferBytes).toBeLessThan(cold.assets.transferBytes / 10);
+    }
   }
 
   let start = await page.evaluate(() => performance.now());
@@ -143,7 +150,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
   await writeFile('test-results/web-performance.json', JSON.stringify(report, null, 2) + '\n');
   const rows = phases.map(({ name, elapsedMs, totalTransferBytes, api, assets }) => ({
     phase: name, elapsedMs, apiRequests: api.requests, apiBytes: api.transferBytes,
-    assetRequests: assets.requests, assetBytes: assets.transferBytes,
+    assetRequests: assets.requests, cachedAssets: assets.cachedResponses, assetBytes: assets.transferBytes,
     totalBytes: totalTransferBytes,
   }));
   console.table(rows);
@@ -153,10 +160,10 @@ test('Desktop performance measures workspace readiness and browser data transfer
     '## Desktop browser performance', '',
     `${report.browser} · ${report.transport.toUpperCase()} · ${report.viewport.width} × ${report.viewport.height} px`,
     `${fixture.tasks} tasks, ${fixture.workSessions} work sessions, ${fixture.journalParagraphs} journal paragraphs.`, '',
-    '| Phase | Elapsed (ms) | API requests | API bytes | Asset requests | Asset bytes | Total bytes |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
-    ...rows.map(({ phase, elapsedMs, apiRequests, apiBytes, assetRequests, assetBytes, totalBytes }) =>
-      `| ${phase} | ${elapsedMs} | ${apiRequests} | ${apiBytes} | ${assetRequests} | ${assetBytes} | ${totalBytes} |`), '',
+    '| Phase | Elapsed (ms) | API requests | API bytes | Asset requests | Cached assets | Asset bytes | Total bytes |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...rows.map(({ phase, elapsedMs, apiRequests, apiBytes, assetRequests, cachedAssets, assetBytes, totalBytes }) =>
+      `| ${phase} | ${elapsedMs} | ${apiRequests} | ${apiBytes} | ${assetRequests} | ${cachedAssets} | ${assetBytes} | ${totalBytes} |`), '',
     'Idle elapsed time is the observation window. Bytes are browser-reported response transfers.',
     `Download the detailed \`web-performance.json\` report from the \`${artifact}\` artifact in this workflow run.`, '',
   ].join('\n');

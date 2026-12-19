@@ -192,6 +192,16 @@ jobs:
     - name: Retain Mobile browser evidence
       if: matrix.shard == 1 && !cancelled()
       run: cp -R server/web/test-results server/web/target/mobile-browser
+    - name: Install WebKit for asset and session compatibility
+      if: needs.Changes.outputs.full == 'true' && matrix.shard == 1
+      working-directory: server/web
+      run: npx playwright install --with-deps webkit
+    - name: Verify cached assets and restored sessions in WebKit
+      if: needs.Changes.outputs.full == 'true' && matrix.shard == 1
+      run: python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --https --browser webkit --spec performance.spec.js --spec mobile-app.spec.js --spec startup.spec.js --grep 'public shells pin|Mobile saves quick notes|cached modules restore'
+    - name: Retain WebKit browser evidence
+      if: needs.Changes.outputs.full == 'true' && matrix.shard == 1 && !cancelled()
+      run: cp -R server/web/test-results server/web/target/webkit-browser
     - name: Verify bundled web client against the packaged server
       env:
         BROWSER_SPECS: ${{ needs.Changes.outputs.browser_specs }}
@@ -224,6 +234,7 @@ jobs:
           server/web/test-results/
           server/web/target/ordinary-browser/
           server/web/target/mobile-browser/
+          server/web/target/webkit-browser/
           server/web/target/server.log
           server/target/acceptance/webdav-manual.json
 

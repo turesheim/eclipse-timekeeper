@@ -8,11 +8,13 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,6 +30,8 @@ class WebAssets {
     private static final Pattern ASSET = Pattern.compile("/(?:web|mobile|admin)/[a-zA-Z0-9_./-]+\\.[a-zA-Z0-9]+$");
 
     @Inject ServerInfo server;
+    @ConfigProperty(name = "quarkus.http.enable-compression", defaultValue = "false") boolean compressionEnabled;
+    @ConfigProperty(name = "quarkus.http.compress-media-types", defaultValue = "text/html") List<String> compressMediaTypes;
 
     void routes(@Observes Router router) {
         String root = PREFIX + server.assetVersion();
@@ -69,6 +73,12 @@ class WebAssets {
         return context -> {
             var response = context.response().putHeader("Content-Type", "text/html; charset=UTF-8")
                     .putHeader("Cache-Control", "no-cache").putHeader("ETag", tag);
+            if (compressionEnabled && compressMediaTypes.contains("text/html")) {
+                // Quarkus initially marks responses as identity encoded. Allow
+                // its HTTP server to negotiate compression for this public shell.
+                response.headers().remove("Content-Encoding");
+                response.putHeader("Vary", "Accept-Encoding");
+            }
             String previous = context.request().getHeader("If-None-Match");
             if (previous != null && Arrays.stream(previous.split(",")).map(String::strip)
                     .anyMatch(value -> value.equals("*") || value.equals(tag) || value.equals(tag.substring(2)))) {
