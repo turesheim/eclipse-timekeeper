@@ -83,7 +83,7 @@ test('shared hints update dynamically and clear when leaving the weekly journal 
 
 test('tooltips wait before opening and calendar descriptions render safe web links',async({page})=>{
   await openEditorFixture(page);await page.evaluate(async()=>{
-    const {richTooltip,installTooltips}=await import('/web/tooltips.js');const {calendarEventTooltip}=await import('/web/tooltip-content.js');installTooltips();
+    const {richTooltip,installTooltips}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/tooltips.js');const {calendarEventTooltip}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/tooltip-content.js');installTooltips();
     const button=document.createElement('button');button.textContent='Delayed event';button.id='delayed-event';document.body.prepend(button);
     const next=document.createElement('button');next.id='next-delayed-hint';next.textContent='Next control';next.title='Next delayed hint';document.body.prepend(next);
     richTooltip(button,()=>calendarEventTooltip({title:'Review',start:'2026-11-02T10:00:00Z',end:'2026-11-02T11:00:00Z',description:'Join https://example.org/meeting. <script>unsafe()</script> javascript:alert(1)'},'UTC'));

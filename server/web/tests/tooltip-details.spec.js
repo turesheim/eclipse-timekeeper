@@ -6,8 +6,8 @@ import {tooltipFor} from './tooltips.js';
 async function setup(page,description='Meeting details',title='Review'){
   await openEditorFixture(page);
   await page.evaluate(async({description,title})=>{
-    const {richTooltip,installTooltips}=await import('/web/tooltips.js');
-    const {calendarEventTooltip}=await import('/web/tooltip-content.js');installTooltips();
+    const {richTooltip,installTooltips}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/tooltips.js');
+    const {calendarEventTooltip}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/tooltip-content.js');installTooltips();
     const button=document.createElement('button');button.id='event-hint';button.textContent='Event details';
     // Keep the fixture target in its own row as editor toolbar groups wrap.
     const row=document.createElement('div');row.style.margin='1rem 200px';row.append(button);document.body.prepend(row);

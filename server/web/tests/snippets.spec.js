@@ -6,7 +6,7 @@ import {openEditorFixture} from './editor-fixture.js';
 import {browserRequest} from './browser-request.js';
 import {saveMarkdown} from './editor-interactions.js';
 import {captureScreenshot} from './screenshots.js';
-async function configure(page,values=null){await page.evaluate(async values=>{const {configureSnippets}=await import('/web/snippets.js');configureSnippets({zoneId:'Europe/Oslo',locale:'en-GB',textSnippets:values});},values);}
+async function configure(page,values=null){await page.evaluate(async values=>{const {configureSnippets}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/snippets.js');configureSnippets({zoneId:'Europe/Oslo',locale:'en-GB',textSnippets:values});},values);}
 async function field(page,value){await page.evaluate(value=>globalThis.fixtureField.setValue(value),value);}
 
 test('source and formatted shortcuts expand on typed space with Undo, code and paste guards',async({page})=>{
@@ -55,7 +55,7 @@ test('account snippets persist, disable and restore defaults at narrow and deskt
   await root.getByRole('button',{name:/^;dt/}).click();
   await scratch.pressSequentially(';msg dear ');
   await expect(scratch).toHaveValue('Hello dear friend ');
-  expect(await page.evaluate(async()=> (await import('/web/snippets.js')).snippetAt(';msg'))).toBeNull();
+  expect(await page.evaluate(async()=> (await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/snippets.js')).snippetAt(';msg'))).toBeNull();
   await root.getByRole('button',{name:/^;msg/}).click();
   await expect(expansion).toHaveValue('Hello {cursor}friend');
   await root.getByRole('button',{name:'Remove snippet'}).click();

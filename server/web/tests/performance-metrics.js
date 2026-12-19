@@ -1,3 +1,5 @@
+import { logicalAssetPath } from './asset-path.js';
+
 // Resource Timing measures downloads in the actual browser, including cached
 // resources. Keep capacity above the bundled module graph's default limit.
 export async function configurePerformanceMeasurements(page) {
@@ -44,6 +46,7 @@ export async function measureBrowserPhase(page, name, start = 0) {
     assets: { requests: 0, transferBytes: 0, encodedBodyBytes: 0, decodedBodyBytes: 0, cachedResponses: 0 },
   };
   for (const resource of measurement.resources) {
+    resource.path = logicalAssetPath(resource.path);
     const group = resource.path.startsWith('/api/v1/') ? groups.api : groups.assets;
     group.requests++;
     group.transferBytes += resource.transferBytes;

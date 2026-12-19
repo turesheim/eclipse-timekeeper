@@ -6,7 +6,7 @@ import {appendEditorText,noteActions} from './editor-interactions.js';
 async function open(page,value){
   await openEditorFixture(page);
   await page.evaluate(async value=>{
-    const {MarkdownField}=await import('/web/markdown-field.js'),root=document.createElement('section');root.id='presentation-editor';document.body.append(root);
+    const {MarkdownField}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/markdown-field.js'),root=document.createElement('section');root.id='presentation-editor';document.body.append(root);
     globalThis.followedLinks=[];globalThis.openedLinks=[];window.open=(...args)=>{globalThis.openedLinks.push(args);return null;};
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{globalThis.copiedCode=value;}}});
     globalThis.presentation=new MarkdownField(root,()=>{},()=>{},'presentation',undefined,{

@@ -213,7 +213,7 @@ test('note views use filename and event titles while headings and Markdown stay 
 
 test('background metadata refresh retains expanded Recent notes and fences a superseded page',async({page})=>{
   await page.goto('/web/');await page.evaluate(async()=>{
-    const {RecentNotes}=await import('/web/recent-notes.js'),root=document.createElement('div');root.id='recent-paging-test';
+    const {RecentNotes}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/recent-notes.js'),root=document.createElement('div');root.id='recent-paging-test';
     // Keep the isolated control clear of the application's asynchronous startup layout.
     root.style.cssText='position:fixed;inset:0;overflow:auto;z-index:2000;background:white';document.body.append(root);
     let version='old',days=7,oldReply;const items=Array.from({length:23},(_,n)=>({id:'note-'+n,path:'Note '+n+'.md',modifiedAt:'2026-11-16T12:00:00Z'}));
@@ -236,7 +236,7 @@ test('background metadata refresh retains expanded Recent notes and fences a sup
 test('Recent notes ignores stale account responses and refreshes after local midnight',async({page})=>{
   await page.clock.install({time:new Date('2026-11-05T12:00:00Z')});await page.goto('/web/');
   await page.evaluate(async()=>{
-    const {RecentNotes}=await import('/web/recent-notes.js'),root=document.createElement('div');root.id='recent-lifecycle-test';document.body.append(root);
+    const {RecentNotes}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/recent-notes.js'),root=document.createElement('div');root.id='recent-lifecycle-test';document.body.append(root);
     const entry=path=>({id:path,path,modifiedAt:'2026-11-05T12:00:00Z'});
     let oldReply;const old={request:()=>new Promise(resolve=>{oldReply=resolve;})};
     let calls=0;const current={request:async()=>{calls++;return {data:{snapshot:'current',items:[entry('Current owner.md')]}};}};

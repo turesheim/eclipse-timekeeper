@@ -11,7 +11,7 @@ async function api(request,method,path,data,headers={}) {
 test('work-session notifications fade and pause for interaction or an uncertain Undo',async({page})=>{
   await page.goto('/web/');await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});await page.clock.pauseAt(new Date('2030-01-01T00:00:01Z'));
   await page.evaluate(async()=>{
-    const {UndoNotice}=await import('/web/undo.js');
+    const {UndoNotice}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/undo.js');
     const root=document.querySelector('#undo-notice').cloneNode(true);root.id='notice-fixture';document.body.append(root);
     const api={request:async()=>{
       if(window.undoPending)await new Promise(resolve=>window.finishUndo=resolve);

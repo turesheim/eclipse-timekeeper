@@ -253,7 +253,7 @@ test('read-only sessions use saved account typography but cannot change it and N
     await expect(editor(page)).toBeVisible();await expect(page.locator('html')).toHaveCSS('font-size', '18px');
     await expect(page.getByRole('button', {name: 'Save font sizes', exact: true})).toBeDisabled();
     await expect(page.getByRole('button', {name: 'Reset font sizes', exact: true})).toBeDisabled();
-    await page.evaluate(async () => {const {setLocale} = await import('/web/i18n.js');setLocale('nb-NO');location.hash = '#account/profile';});
+    await page.evaluate(async () => {const {setLocale} = await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/i18n.js');setLocale('nb-NO');location.hash = '#account/profile';});
     await page.getByRole('link', {name: 'Skriftstørrelser', exact: true}).click();await expect(page.getByLabel('CSS for skriftstørrelser')).toBeVisible();
     await expect(page.getByRole('button', {name: 'Lagre skriftstørrelser', exact: true})).toBeDisabled();
   } finally {await seed(null);}

@@ -1,6 +1,6 @@
-import {t,getLocale} from '/web/i18n.js';
-import {node,form,field,passwordField,section,table} from '/web/account-ui.js';
-import {storageBytes} from '/web/storage-format.js';
+import {t,getLocale} from '../web/i18n.js';
+import {node,form,field,passwordField,section,table} from '../web/account-ui.js';
+import {storageBytes} from '../web/storage-format.js';
 
 export async function renderNotesLimits(view){
   let loaded=await view.session.request('/admin/notes/limits');if(!view.valid())return;

@@ -1,4 +1,4 @@
-import { t as i18nText } from "/web/i18n.js";import { node, form, field, passwordField, section, table, button } from '/web/account-ui.js';
+import { t as i18nText } from "../web/i18n.js";import { node, form, field, passwordField, section, table, button } from '../web/account-ui.js';
 
 /** Passwords stay in this view only and are never part of the redacted configuration. */
 export async function renderServiceSettings(view) {

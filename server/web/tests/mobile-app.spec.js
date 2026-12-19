@@ -1,3 +1,4 @@
+import { logicalAssetPath } from './asset-path.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
@@ -76,7 +77,7 @@ test('Mobile shows the account calendar for the selected day', async ({ page, re
 
 test('Mobile saves quick notes and renders diagrams without loading the Desktop editor', async ({ page, request }) => {
   const paths = new Set();
-  page.on('request', request => paths.add(new URL(request.url()).pathname));
+  page.on('request', request => paths.add(logicalAssetPath(new URL(request.url()).pathname)));
   const api = await openMobile(page, request);
   const diagram = await readFile(new URL('./fixtures/drawio/two-pages.drawio.png', import.meta.url));
   await api('GET', '/notes');
@@ -101,6 +102,8 @@ test('Mobile saves quick notes and renders diagrams without loading the Desktop 
     const reply = await api('GET', '/day-notes/2026-05-04/content');
     return (await reply.json()).body;
   }).toContain('Quick note from Mobile');
+  await expect(page.locator('#mobile-note-editor').getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(page.locator('#mobile-note-editor .journal-content > p.alert-danger')).toHaveText('');
   await captureScreenshot(page, { path: 'test-results/mobile-today.png' });
 
   await page.locator('#mobile-date').fill('2026-05-05');

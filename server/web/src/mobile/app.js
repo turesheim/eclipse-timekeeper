@@ -1,14 +1,14 @@
-import {configureSnippets} from '/web/snippets.js';
-import { authentication } from '/web/auth.js';
-import { activeClients } from '/web/client-state.js';
-import { calendarItemWhen } from '/web/calendar-item.js';
-import { dailyNoteDate, dailyNoteDateFromSearch, dayNoteNavigation } from '/web/journal-links.js';
-import { editorPreferences } from '/web/editor-preferences.js';
-import { addDays, dateInZone, instantNanos, nanosText, taskPresentation } from '/web/model.js';
-import { getLocale, localeForPreference, t } from '/web/i18n.js';
-import { taskMomentDate } from '/web/tasks-model.js';
-import { TrackDayNotes } from '/web/track-day-notes.js';
-import { vaultNoteNavigation } from '/web/vault-editor-resources.js';
+import {configureSnippets} from '../web/snippets.js';
+import { authentication } from '../web/auth.js';
+import { activeClients } from '../web/client-state.js';
+import { calendarItemWhen } from '../web/calendar-item.js';
+import { dailyNoteDate, dailyNoteDateFromSearch, dayNoteNavigation } from '../web/journal-links.js';
+import { editorPreferences } from '../web/editor-preferences.js';
+import { addDays, dateInZone, instantNanos, nanosText, taskPresentation } from '../web/model.js';
+import { getLocale, localeForPreference, t } from '../web/i18n.js';
+import { taskMomentDate } from '../web/tasks-model.js';
+import { TrackDayNotes } from '../web/track-day-notes.js';
+import { vaultNoteNavigation } from '../web/vault-editor-resources.js';
 
 const $ = id => document.getElementById(id);
 const dateInput = $('mobile-date');

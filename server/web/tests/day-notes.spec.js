@@ -432,7 +432,7 @@ test('journal preserves unsupported source, opaque frontmatter and exact label-o
 
 test('journal recovery actions remain clickable during a controls refresh',async({page})=>{
   await page.goto('/web/');await page.evaluate(async()=>{
-    const {TrackDayNotes}=await import('/web/track-day-notes.js'),root=document.createElement('div'),grid=document.createElement('div'),month=document.createElement('input');
+    const {TrackDayNotes}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/track-day-notes.js'),root=document.createElement('div'),grid=document.createElement('div'),month=document.createElement('input');
     root.id='journal-recovery-test';root.style.cssText='position:fixed;inset:0;overflow:auto;z-index:2000;background:white';root.append(grid,month);document.body.append(root);
     const journal=new TrackDayNotes(root,grid,month,{}, {prefix:'recovery-test',inline:true});
     journal.editor={etag:'current',originalText:'',originalBody:'',uncertain:true};journal.reloadEditor=()=>window.recoveryClicks++;

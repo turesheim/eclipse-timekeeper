@@ -78,7 +78,7 @@ load, three warm reloads, a manual refresh, opening Tasks and an 11-second idle
 period in Tasks. Account creation and seeding are outside the measured windows.
 
 The console and Markdown summary report elapsed milliseconds, API and asset
-request counts, and downloaded bytes. In GitHub, open the Build workflow run
+request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run
 and select **Summary** to read the performance table directly. Under
 **Artifacts**, download the `web-acceptance-<shard>` artifact listed in the
 summary for the detailed `web-performance.json` and `web-performance.md` files.
@@ -94,6 +94,12 @@ contains the following measurements:
 - **Individual request durations and time to first byte** (when available), with
   the same-origin path and resource type. Query strings and response contents are
   omitted. Long-poll requests intentionally include their server wait time.
+
+Bundled Desktop, Mobile and Admin entry documents revalidate on navigation and
+reference the installed build’s versioned asset URLs. A reload after an upgrade
+obtains the current asset graph. Requests for assets from a different build
+return HTTP 410, preventing module versions from being mixed. The performance
+scenario checks that Chromium reuses cached assets on warm reloads.
 
 Measurements include same-origin responses completed within each phase. Pending
 requests at its end may appear in a subsequent phase. These are browser-side

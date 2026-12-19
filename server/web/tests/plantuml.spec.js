@@ -8,7 +8,7 @@ const examples={sequence:'@startuml\nAlice -> Bob: Hello\nBob --> Alice: World\n
 const fence=(source,language='plantuml')=>'```'+language+'\n'+source+'\n```\n';
 async function open(page,value,{formatted=true,readOnly=false}={}){
   await openEditorFixture(page);await page.evaluate(async({value,formatted,readOnly})=>{
-    const {MarkdownField}=await import('/web/markdown-field.js');const root=document.createElement('section');root.id='plantuml-field';document.body.append(root);globalThis.plantumlField=new MarkdownField(root,()=>{},()=>{},'plantuml');plantumlField.setValue(value);plantumlField.setReadOnly(readOnly);if(formatted)await plantumlField.showFormatted();
+    const {MarkdownField}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/markdown-field.js');const root=document.createElement('section');root.id='plantuml-field';document.body.append(root);globalThis.plantumlField=new MarkdownField(root,()=>{},()=>{},'plantuml');plantumlField.setValue(value);plantumlField.setReadOnly(readOnly);if(formatted)await plantumlField.showFormatted();
   },{value,formatted,readOnly});return page.locator('#plantuml-field');
 }
 const source=page=>page.evaluate(()=>globalThis.plantumlField.value());
@@ -76,7 +76,7 @@ test('a later PlantUML preview recovers from a local renderer module load failur
 
 test('PlantUML SVG validation rejects active or oversized markup and strips links and source metadata',async({page})=>{
   await openEditorFixture(page);const result=await page.evaluate(async()=>{
-    const {plantumlImage}=await import('/web/plantuml-svg.js'),wrap=body=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'+body+'</svg>',rejected=[];
+    const {plantumlImage}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/plantuml-svg.js'),wrap=body=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'+body+'</svg>',rejected=[];
     for(const source of [wrap('<script>window.bad=true</script>'),wrap('<image href="https://never-fetch.invalid/pixel"/>'),wrap('<foreignObject/>'),wrap('').replace('100 100','100000 100000')]){try{plantumlImage(source);rejected.push(false);}catch{rejected.push(true);}}
     const cleaned=await plantumlImage(wrap('<?plantuml-src private-source?><a href="https://never-fetch.invalid/"><text onload="window.bad=true" fill="url(https://never-fetch.invalid/)">Safe label</text></a>')).text();return {rejected,cleaned,bad:globalThis.bad};
   });expect(result.rejected).toEqual([true,true,true,true]);expect(result.cleaned).not.toMatch(/never-fetch|onload|plantuml-src|private-source/);expect(result.cleaned).toContain('Safe label');expect(result.bad).toBeUndefined();
