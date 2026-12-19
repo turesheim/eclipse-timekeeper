@@ -51,7 +51,7 @@ const closeDesktopGuide = desktopGuide($('desktop-guide-open'), $('desktop-guide
 $('about-open').addEventListener('click', () => openAbout($('server-info'),snapshot?.profile.data.holidayCountry));
 $('about-close').addEventListener('click', () => $('server-info').close());
 $('server-info').addEventListener('close', () => {if (!$('session').hidden) $('about-open').focus();});
-let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false;
+let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false,reloadFull = false,refreshIsSelective = false;
 let reportController = null;
 let editor = null,deleteCandidate = null,selectedActivity = null,selectedDay = null;
 let focusId = '';
@@ -66,7 +66,7 @@ const displayDuration = (value) => decimalHours ? decimalHoursText(durationNanos
 const calendar = new WeekCalendar($('calendar-panel'), {
   onSubscriptionsChanged:()=>void today.loadEvents(true),
   canWrite:()=>canWrite,
-  onNotesChanged:()=>void refresh().catch(()=>{}),
+  onNotesChanged:()=>void refresh({selective:true}).catch(()=>{}),
   onUnauthorized:error=>auth.clear(errorText(error)),
   onConvertEvent:(event,range)=>void openCalendarActivity(event,range).catch(error=>setStatus(errorText(error))),
   onDate: selectWeek,
@@ -75,17 +75,17 @@ const calendar = new WeekCalendar($('calendar-panel'), {
   onPaste: (input) => void openRecord('work-sessions', null, input, i18nText("ui.paste_work_session")).catch((error) => setStatus(errorText(error))),
   onChange: changeCalendarSession
 });
-const track = new MonthTrack($('track-panel'), { onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh().catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
+const track = new MonthTrack($('track-panel'), { onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
 const recentNotes=new RecentNotes($('today-recent-notes'),{onUnauthorized:error=>auth.clear(errorText(error))},{section:$('today-recent-notes').closest('section')});
 const today = new TodayView($('today-panel'), {
   canWrite:()=>canWrite,
   onOpenTask:(id,origin)=>void tasks.openTask(id,origin),
   onUnauthorized:error=>auth.clear(errorText(error)),
-  onNotesChanged:()=>void refresh().catch(()=>{}),
+  onNotesChanged:()=>void refresh({selective:true}).catch(()=>{}),
   onEditSession:id=>void openRecord('work-sessions',id).catch(error=>setStatus(errorText(error)))
 });
 const noteSearch=new NotesSearch($('titlebar-notes-search'),{onUnauthorized:error=>auth.clear(errorText(error))});
-const notes = new NotesView($('notes-panel'),{onUnauthorized:error=>auth.clear(errorText(error)),onChanged:()=>void refresh().catch(()=>{}),onRefreshRecentNotes:()=>void recentNotes.refresh(true)});
+const notes = new NotesView($('notes-panel'),{onUnauthorized:error=>auth.clear(errorText(error)),onChanged:()=>void refresh({selective:true}).catch(()=>{}),onRefreshRecentNotes:()=>void recentNotes.refresh(true)});
 const notePopup=new NotePopup($('workspace'),{onUnauthorized:error=>auth.clear(errorText(error)),onNotesChanged:()=>document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'))});
 const calendarSearchPanel=element('section');calendarSearchPanel.id='calendar-search-panel';calendarSearchPanel.hidden=true;$('workspace').append(calendarSearchPanel);
 const searchEditorCallbacks={onUnauthorized:error=>auth.clear(errorText(error)),onNotesChanged:()=>document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'))};
@@ -329,7 +329,7 @@ const auth = authentication({
   clear({restoring = false} = {}) {
     editorPreferences.reset();
     undoNotice.clear();
-    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;
+    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;reloadFull = false;refreshIsSelective = false;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
     focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
     focusButton.setAttribute('aria-label',i18nText('focus.control'));focusButton.title=i18nText('focus.control');
@@ -353,35 +353,57 @@ $('duration-format').addEventListener('change', () => {decimalHours = $('duratio
 $('collapse-activities').addEventListener('click', () => {activitiesCollapsed = true;collapsed.clear();if (snapshot) render();});
 $('expand-activities').addEventListener('click', () => {activitiesCollapsed = false;collapsed.clear();if (snapshot) render();});
 
-async function refresh() {
-  if (!api) return;
-  reportController?.abort();
-  if (refreshing) {reloadAgain = true;refreshController?.abort();await refreshing;return;}
+async function refresh({selective=false}={}) {
   const session = api;
+  if (!session) return;
+  reportController?.abort();
+  if (refreshing) {
+    const reading=refreshing;
+    // A late notification can refer to a revision that is already published.
+    // Do not cancel a manual read unless a newer committed change is known.
+    if(selective&&!refreshIsSelective&&connected&&snapshot){
+      let changes;
+      try{changes=await session.changes(snapshot.revision,{waitSeconds:0,limit:500});}
+      catch(error){if(error.code!=='RESYNC_REQUIRED')throw error;selective=false;}
+      if(session!==api)return;
+      const newer=!selective||changes.nextSequence>snapshot.revision;
+      if(refreshing!==reading){if(newer)return refresh({selective});return;}
+      if(!newer){await reading;return;}
+    }
+    reloadAgain = true;reloadFull ||= !selective;
+    if(!selective||!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
+    await reading;return;
+  }
   const pending = (async () => {
     $('workspace').setAttribute('aria-busy', 'true');
     $('refresh').disabled = true;
     if (!snapshot || !connected) setStatus(i18nText("ui.refreshing"), 'working');
+    let current=connected?snapshot:null;
     do {
-      reloadAgain = false;
-      const date = $('week-date').value;
+      reloadAgain = false;reloadFull = false;
+      const date = $('week-date').value,range=zone=>weekRange(date,zone);
       const controller = new AbortController();refreshController = controller;
-      let current;
-      try {current = await session.snapshot((zone) => weekRange(date, zone),null,{signal:controller.signal});}
-      catch (error) {
-        // A queued refresh supersedes this read, not the authenticated session.
-        if (controller.signal.aborted && error.status === 0 && error.code === 'UNAVAILABLE' && reloadAgain && session === api) continue;
+      try {
+        const options={signal:controller.signal};
+        refreshIsSelective=!!(selective&&current);
+        const delta=refreshIsSelective?await session.refreshSnapshot(current,range,options):null;
+        if(delta)current=delta;
+        else {refreshIsSelective=false;current=await session.snapshot(range,null,options);}
+      } catch(error) {
+        if(controller.signal.aborted&&error.status===0&&error.code==='UNAVAILABLE'&&reloadAgain&&session===api){selective=!reloadFull;continue;}
         throw error;
       } finally {if (refreshController === controller) refreshController = null;}
       if (session !== api) return;
-      if (date !== $('week-date').value) {reloadAgain = true;continue;}
-      // A save may have queued another read while this older snapshot was in
-      // flight. Publish only the final snapshot before enabling dependent forms.
-      if (reloadAgain) continue;
-      window.timekeeperTypography?.receive(current.profile);
-      acceptSnapshot(current);connected = true;
-      render();setStatus(i18nText("ui.up_to_date"), 'ready');
-      void refreshServerInfo(session);
+      if (date !== $('week-date').value) {reloadAgain = true;reloadFull = true;current=null;}
+      // Keep the completed candidate as the base for a queued notification.
+      // The feed determines whether another collection read is necessary.
+      if (reloadAgain) {selective=!reloadFull;continue;}
+      if(current!==snapshot){
+        window.timekeeperTypography?.receive(current.profile);
+        acceptSnapshot(current);connected = true;
+        render();void refreshServerInfo(session);
+      }
+      setStatus(i18nText("ui.up_to_date"), 'ready');
     } while (reloadAgain && session === api);
   })();
   refreshing = pending;
@@ -409,7 +431,7 @@ async function refreshRunningReports(session) {
     if(reportController===controller)reportController=null;
   }
   if(!current())return;
-  if(!updated){await refresh();return;}
+  if(!updated){await refresh({selective:true});return;}
   acceptSnapshot(updated);
   const visible = focusedSnapshot(updated,currentFocus());
   if(!$('activities-panel').hidden)renderLegacyViews(visible,visible.profile.data.zoneId);
@@ -427,7 +449,7 @@ async function watch(session) {
       // Await that read before deciding whether another consistent read is needed.
       const reading=refreshing;if(reading)await reading;if(session!==api)return;
       // Full consistent reads include changes made during pagination/report loading.
-      if (changes.nextSequence>snapshot.revision) await refresh();
+      if (changes.nextSequence>snapshot.revision) await refresh({selective:true});
       else if(!reading&&!refreshing){
         if(snapshot.active.data||snapshot.activeWorkSession.data)await refreshRunningReports(session);
         if(session===api)void refreshServerInfo(session);

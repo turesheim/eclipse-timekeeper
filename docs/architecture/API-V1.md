@@ -740,7 +740,11 @@ Each committed change receives an increasing owner-local sequence, persisted
 atomically with the data. Collection/report revision is the current sequence.
 `GET /changes?after=<sequence>&waitSeconds=25` provides long polling; duplicate
 notifications are harmless and sequence gaps are allowed. Events contain only
-entity type, change type, owned ID, sequence and timestamp. At least seven days
+entity type, change type, owned ID, sequence and timestamp. PROFILE events may
+also carry `workspaceImpact` (`NOTES` or `NOTE_SOURCES`) to identify changes
+limited to Notes data or Notes and task-source metadata. Older clients can
+continue treating these as PROFILE events; clients must account for every event
+in a batch and fall back to a consistent reload for unknown scopes. At least seven days
 are retained; an expired/ahead sequence returns 409 `RESYNC_REQUIRED`. Empty
 responses keep `nextSequence=after`; process items before advancing the cursor.
 A replay/no-op emits no event. Clients refresh affected resources after events,

@@ -24,6 +24,7 @@ final class NoteTasks {
     private ObjectNode record(VaultSources.Ref ref){return store.find(DOCUMENT,id(ref)).map(value->((ObjectNode)value).deepCopy()).orElseGet(()->{
         var value=object().put("id",id(ref).toString()).put("sourceType",ref.type()).put("sourceKey",ref.key());value.putArray("items");return value;
     });}
+    boolean hasLinks(VaultSources.Ref ref){return !record(ref).path("items").isEmpty();}
     private void save(String type,UUID id,ObjectNode fields){
         var previous=store.find(type,id).orElse(null);long version=previous==null?-1:previous.path("version").asLong();if(version>=9007199254740991L)throw ApiFailure.conflict();
         var value=fields.deepCopy().put("id",id.toString()).put("ownerId",store.owner());value.remove("version");

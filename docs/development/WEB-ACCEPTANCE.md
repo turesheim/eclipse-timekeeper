@@ -75,7 +75,10 @@ python3 server/web/tests/acceptance.py --distribution server/target/distribution
 The Desktop scenario creates an independent account with 40 tasks, 12 work
 sessions and a 20-paragraph journal. It measures a cold authenticated workspace
 load, three warm reloads, a manual refresh, opening Tasks and an 11-second idle
-period in Tasks. Account creation and seeding are outside the measured windows.
+period in Tasks, a journal save and an externally created task. Account creation
+and seeding are outside the measured windows. The JSON report includes
+observed change-feed sequences, entity types, optional invalidation hints, and
+activity report revisions without entity IDs or response content.
 
 The console and Markdown summary report elapsed milliseconds, API and asset
 request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run
@@ -99,7 +102,9 @@ Bundled Desktop, Mobile and Admin entry documents revalidate on navigation and
 reference the installed build’s versioned asset URLs. A reload after an upgrade
 obtains the current asset graph. Requests for assets from a different build
 return HTTP 410, preventing module versions from being mixed. The performance
-scenario checks that Chromium reuses cached assets on warm reloads.
+scenario checks that Chromium reuses previously downloaded versioned assets on
+warm reloads. Transfer totals include all same-origin resources, including assets
+requested while a journal banner changes.
 
 Measurements include same-origin responses completed within each phase. Pending
 requests at its end may appear in a subsequent phase. These are browser-side

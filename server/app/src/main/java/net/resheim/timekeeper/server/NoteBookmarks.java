@@ -33,7 +33,7 @@ final class NoteBookmarks {
         // modification dates deliberately remain owned by the source resource.
         if(new VaultState(store,store.vaultLimits()).get().path("initialized").asBoolean())new VaultState(store,store.vaultLimits()).changed(0,0,false);
         new NotesSearchChanges(store).bookmarkChanged(ref);
-        store.change("PROFILE","UPDATED",store.owner());return get(ref);
+        store.noteChanged(new NoteTasks(store).hasLinks(ref));return get(ref);
     }
     ObjectNode annotate(ObjectNode entry){
         var result=entry.deepCopy();if(!Set.of("MARKDOWN","DAY","WEEK","EVENT").contains(entry.path("kind").asText()))return result.put("bookmarked",false);

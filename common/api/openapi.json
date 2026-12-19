@@ -23731,6 +23731,11 @@
               "TASK_SECTION"
             ]
           },
+          "workspaceImpact": {
+            "type": "string",
+            "enum": ["NOTES", "NOTE_SOURCES"],
+            "description": "Optional PROFILE invalidation hint. NOTES changes do not affect workspace domain collections. NOTE_SOURCES changes can also affect task source metadata. Other entity events in the same batch must still be processed."
+          },
           "changeType": {
             "type": "string",
             "enum": [

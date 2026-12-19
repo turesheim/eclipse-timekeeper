@@ -48,7 +48,7 @@ final class NoteRevisions {
     void delete(VaultSources.Ref ref,UUID revision,String expected){
         var value=find(ref,revision);long version=ApiReplies.match(value,expected);
         if(store.update("DELETE FROM tk_resource WHERE owner_id=? AND entity_type=? AND id=? AND version=?",store.owner(),TYPE,revision,version)!=1)throw new ApiFailure(412,"STALE_VERSION");
-        store.change("PROFILE","UPDATED",store.owner());
+        store.noteChanged(false);
     }
     ObjectNode get(VaultSources.Ref ref,UUID revision){return snapshot(ref,revision).body();}
     Snapshot snapshot(VaultSources.Ref ref,UUID revision){
