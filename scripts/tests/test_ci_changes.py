@@ -65,19 +65,22 @@ class ChangesTest(unittest.TestCase):
         selected = self.select(['server/web/src/style.css'])
         for key in ('code', 'server', 'web'):self.assertTrue(selected[key], key)
         for key in ('server_tests', 'api', 'eclipse', 'remote_eclipse', 'containers', 'site', 'full', 'web_full'):self.assertFalse(selected[key], key)
-        self.assertEqual(sorted(ci.LAYOUT_SPECS), selected['browser_specs'])
+        self.assertEqual(sorted([*ci.LAYOUT_SPECS, 'performance.spec.js']), selected['browser_specs'])
         self.assertFalse(self.select(['server/web/src/markdown.css'])['web_full'])
 
     def test_feature_and_shared_web_changes(self):
-        self.assertEqual(['day-notes.spec.js', 'today.spec.js'], self.select(['server/web/src/today.js'])['browser_specs'])
+        self.assertEqual(['day-notes.spec.js', 'performance.spec.js', 'today.spec.js'], self.select(['server/web/src/today.js'])['browser_specs'])
         selected = self.select(['server/web/src/markdown-field.js'])
         self.assertTrue(selected['web_full']);self.assertFalse(selected['full'])
-        self.assertFalse(self.select(['server/web/tests/today.spec.js'])['server_tests'])
+        test_only = self.select(['server/web/tests/today.spec.js'])
+        self.assertFalse(test_only['server_tests'])
+        self.assertEqual(['today.spec.js'], test_only['browser_specs'])
+        self.assertEqual(['performance.spec.js'], self.select(['server/web/tests/performance-metrics.js'])['browser_specs'])
         self.assertTrue(self.select(['server/web/tests/acceptance.py'])['web_full'])
 
     def test_larger_known_feature_unions_are_selected_without_expanding_to_every_spec(self):
         selected = self.select(['server/web/src/style.css', 'server/web/src/calendar.js'])
-        self.assertFalse(selected['web_full']);self.assertEqual(7,len(selected['browser_specs']))
+        self.assertFalse(selected['web_full']);self.assertEqual(8,len(selected['browser_specs']))
         self.assertEqual(2,len(selected['browser_matrix']['include']))
 
     def test_ordinary_backend_and_sensitive_changes(self):

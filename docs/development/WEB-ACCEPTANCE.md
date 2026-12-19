@@ -62,6 +62,46 @@ The runner also supports `--shard 1/4` through `4/4` for bounded CI batches.
 Use the shared synthetic provider-page fixtures for consent/callback tests;
 real external accounts are not needed for automated acceptance.
 
+## Browser performance
+
+`performance.spec.js` runs as part of the ordinary browser suite and is also
+selected for targeted web source changes in CI. To run just the performance
+scenario against a packaged server:
+
+```sh
+python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec performance.spec.js
+```
+
+The Desktop scenario creates an independent account with 40 tasks, 12 work
+sessions and a 20-paragraph journal. It measures a cold authenticated workspace
+load, three warm reloads, a manual refresh, opening Tasks and an 11-second idle
+period in Tasks. Account creation and seeding are outside the measured windows.
+
+The console and Markdown summary report elapsed milliseconds, API and asset
+request counts, and downloaded bytes. In GitHub, open the Build workflow run
+and select **Summary** to read the performance table directly. Under
+**Artifacts**, download the `web-acceptance-<shard>` artifact listed in the
+summary for the detailed `web-performance.json` and `web-performance.md` files.
+Locally, both reports are written to `server/web/test-results`. The JSON report
+contains the following measurements:
+
+- **Elapsed time** from navigation or action start until the expected UI is ready
+  and has a paint opportunity. For the idle phase this is the observation time.
+- **Transfer bytes** reported by browser Resource Timing, including an estimate
+  of response overhead. Cache hits can contribute zero transfer bytes.
+- **Encoded and decoded response body bytes**, which help identify large payloads
+  and distinguish compression from reducing data volume.
+- **Individual request durations and time to first byte** (when available), with
+  the same-origin path and resource type. Query strings and response contents are
+  omitted. Long-poll requests intentionally include their server wait time.
+
+Measurements include same-origin responses completed within each phase. Pending
+requests at its end may appear in a subsequent phase. These are browser-side
+download measurements and exclude request uploads and TCP/TLS overhead. They
+are descriptive baselines without fixed timing thresholds. Compare equivalent
+fixture, browser, HTTP/HTTPS and execution environment across builds, using the
+accompanying `acceptance.json` for source and distribution provenance.
+
 ## Specialized fixtures
 
 | Option | Purpose | Requirement |
