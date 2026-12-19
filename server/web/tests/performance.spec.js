@@ -60,6 +60,26 @@ async function waitForToday(page) {
     document.querySelector('#today-note-editor .ProseMirror')?.textContent.includes(title), journalTitle);
 }
 
+test('bundled text assets negotiate compression and private JSON retains its response policy', async ({ request }) => {
+  for (const path of ['/web/', '/web/assets/date-holidays/engine.js', '/web/assets/bootstrap/bootstrap.min.css', '/mobile/app.js']) {
+    const identity = await request.get(path, { headers: { 'Accept-Encoding': 'identity' } });
+    const compressed = await request.get(path, { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(identity.status(), path).toBe(200);
+    expect(compressed.status(), path).toBe(200);
+    expect(identity.headers()['content-encoding'], path).toBeUndefined();
+    expect(compressed.headers()['content-encoding'], path).toBe('gzip');
+    expect(identity.headers()['vary'].toLowerCase(), path).toContain('accept-encoding');
+    expect(compressed.headers()['vary'].toLowerCase(), path).toContain('accept-encoding');
+    expect(identity.headers()['content-type'], path).toBe(compressed.headers()['content-type']);
+    expect(identity.headers()['cache-control'], path).toBe(compressed.headers()['cache-control']);
+    expect((await compressed.body()).equals(await identity.body()), path).toBe(true);
+  }
+  const status = await request.get('/api/v1/auth/status', { headers: { 'Accept-Encoding': 'gzip' } });
+  expect(status.status()).toBe(200);
+  expect(status.headers()['cache-control']).toBe('no-store');
+  expect(status.headers()['content-encoding']).toBeUndefined();
+});
+
 test('Desktop performance measures workspace readiness and browser data transfer', async ({ page, request, browserName }) => {
   test.setTimeout(90000);
   const date = fixture.date;
