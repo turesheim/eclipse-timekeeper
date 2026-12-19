@@ -142,6 +142,23 @@ test('unrelated Notes changes reuse tasks even when linked tasks exist, and peer
   expect(paths).toContain('/api/v1/tasks');expect(paths).not.toContain('/api/v1/work-sessions');
 });
 
+test('a notification for the published revision does not cancel a manual refresh',async({page,request})=>{
+  await setup(page,request);await openNote(page);await page.locator('#refresh').click();
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  let held,release;const pending=new Promise(resolve=>{release=resolve;}),cancelled=[];
+  page.on('requestfailed',request=>{if(request===held)cancelled.push(request);});
+  await page.route('**/api/v1/projects?*',async route=>{if(!held){held=route.request();await pending;}await route.continue();});
+  try{
+    await page.locator('#refresh').click();await expect.poll(()=>!!held).toBe(true);
+    const checked=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/changes'&&new URL(response.url()).searchParams.get('waitSeconds')==='0'&&response.ok());
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('timekeeper:notes-changed')));
+    expect((await(await checked).json()).items).toHaveLength(0);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','true');
+    release();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');expect(cancelled).toHaveLength(0);
+  }finally{release();await page.unrouteAll({behavior:'wait'});}
+});
+
 test('a change newer than an in-flight snapshot still triggers the required second refresh',async({page,request})=>{
   const {api}=await setup(page,request);await navigateView(page,'clients');await page.locator('#refresh').click();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
   let reads=0,held=false,revision,release;const pending=new Promise(resolve=>{release=resolve;});
