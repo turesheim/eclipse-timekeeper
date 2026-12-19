@@ -107,13 +107,17 @@ test('account typography persists in another browser and stays isolated when sig
 
 test('a session expiring between profile bootstrap and restore clears account font sizes from sign-in', async ({page, request}) => {
   await openSettings(page, request);await editor(page).fill(':root { --font-base: 18px; }');await save(page);await saved(page);
-  let reads = 0;
-  await page.route('**/api/v1/auth/session', route => {
-    if (++reads === 1) return route.continue();
-    return route.fulfill({status: 401, contentType: 'application/json', body: JSON.stringify({code: 'UNAUTHENTICATED'})});
+  const api=browserRequest(page),account=await(await api.get('/api/v1/auth/session')).json();
+  let expired=false;
+  await page.route('**/api/v1/me', async route => {
+    if(expired)return route.continue();
+    expired=true;
+    const bootstrap=await route.fetch();expect(bootstrap.status()).toBe(200);
+    expect((await api.post('/api/v1/auth/logout',{headers:{'X-CSRF-Token':account.csrf}})).status()).toBe(204);
+    await route.fulfill({response:bootstrap});
   });
   await page.reload();await expect(page.locator('#login')).toBeVisible();
-  await expect(page.locator('html')).toHaveCSS('font-size', '14px');
+  await expect(page.locator('#workspace')).toBeHidden();await expect(page.locator('html')).toHaveCSS('font-size', '14px');
 });
 
 test('typography follows confirmed peer changes and all web entry pages without adding CSP violations', async ({page, context, request, browserName}) => {

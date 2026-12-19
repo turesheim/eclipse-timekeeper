@@ -81,7 +81,7 @@ observed change-feed sequences, entity types, optional invalidation hints, and
 activity report revisions without entity IDs or response content.
 
 The console and Markdown summary report elapsed milliseconds, API and asset
-request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run
+request counts, session and profile request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run
 and select **Summary** to read the performance table directly. Under
 **Artifacts**, download the `web-acceptance-<shard>` artifact listed in the
 summary for the detailed `web-performance.json` and `web-performance.md` files.

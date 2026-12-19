@@ -187,7 +187,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
   await mkdir('test-results', { recursive: true });
   await writeFile('test-results/web-performance.json', JSON.stringify(report, null, 2) + '\n');
   const rows = phases.map(({ name, elapsedMs, totalTransferBytes, api, assets }) => ({
-    phase: name, elapsedMs, apiRequests: api.requests, apiBytes: api.transferBytes,
+    phase: name, elapsedMs, apiRequests: api.requests, sessionRequests: api.sessionRequests, profileRequests: api.profileRequests, apiBytes: api.transferBytes,
     assetRequests: assets.requests, cachedAssets: assets.cachedResponses, assetBytes: assets.transferBytes,
     totalBytes: totalTransferBytes,
   }));
@@ -198,10 +198,10 @@ test('Desktop performance measures workspace readiness and browser data transfer
     '## Desktop browser performance', '',
     `${report.browser} · ${report.transport.toUpperCase()} · ${report.viewport.width} × ${report.viewport.height} px`,
     `${fixture.tasks} tasks, ${fixture.workSessions} work sessions, ${fixture.journalParagraphs} journal paragraphs.`, '',
-    '| Phase | Elapsed (ms) | API requests | API bytes | Asset requests | Cached assets | Asset bytes | Total bytes |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
-    ...rows.map(({ phase, elapsedMs, apiRequests, apiBytes, assetRequests, cachedAssets, assetBytes, totalBytes }) =>
-      `| ${phase} | ${elapsedMs} | ${apiRequests} | ${apiBytes} | ${assetRequests} | ${cachedAssets} | ${assetBytes} | ${totalBytes} |`), '',
+    '| Phase | Elapsed (ms) | API requests | Session requests | Profile requests | API bytes | Asset requests | Cached assets | Asset bytes | Total bytes |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...rows.map(({ phase, elapsedMs, apiRequests, sessionRequests, profileRequests, apiBytes, assetRequests, cachedAssets, assetBytes, totalBytes }) =>
+      `| ${phase} | ${elapsedMs} | ${apiRequests} | ${sessionRequests} | ${profileRequests} | ${apiBytes} | ${assetRequests} | ${cachedAssets} | ${assetBytes} | ${totalBytes} |`), '',
     'Idle elapsed time is the observation window. Bytes are browser-reported response transfers.',
     'Change feed sequences, entity types, invalidation hints and report revisions are included in the JSON report.',
     `Download the detailed \`web-performance.json\` report from the \`${artifact}\` artifact in this workflow run.`, '',

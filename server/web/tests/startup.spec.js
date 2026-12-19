@@ -116,3 +116,58 @@ test('an expired session reveals the usable sign-in form after the check finishe
     release();await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#login-form button[type=submit]')).toBeEnabled();await expect(page.locator('#startup')).toBeHidden();
   } finally {release();}
 });
+
+async function startupAccount(page,request,preferences={},displayName){
+  const username='startup-'+randomUUID().slice(0,8),password='Independent startup preference passphrase';
+  expect((await request.post('/api/v1/admin/users',{data:{username,password,displayName:displayName??username,email:username+'@example.invalid',administrator:false},headers:{Authorization:`Bearer ${process.env.TIMEKEEPER_WEB_TOKEN}`}})).status()).toBe(201);
+  const api=browserRequest(page);await api.get('/api/v1/auth/status');
+  const login=await api.post('/api/v1/auth/login',{data:{username,password,remember:true}});expect(login.status()).toBe(200);
+  const identity=await login.json(),prior=await api.get('/api/v1/me');
+  expect((await api.put('/api/v1/me',{data:{zoneId:'Europe/Oslo',locale:'en-US',typographyCss:':root { --font-base: 18px; }',...preferences},headers:{'X-CSRF-Token':identity.csrf,'If-Match':prior.headers().etag}})).status()).toBe(200);
+  return {api,identity,username,password};
+}
+
+test('warm Desktop startup uses one verified session and two profile reads',async({page,request})=>{
+  await startupAccount(page,request);
+  await page.goto('/web/#tasks');await expect(page.locator('#workspace')).toBeVisible();await expect(page.locator('#status')).toHaveAttribute('data-state','ready');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  const paths=[];page.on('request',request=>{if(request.method()==='GET')paths.push(new URL(request.url()).pathname);});
+  await page.reload();await expect(page.locator('#workspace')).toBeVisible();await expect(page.locator('#status')).toHaveAttribute('data-state','ready');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  expect(paths.filter(path=>path==='/api/v1/auth/session')).toHaveLength(1);
+  expect(paths.filter(path=>path==='/api/v1/me')).toHaveLength(2);
+  await expect(page.locator('html')).toHaveAttribute('lang','en-US');await expect(page.locator('html')).toHaveCSS('font-size','18px');
+  await expect(page.locator('#zone-caption')).toContainText('Europe/Oslo');
+});
+
+test('a profile update between bootstrap and snapshot is applied before the workspace is usable',async({page,request})=>{
+  const {api,identity}=await startupAccount(page,request,{locale:'en-GB'});
+  let changed=false;
+  await page.route('**/api/v1/me',async route=>{
+    if(changed)return route.continue();
+    changed=true;const prior=await route.fetch();expect(prior.status()).toBe(200);
+    expect((await api.put('/api/v1/me',{data:{zoneId:'America/New_York',locale:'en-US',typographyCss:':root { --font-base: 20px; }'},headers:{'X-CSRF-Token':identity.csrf,'If-Match':prior.headers().etag}})).status()).toBe(200);
+    await route.fulfill({response:prior});
+  });
+  await page.goto('/web/?day=2026-11-12');
+  await expect(page.locator('html')).toHaveAttribute('lang','en-US');await expect(page.locator('html')).toHaveCSS('font-size','20px');
+  await expect(page.locator('#workspace')).toBeVisible();await expect(page.locator('#status')).toHaveAttribute('data-state','ready');
+  await expect(page.locator('#zone-caption')).toContainText('America/New_York');await expect(page.locator('#today-title')).toHaveAttribute('data-date','2026-11-12');
+});
+
+test('a peer replacing the browser session during bootstrap cannot reveal the old account',async({page,request})=>{
+  const other=await startupAccount(page,request,{typographyCss:null},'Peer Account');const original=await startupAccount(page,request,{},'Original Account');
+  let switched=false;
+  await page.route('**/api/v1/me',async route=>{
+    if(switched)return route.continue();
+    switched=true;const prior=await route.fetch();expect(prior.status()).toBe(200);
+    const response=await original.api.post('/api/v1/auth/login',{data:{username:other.username,password:other.password,remember:true}});expect(response.status()).toBe(200);
+    await route.fulfill({response:prior});
+  });
+  await page.goto('/web/');await expect(page.locator('#login')).toBeVisible();await expect(page.locator('#workspace')).toBeHidden();
+  await expect(page.locator('html')).toHaveCSS('font-size','14px');
+  await page.reload();await expect(page.locator('#workspace')).toBeVisible();await expect(page.locator('#status')).toHaveAttribute('data-state','ready');
+  await expect(page.locator('html')).toHaveCSS('font-size','14px');
+  await expect(page.locator('#owner')).toHaveAttribute('data-initials','PA');
+  expect((await(await other.api.get('/api/v1/auth/session')).json()).ownerId).toBe(other.identity.ownerId);
+});

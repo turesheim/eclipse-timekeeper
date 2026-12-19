@@ -89,17 +89,20 @@ test('Obsidian extensions, frontmatter and CRLF remain exact source, with a usab
   await page.unroute('**/assets/milkdown/milkdown.js');await page.locator('#markdown-rich').click();await expect(page.locator('#markdown-formatted')).toBeVisible();
   await downloaded(page);
 });
-test('Markdown controls are localized, keyboard accessible and fit mobile in all themes',async({page})=>{
-  await page.addInitScript(()=>{localStorage.setItem('timekeeper.theme','timekeeper-dark');});
-  await page.setViewportSize({width:390,height:844});await page.route('**/api/v1/auth/session',route=>route.fulfill({json:{locale:'nb-NO'}}));
-  await open(page);await page.getByRole('button',{name:'Formatert',exact:true}).click();const rich=page.getByRole('textbox',{name:'Notattekst',exact:true});await expect(rich).toBeFocused();
-  await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Markdown-kilde',exact:true})).toBeFocused();
-  for(const theme of ['timekeeper','timekeeper-dark']){
-    await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);
-    expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations,theme).toEqual([]);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  }
-  await captureScreenshot(page,{path:'test-results/markdown-mobile.png',fullPage:true});
+test.describe('Norwegian Markdown controls',()=>{
+  test.use({locale:'nb-NO'});
+  test('Markdown controls are localized, keyboard accessible and fit mobile in all themes',async({page})=>{
+    await page.addInitScript(()=>{localStorage.setItem('timekeeper.theme','timekeeper-dark');});
+    await page.setViewportSize({width:390,height:844});
+    await open(page);await expect(page.locator('html')).toHaveAttribute('lang','nb-NO');await page.getByRole('button',{name:'Formatert',exact:true}).click();const rich=page.getByRole('textbox',{name:'Notattekst',exact:true});await expect(rich).toBeFocused();
+    await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Markdown-kilde',exact:true})).toBeFocused();
+    for(const theme of ['timekeeper','timekeeper-dark']){
+      await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);
+      expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations,theme).toEqual([]);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }
+    await captureScreenshot(page,{path:'test-results/markdown-mobile.png',fullPage:true});
+  });
 });
 test('Markdown supports touch task toggling and text entry on a mobile viewport',async({browser})=>{
   const context=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,viewport:{width:390,height:844},hasTouch:true,isMobile:true,ignoreHTTPSErrors:true});

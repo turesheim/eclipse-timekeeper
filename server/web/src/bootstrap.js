@@ -1,33 +1,38 @@
 import {setLocale,applyTranslations} from './i18n.js';
 import {installTooltips} from './tooltips.js';
 import {resumeSignInRefresh,finishSignInRefresh} from './sign-in-refresh.js';
+import {Api,ApiError} from './api.js';
+import {stageBootstrapSession} from './bootstrap-session.js';
 installTooltips();
 window.addEventListener('timekeeper-theme-options',()=>applyTranslations());
 applyTranslations();
 resumeSignInRefresh();
 
-// Load the account preference before evaluating UI modules: their static option
-// lists and error messages then start in the same language as the document.
-try {
-  const options=()=>({credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
-  const session=await fetch('/api/v1/auth/session',options());
-  if(session.ok) {
-    const account = await session.json();setLocale(account.locale);
-    // Api builds locale-sensitive sorters when first evaluated.
-    const {Api} = await import('./api.js');
-    const api = new Api(null, undefined, account);
-    try {
-      const profile = await api.request('/me');
-      window.timekeeperTypography?.connect(account.ownerId);
-      window.timekeeperTypography?.receive(profile);
-    } finally {api.close();}
-  } else if(session.status===401 && document.getElementById('login')) {
-    window.timekeeperTypography?.disconnect();
-    document.getElementById('startup').hidden=true;document.getElementById('login').hidden=false;
-  }
-} catch { /* Public sign-in remains available with the browser's language. */ }
-applyTranslations();
+// Load the verified account preference before evaluating the entry module so
+// static UI options use the account language. Only Desktop consumes the handoff.
 const entry=document.querySelector('script[data-timekeeper-entry]').dataset.timekeeperEntry;
+{
+  const bootstrapApi=new Api();let account;
+  const cancel=()=>bootstrapApi.close();window.addEventListener('pagehide',cancel,{once:true});
+  try {
+    account=(await bootstrapApi.request('/auth/session')).data;
+    if(!account.ownerId||account.ownerId!==bootstrapApi.owner)throw new ApiError('UNAVAILABLE');
+    setLocale(account.locale);
+    const profile=await bootstrapApi.request('/me');
+    if(profile.data.ownerId!==account.ownerId)throw new ApiError('OWNER_CHANGED',401);
+    setLocale(profile.data.locale);
+    window.timekeeperTypography?.connect(account.ownerId);
+    window.timekeeperTypography?.receive(profile);
+    if(entry.endsWith('/web/app.js'))stageBootstrapSession(account,profile);
+  } catch(error) {
+    if(!account&&error.status===401&&document.getElementById('login')) {
+      window.timekeeperTypography?.disconnect();
+      document.getElementById('startup').hidden=true;document.getElementById('login').hidden=false;
+    }
+    // Public sign-in remains available if the initial reads fail.
+  } finally {window.removeEventListener('pagehide',cancel);bootstrapApi.close();}
+}
+applyTranslations();
 try {await import(entry);}
 catch (error) {finishSignInRefresh();throw error;}
 
@@ -37,7 +42,6 @@ catch (error) {finishSignInRefresh();throw error;}
 document.addEventListener('visibilitychange', async () => {
   const preferences = window.timekeeperTypography, owner = preferences?.profile()?.data.ownerId;
   if (document.hidden || !owner) return;
-  const {Api} = await import('./api.js');
   const api = new Api(null, undefined, {ownerId: owner});
   try {preferences.receive(await api.request('/me'));}
   catch (error) {if (error.status === 401 && preferences.profile()?.data.ownerId === owner) preferences.disconnect();}

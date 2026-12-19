@@ -1,7 +1,12 @@
 import {dateTimeFormat} from './formatters.js';
 import {getLocale} from './i18n.js';
-import { t as i18nText } from "./i18n.js";const nameOrder = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
-const sortedNames = (values) => [...values].sort((a, b) => nameOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
+import { t as i18nText } from "./i18n.js";
+let nameLocale, nameOrder;
+const sortedNames = (values) => {
+  const locale=getLocale();
+  if(nameLocale!==locale){nameLocale=locale;nameOrder=new Intl.Collator(locale,{numeric:true,sensitivity:'base'});}
+  return [...values].sort((a, b) => nameOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
+};
 const messages = {
   TASK_PROVIDER_CONNECTION_UNAVAILABLE:'internet_accounts.connection_unavailable',
   TASK_PROVIDER_PUBLIC_ORIGIN_REQUIRED:'internet_accounts.origin_required',
@@ -139,10 +144,10 @@ function decodeOwner(value) {
   } catch {throw new ApiError('UNAVAILABLE');}
 }
 export class Api {
-  #token;#csrf;#owner = null;#requests = new Set();#closed = false;
+  #token;#csrf;#owner = null;#requests = new Set();#closed = false;#startupProfile = null;
   constructor(token = null, fetcher = (...args) => globalThis.fetch(...args), context = {}) {this.#token = token?.trim() ?? null;this.#csrf = context.csrf;this.#owner = context.ownerId ?? null;this.fetcher = fetcher;}
   get owner() {return this.#owner;}
-  close() {this.#closed = true;this.#token = '';this.#csrf = null;for (const request of this.#requests) request.abort();}
+  close() {this.#closed = true;this.#token = '';this.#csrf = null;this.#startupProfile = null;for (const request of this.#requests) request.abort();}
   async request(path, { method = 'GET', body, rawBody, etag, noneMatch, key, timeout = 15000, binary = false, emptyResponse = false, undo = false, signal, keepalive = false } = {}) {
     if (this.#closed) throw new ApiError('UNAUTHENTICATED', 401);
     if (rawBody !== undefined && (body !== undefined || !(rawBody instanceof Uint8Array || rawBody instanceof Blob))) throw new TypeError('Use one JSON or binary request body');
@@ -203,19 +208,29 @@ export class Api {
     } while (cursor !== null);
     return { items, revision };
   }
-  async initializeTimeZone(zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-    const profile = await this.request('/me');
+  async initializeTimeZone(zone = Intl.DateTimeFormat().resolvedOptions().timeZone, {profile: bootstrap, reuseForSnapshot = false} = {}) {
+    if(this.#closed)throw new ApiError('UNAUTHENTICATED',401);
+    this.#startupProfile=null;
+    // A bootstrap profile belongs to this document and this verified owner.
+    // A fresh account or any mismatched reply must read its own profile.
+    let profile = this.#owner && bootstrap?.data?.ownerId === this.#owner &&
+      Number.isSafeInteger(bootstrap.data.version) && bootstrap.data.version>=0 && bootstrap.etag ? bootstrap : await this.request('/me');
     // Version zero is the untouched server default. An explicitly selected UTC
     // zone has a newer version and must be kept, just like any other choice.
-    if (profile.data.version !== 0 || profile.data.zoneId !== 'UTC' || !zone || zone === 'UTC' || !profile.etag) return profile;
-    try {dateTimeFormat(getLocale(), { timeZone: zone });} catch {return profile;}
-    try {return await this.request('/me', { method: 'PUT', body: { zoneId: zone }, etag: profile.etag });}
-    catch (error) {
-      // A peer's selection wins. Read-only clients can still sign in, and a
-      // lost response is resolved by reading, never by repeating the write.
-      if (error.status !== 403 && error.status !== 412 && error.code !== 'VALIDATION' && !error.uncertain) throw error;
-      return this.request('/me');
+    if (profile.data.version === 0 && profile.data.zoneId === 'UTC' && zone && zone !== 'UTC' && profile.etag) {
+      let valid = true;
+      try {dateTimeFormat(getLocale(), { timeZone: zone });} catch {valid = false;}
+      if(valid)try {profile = await this.request('/me', { method: 'PUT', body: { zoneId: zone }, etag: profile.etag });}
+      catch(error) {
+        // A peer's selection wins. Read-only clients can still sign in, and a
+        // lost response is resolved by reading, never by repeating the write.
+        if (error.status !== 403 && error.status !== 412 && error.code !== 'VALIDATION' && !error.uncertain) throw error;
+        profile = await this.request('/me');
+      }
     }
+    if(this.#closed)throw new ApiError('UNAUTHENTICATED',401);
+    if(reuseForSnapshot&&profile.data.ownerId===this.#owner)this.#startupProfile=profile;
+    return profile;
   }
   activityReport(dates, zoneId, options) {
     return this.request('/reports/activities?'+new URLSearchParams({from:dates.from,to:dates.to,zoneId}),options);
@@ -265,14 +280,16 @@ export class Api {
   }
   async snapshot(range, selectedSession = null, {timeout = 30000, signal} = {}) {
     const started=performance.now(),conflicts=[];let attempts=0;
+    const startupProfile=this.#startupProfile;this.#startupProfile=null;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const remaining=timeout-(performance.now()-started);if(remaining<=0||signal?.aborted)throw new ApiError('UNAVAILABLE');
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),remaining),options={signal:controller.signal};++attempts;
         const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
         try {
-          // Bind the owner before issuing parallel reads, including empty pages.
-          const profile = await this.request('/me',options);
+          // Startup already bound the owner and loaded a profile. Consume that
+          // reply once; retries and later snapshots must read current data.
+          const profile = attempt===0&&startupProfile?startupProfile:await this.request('/me',options);
           const dates = range(profile.data.zoneId);
           const [clients,projects,tasks,labels,workSessions,activeWorkSession,activities,active,report,focusAreas] = await Promise.all([
             this.page('/clients',{},options),this.page('/projects',{},options),this.page('/tasks',{includeNoteSources:true},options),this.page('/labels',{},options),
@@ -286,7 +303,7 @@ export class Api {
           ]);
           const workSessionReport=sessionReport?.data??null;
           if ([clients, tasks, labels, activities, workSessions, head, report.data, ...(workSessionReport ? [workSessionReport] : [])].some((v) => v.revision !== projects.revision) || profile.data.version !== confirmed.data.version || focusAreas.data.version !== confirmedFocus.data.version) throw new ApiError('BUSY');
-          return { profile, focusAreas, dates, clients: sortedNames(clients.items), projects: sortedNames(projects.items), tasks: tasks.items, labels: labels.items, activities: activities.items, active, workSessions: workSessions.items, activeWorkSession, workSessionReport, report: report.data, revision: projects.revision };
+          return { profile:confirmed, focusAreas, dates, clients: sortedNames(clients.items), projects: sortedNames(projects.items), tasks: tasks.items, labels: labels.items, activities: activities.items, active, workSessions: workSessions.items, activeWorkSession, workSessionReport, report: report.data, revision: projects.revision };
         } catch (error) {
           if (!['BUSY', 'CURSOR_EXPIRED'].includes(error.code)) throw error;
           conflicts.push({code:error.code,...(error.requestId?{requestId:error.requestId}:{})});
