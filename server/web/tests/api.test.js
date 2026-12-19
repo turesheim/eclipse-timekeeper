@@ -156,6 +156,36 @@ function snapshotReply(url,reportRevision=1){
   if(path.endsWith('/report'))return reply({revision:1,session:{id:'session-a'}});
   return reply({items:path==='/api/v1/work-sessions'?[{id:'session-a',start:'2026-05-04T08:00:00Z'}]:[],revision:1,nextCursor:null});
 }
+test('the verified startup profile supplies one snapshot, which still confirms its version',async()=>{
+  const paths=[];
+  const api=new Api('token',async(url,options)=>{
+    assert.equal(options.headers['X-Timekeeper-Owner'],'b3duZXItYQ');
+    const path=new URL(url,'http://localhost').pathname;paths.push(path);return snapshotReply(url);
+  },{ownerId:'owner-a'});
+  const profile={data:{ownerId:'owner-a',zoneId:'UTC',version:1},etag:'"startup"'};
+  assert.equal(await api.initializeTimeZone('UTC',{profile,reuseForSnapshot:true}),profile);
+  assert.deepEqual(paths,[]);
+  assert.equal((await api.snapshot(snapshotDates)).profile.data.version,1);
+  assert.equal(paths.filter(path=>path==='/api/v1/me').length,1);
+  paths.length=0;await api.snapshot(snapshotDates);
+  assert.equal(paths.filter(path=>path==='/api/v1/me').length,2);
+});
+test('a profile change during startup retries with current preferences and a foreign bootstrap is ignored',async()=>{
+  let reads=0;const zones=[];
+  const api=new Api('token',async url=>{
+    if(new URL(url,'http://localhost').pathname==='/api/v1/me'){
+      reads++;return reply({ownerId:'owner-a',zoneId:'Europe/Oslo',version:2});
+    }
+    return snapshotReply(url);
+  },{ownerId:'owner-a'});
+  const profile={data:{ownerId:'owner-a',zoneId:'UTC',version:1},etag:'"startup"'};
+  await api.initializeTimeZone('UTC',{profile,reuseForSnapshot:true});
+  const result=await api.snapshot(zone=>{zones.push(zone);return snapshotDates();});
+  assert.deepEqual(zones,['UTC','Europe/Oslo']);assert.equal(reads,3);assert.equal(result.profile.data.version,2);
+  const foreign={data:{ownerId:'owner-b',zoneId:'UTC',version:9},etag:'"foreign"'};
+  assert.equal((await api.initializeTimeZone('UTC',{profile:foreign})).data.ownerId,'owner-a');assert.equal(reads,4);
+});
+
 test('exhausted cursor retries log only safe codes and request IDs',async t=>{
   const warning=t.mock.method(console,'warn',()=>{});
   const id='aaaaaaaa-bbbb-4ccc-8ddd-000000000001';

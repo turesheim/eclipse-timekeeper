@@ -302,24 +302,44 @@ const auth = authentication({
       renderLabels, renderFocus, renderCatalog, beforeNavigate, changePassword);
   },
   unmountAccount:closeAccount,
-  async connect(session, account) {
-    api = session;paintAccount(account);canWrite = account.permissions.includes('write');
-    const profileReply = await session.initializeTimeZone(), profile = profileReply.data;
-    if (session !== api) return;
+  async connect(session, account, bootstrapProfile) {
+    api = session;canWrite = account.permissions.includes('write');
+    const profileReply = await session.initializeTimeZone(undefined,{profile:bootstrapProfile,reuseForSnapshot:true}), profile = profileReply.data;
+    if (session !== api) return false;
     window.timekeeperTypography?.receive(profileReply);editorPreferences.connect(session,error=>auth.clear(errorText(error)));
     if (localeForPreference(profile.locale) !== getLocale()) {location.reload();return false;}
     $('week-date').value = dateInZone(Date.now(), profile.zoneId);
-    today.initialize(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),profile.zoneId));
+    const requestedDay=dailyNoteDateFromSearch(location.search);
+    if(requestedDay)today.initialize(requestedDay);
     const requestedTab = location.hash.slice(1);
     await tab(['track', 'calendar', 'activities', 'notes', 'tasks'].includes(requestedTab) ? requestedTab : 'today');
-    $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
+    if(session!==api)return false;
+    // Keep the initial workspace private until fresh owner-bound reads have
+    // confirmed the bootstrap profile and the consistent snapshot.
+    let consistent=true;
     try {
       await refresh();
     } catch (error) {
       // A consistency conflict can block workspace data while account settings remain usable.
       if (!['BUSY', 'CURSOR_EXPIRED'].includes(error.code)) throw error;
-      return;
+      consistent=false;
     }
+    if(session!==api)return false;
+    const confirmed=snapshot?.profile??await session.request('/me');
+    if(session!==api)return false;
+    window.timekeeperTypography?.receive(confirmed);
+    if(localeForPreference(confirmed.data.locale)!==getLocale()){location.reload();return false;}
+    // A peer can change zones while the bootstrap profile is in flight. Use
+    // the confirmed zone for the initial calendar week before revealing it.
+    const date=dateInZone(Date.now(),confirmed.data.zoneId);
+    $('week-date').value=date;
+    if(consistent&&snapshot.dates.first!==weekRange(date,confirmed.data.zoneId).first){
+      await refresh();if(session!==api)return false;
+      if(localeForPreference(snapshot.profile.data.locale)!==getLocale()){location.reload();return false;}
+    }
+    paintAccount(account);
+    $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
+    if(!consistent)return;
     if (requestedTab === 'notes' && $('workspace').dataset.view === 'notes') {
       const note = new URLSearchParams(location.search).get('note');
       if (note && /^[a-zA-Z0-9_-]{1,200}$/.test(note)) await notes.select(note);

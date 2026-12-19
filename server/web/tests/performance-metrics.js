@@ -42,13 +42,15 @@ export async function measureBrowserPhase(page, name, start = 0) {
 
   if (measurement.overflow) throw new Error('Browser performance measurement buffer was exhausted');
   const groups = {
-    api: { requests: 0, transferBytes: 0, encodedBodyBytes: 0, decodedBodyBytes: 0, cachedResponses: 0 },
+    api: { requests: 0, sessionRequests: 0, profileRequests: 0, transferBytes: 0, encodedBodyBytes: 0, decodedBodyBytes: 0, cachedResponses: 0 },
     assets: { requests: 0, transferBytes: 0, encodedBodyBytes: 0, decodedBodyBytes: 0, cachedResponses: 0 },
   };
   for (const resource of measurement.resources) {
     resource.path = logicalAssetPath(resource.path);
     const group = resource.path.startsWith('/api/v1/') ? groups.api : groups.assets;
     group.requests++;
+    if(resource.path==='/api/v1/auth/session')groups.api.sessionRequests++;
+    if(resource.path==='/api/v1/me')groups.api.profileRequests++;
     group.transferBytes += resource.transferBytes;
     group.encodedBodyBytes += resource.encodedBodyBytes;
     group.decodedBodyBytes += resource.decodedBodyBytes;

@@ -2,6 +2,7 @@ import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.j
 import { savedToken, forgetToken, isSecureOrigin } from './credentials.js';
 import { emailRecovery } from './email-recovery.js';
 import { refreshAfterSignIn, finishSignInRefresh } from './sign-in-refresh.js';
+import { takeBootstrapSession } from './bootstrap-session.js';
 import { PasskeyCeremony, passkeysSupported, canceledPasskey } from './webauthn.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,11 +54,11 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
     forgetToken();
     refreshAfterSignIn();
   }
-  async function attach(data, current) {
+  async function attach(data, current, profile) {
     if (current !== generation) return;
     const session = new Api(null, undefined, data);active = session;window.timekeeperTypography?.connect(data.ownerId);forgetToken();
     $('login-form').reset();mode();$('login-error').textContent = '';
-    if ((await connect(session, data)) === false) return;
+    if ((await connect(session, data, profile)) === false) return;
     if (current !== generation || active !== session) return;
     // The workspace is loaded. Release the modal before applying any route
     // so the account router can open the page and focus its heading.
@@ -181,10 +182,20 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
   recovery = emailRecovery({ request: publicRequest, signIn: reset });
   window.addEventListener('hashchange', () => {void recovery.initializeFromLocation();});
   return { clear: clearSession, suspend: () => reset('', null, {restoring: true}), async initialize() {
-      if (await recovery.initializeFromLocation()) return;
       const current = ++generation;
+      if (await recovery.initializeFromLocation()) {takeBootstrapSession();return;}
+      if (current !== generation) return;
+      const bootstrap=takeBootstrapSession();
       const submit = $('login-form').querySelector('button');submit.disabled = true;
-      try {capabilities(await loadStatus());if (current !== generation) return;const session = new Api();const { data } = await session.request('/auth/session');session.close();forgetToken();await attach(data, current);}
+      try {
+        if(bootstrap){await attach(bootstrap.account,current,bootstrap.profile);}
+        else {
+          capabilities(await loadStatus());if (current !== generation) return;
+          const session = new Api();let data;
+          try {({data}=await session.request('/auth/session'));}finally{session.close();}
+          await attach(data,current);
+        }
+      }
       catch (error) {
         if (current !== generation) return;
         if (active) {reset(errorText(error));return;}
