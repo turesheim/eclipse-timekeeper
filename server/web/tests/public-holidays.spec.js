@@ -227,7 +227,7 @@ test('public holiday details fit narrow screens in every theme and delayed data 
     try {
       await signIn(page,user);await page.locator('#track-month').fill('2026-05');await expect(page.locator('.track-holiday-status')).toContainText('Laster helligdager');
       await page.locator('#sign-out').click();await expect(page.locator('#workspace')).toBeHidden();release();
-      await page.evaluate(async()=>{await import('/web/assets/date-holidays/engine.js');await new Promise(resolve=>requestAnimationFrame(resolve));});
+      await page.evaluate(async()=>{await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/date-holidays/engine.js');await new Promise(resolve=>requestAnimationFrame(resolve));});
       await expect(page.locator('.track-holiday-status')).toBeHidden();await expect(page.locator('.track-holiday-status span').first()).toHaveText('');await expect(page.locator('#track-calendar')).toBeEmpty();
     } finally {release();}
   } finally {await session.close();}

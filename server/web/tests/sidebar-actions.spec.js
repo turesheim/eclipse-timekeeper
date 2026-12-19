@@ -16,7 +16,7 @@ test('Sidebar controls appear only for sidebars present in the view',async({page
   await page.setViewportSize({width:1440,height:1000});await signIn(page);
   for(const present of [[],['left'],['right'],['left','right']]){
     await page.evaluate(async sides=>{
-      const {SidebarActions}=await import('/web/sidebar-actions.js');
+      const {SidebarActions}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/sidebar-actions.js');
       const layout=document.createElement('section'),host=document.createElement('div'),panes={};layout.id='sidebar-fixture';host.id='fixture-main-actions';host.setAttribute('role','group');host.setAttribute('aria-label','Example main actions');layout.append(host);
       for(const side of sides){const panel=document.createElement('aside');panel.id='fixture-'+side;panel.textContent=side+' content';layout.append(panel);panes[side]={panel};}
       document.querySelector('main').append(layout);host.append(new SidebarActions(host.id,layout,panes).group);

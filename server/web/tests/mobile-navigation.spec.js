@@ -1,3 +1,4 @@
+import { logicalAssetPath } from './asset-path.js';
 import {captureScreenshot} from './screenshots.js';
 import {browserRequest} from './browser-request.js';
 import {test,expect} from '@playwright/test';
@@ -10,7 +11,7 @@ test('iOS home-screen metadata serves the bundled Dagsverk icon without sign-in'
   await page.goto('/web/');
   const icon=page.locator('link[rel="apple-touch-icon"]');await expect(icon).toHaveCount(1);await expect(icon).toHaveAttribute('sizes','256x256');
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content','Dagsverk');
-  const url=await icon.evaluate(node=>node.href);expect(new URL(url).pathname).toBe('/web/apple-touch-icon.png');
+  const url=await icon.evaluate(node=>node.href);expect(logicalAssetPath(new URL(url).pathname)).toBe('/web/apple-touch-icon.png');
   const response=await browserRequest(page).get(url);expect(response.status()).toBe(200);expect(response.headers()['content-type']).toContain('image/png');
   const bytes=await response.body();expect(bytes.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
   expect([bytes.readUInt32BE(16),bytes.readUInt32BE(20)]).toEqual([256,256]);

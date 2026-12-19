@@ -128,7 +128,7 @@ test('shared image previews refresh in place and a late initial read cannot rest
   await fresh(page,request);
   const result=await page.evaluate(async({original,revised})=>{
     const objects=new Map(),create=URL.createObjectURL;URL.createObjectURL=blob=>{const url=create(blob);objects.set(url,blob);return url;};
-    const {imagePreview,updateImagePreviews}=await import('/web/image-preview.js'),blob=bytes=>new Blob([new Uint8Array(bytes)]),owner={},old=blob(original),next=blob(revised);let release,reads=0,active=true;
+    const {imagePreview,updateImagePreviews}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/image-preview.js'),blob=bytes=>new Blob([new Uint8Array(bytes)]),owner={},old=blob(original),next=blob(revised);let release,reads=0,active=true;
     const waiting=new Promise(resolve=>release=resolve),load=async()=>({blob:++reads===1?await waiting:next,session:owner,id:'shared'}),preview=imagePreview({alt:'Late preview',load,active:()=>active});document.body.append(preview.dom);
     updateImagePreviews(owner,'shared',next);release(old);
     for(let i=0;i<50&&!preview.dom.src;i++)await new Promise(resolve=>setTimeout(resolve,10));

@@ -192,7 +192,7 @@ test('Pele diagrams follow theme and container width without changing Mermaid so
 
 test('Pele attribution and complete license are bundled with the Mermaid renderer',async({page,request})=>{
   await open(page);
-  const notices=await page.evaluate(async()=>(await import('/web/third-party-notices.js')).thirdPartyNotices);
+  const notices=await page.evaluate(async()=>(await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/third-party-notices.js')).thirdPartyNotices);
   const pele=notices.find(item=>item.name==='Pele'),manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
   expect(pele.version).toBe(manifest.devDependencies.pele);expect(pele.homepage).toBe('https://pele.run/');
   expect(notices.some(item=>item.name==='Mermaid')).toBe(false);

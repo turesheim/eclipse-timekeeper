@@ -21,6 +21,7 @@ public class ServerInfo {
     @ConfigProperty(name="timekeeper.deployed-at") Optional<String> deployment;
     @ConfigProperty(name="timekeeper.spk-version") Optional<String> spkVersion;
     private ObjectNode information;
+    private String assetVersion;
 
     @PostConstruct void initialize() {
         var build=new Properties();
@@ -40,6 +41,10 @@ public class ServerInfo {
             information.put("deployedAt",Instant.parse(deployment.orElseThrow()).toString());
         else information.putNull("deployedAt");
         information.put("startedAt",Instant.now().toString());
+        // Clean packages use a stable build identity; dirty development builds
+        // must never share a cache namespace with another source snapshot.
+        assetVersion=JsonValues.hash(("false".equals(dirty)&&commit.matches("[0-9a-f]{40}")
+                ? commit : java.util.UUID.randomUUID().toString())+"\n"+build.getProperty("builtAt"));
     }
 
     @GET public Response get() {return new ApiReplies(200,information.deepCopy(),null,null).response();}
@@ -48,5 +53,6 @@ public class ServerInfo {
         for(String name:java.util.List.of("version","commit","dirty"))result.set(name,information.get(name));
         return result;
     }
+    String assetVersion() {return assetVersion;}
     String spkVersion() {return spkVersion.orElse(null);}
 }

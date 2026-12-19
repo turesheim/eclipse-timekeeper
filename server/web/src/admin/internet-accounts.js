@@ -1,6 +1,6 @@
-import {t,getLocale} from '/web/i18n.js';
-import {node,section,table,button,link,form,field,passwordField} from '/web/account-ui.js';
-import {authorizationTarget} from '/web/task-provider-authorization.js';
+import {t,getLocale} from '../web/i18n.js';
+import {node,section,table,button,link,form,field,passwordField} from '../web/account-ui.js';
+import {authorizationTarget} from '../web/task-provider-authorization.js';
 
 export async function renderInternetAccounts(view){
   let loaded=await view.session.request('/admin/internet-accounts');if(!view.valid())return;

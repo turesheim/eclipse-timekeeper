@@ -88,7 +88,7 @@ test('a late heading-link completion preserves a pressed navigator action',async
   const link=page.locator('#notes-formatted [data-wiki-reference="Other/Target#Heading"]');await expect(link).toBeVisible();
   // Hold completion after rendering, while the link still has its heading follow-up.
   await page.evaluate(async()=>{
-    const {MarkdownField}=await import('/web/markdown-field.js'),show=MarkdownField.prototype.showFormatted;
+    const {MarkdownField}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/markdown-field.js'),show=MarkdownField.prototype.showFormatted;
     const pending=new Promise(resolve=>{window.releaseHeadingRender=resolve;});window.restoreHeadingRender=()=>{MarkdownField.prototype.showFormatted=show;window.releaseHeadingRender();};
     MarkdownField.prototype.showFormatted=async function(...args){const result=await show.apply(this,args);if(this.root.closest('#notes-panel')&&document.querySelector('#notes-document-title').textContent==='Target'){window.headingRenderPending=true;await pending;}return result;};
   });

@@ -1,8 +1,8 @@
-import { t as i18nText } from "/web/i18n.js";import { Api } from '/web/api.js';
-import { accountMenu } from '/web/account-menu.js';
-import { node, link, button } from '/web/account-ui.js';
-import { settingsView } from '/web/settings-view.js';
-import { renderUsers } from '/web/users.js';
+import { t as i18nText } from "../web/i18n.js";import { Api } from '../web/api.js';
+import { accountMenu } from '../web/account-menu.js';
+import { node, link, button } from '../web/account-ui.js';
+import { settingsView } from '../web/settings-view.js';
+import { renderUsers } from '../web/users.js';
 import { renderServiceSettings } from './service-settings.js';
 import { renderInstanceBackups } from './instance-backups.js';
 import {renderNotesLimits} from './notes-limits.js';

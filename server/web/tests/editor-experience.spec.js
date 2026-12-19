@@ -7,7 +7,7 @@ import {test,expect} from '@playwright/test';
 async function engine(page,value,options={}){
   await openEditorFixture(page);
   await page.evaluate(async({value,options})=>{
-    const {createMarkdownEditor}=await import('/web/assets/milkdown/milkdown.js');
+    const {createMarkdownEditor}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/milkdown.js');
     if(options.tags){globalThis.searchedTags=[];options.resources={searchTag:tag=>globalThis.searchedTags.push(tag)};delete options.tags;}
     const root=document.createElement('div');root.id='experience-editor';document.body.append(root);
     globalThis.experience=await createMarkdownEditor({root,value,label:'Experience body',taskLabel:text=>text,escape:()=>{},...options});
@@ -114,8 +114,8 @@ test('source fragments cannot be changed in a read-only editor',async({page})=>{
 async function field(page,value,formatted=true,catalog=[],locale){
   await openEditorFixture(page);await page.evaluate(()=>{const link=document.createElement('link');link.rel='stylesheet';link.href='/web/assets/bootstrap-icons/bootstrap-icons.min.css';document.head.append(link);});
   await page.evaluate(async({value,formatted,catalog,locale})=>{
-    if(locale)(await import('/web/i18n.js')).setLocale(locale);
-    const {MarkdownField}=await import('/web/markdown-field.js');const root=document.createElement('section');root.id='experience-field';document.body.append(root);
+    if(locale)(await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/i18n.js')).setLocale(locale);
+    const {MarkdownField}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/markdown-field.js');const root=document.createElement('section');root.id='experience-field';document.body.append(root);
     const resources=catalog.length?{allowsAsset:()=>false,allowsLink:()=>false,complete:async query=>catalog.filter(entry=>entry.path.toLowerCase().includes(query.toLowerCase())),resolveWiki:async()=>catalog[0],openWiki:async()=>{}}:undefined;
     globalThis.field=new MarkdownField(root,()=>{},()=>{},'experience',async file=>{if(globalThis.failUpload||globalThis.failUploadName===file.name)throw new Error('Upload failed');(globalThis.uploaded??=[]).push(file.name);return 'assets/'+file.name;},resources);
     globalThis.field.setValue(value);globalThis.field.setReadOnly(false);if(formatted)await globalThis.field.showFormatted();
@@ -417,7 +417,7 @@ test('composition keeps Unicode text and does not accept a slash command on comp
   await expect(page.locator('#experience-formatted p')).toHaveText('/日本語');await expect(page.locator('#experience-formatted :is(h1,h2,h3,h4,h5,h6)')).toHaveCount(0);expect(await page.evaluate(()=>globalThis.field.value())).toContain('日本語');
 });
 test('revision comparison exposes line-ending-only changes',async({page})=>{
-  await openEditorFixture(page);const diff=await page.evaluate(async()=>{const {revisionDiff}=await import('/web/revision-diff.js');return revisionDiff('Same.\n','Same.\r\n').hunks[0].rows;});expect(diff.map(row=>row.kind)).toEqual(['removed','added']);expect(diff[0].text).toContain('\\r\\n');
+  await openEditorFixture(page);const diff=await page.evaluate(async()=>{const {revisionDiff}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/revision-diff.js');return revisionDiff('Same.\n','Same.\r\n').hunks[0].rows;});expect(diff.map(row=>row.kind)).toEqual(['removed','added']);expect(diff[0].text).toContain('\\r\\n');
 });
 
 test('formatted checklists stay editable without extra formatting panels',async({page})=>{
@@ -657,7 +657,7 @@ test('rich and task highlights preserve colors, fallback safely and adapt to bot
   const value='=={PlUm}**bold**== =={#0008}hex== =={rgb(0 0 0 / 5%)}alpha== =={hsl(120 73% 75%)}green== =={oklch(80% .1 110)}modern== =={red;display:none}safe== =={var(--accent)}variable== ==plain==.\r\n';
   await field(page,value);
   await page.evaluate(async value=>{
-    const {renderMarkdown}=await import('/web/assets/milkdown/markdown-preview.js');
+    const {renderMarkdown}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/markdown-preview.js');
     const task=document.createElement('section');task.id='task-preview';
     task.append(renderMarkdown(value,{inline:true}));document.body.append(task);
   },value);
@@ -692,7 +692,7 @@ test('highlight presets use the same subtle palette in notes, task previews and 
   const value='==Yellow== =={red}Red== =={GREEN}Green== =={blue}Blue==';
   await field(page,value);
   await page.evaluate(async value=>{
-    const {renderMarkdown}=await import('/web/assets/milkdown/markdown-preview.js');
+    const {renderMarkdown}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/markdown-preview.js');
     const task=document.createElement('section');task.id='task-preview';
     task.append(renderMarkdown(value,{inline:true}));document.body.append(task);
   },value);

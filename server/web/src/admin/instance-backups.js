@@ -1,6 +1,6 @@
-import {t} from '/web/i18n.js';
-import {node,form,field,passwordField,section,table,button} from '/web/account-ui.js';
-import {uploadCiphertext} from '/web/instance-upload.js';
+import {t} from '../web/i18n.js';
+import {node,form,field,passwordField,section,table,button} from '../web/account-ui.js';
+import {uploadCiphertext} from '../web/instance-upload.js';
 
 const base='/admin/instance';
 const statuses={PREPARING:'backups.preparing',UPLOADING:'backups.uploading',VALIDATING:'backups.validating',REVIEW:'backups.review',READY:'backups.ready',FAILED:'backups.failed',INTERRUPTED:'backups.interrupted',EXPIRED:'backups.expired',RESTORED:'backups.restored'};
@@ -38,7 +38,7 @@ export async function renderInstanceBackups(view) {
     worker?.terminate();const generation=++hashGeneration;selected=null;digest=null;upload.submit.disabled=true;
     const file=fileInput.files?.[0];if(!file)return;
     if(file.size<40||file.size>summary.maximumArchiveBytes){hashing.textContent=t('backups.file_size',{maximum:summary.maximumArchiveBytes});return;}
-    selected=file;hashing.textContent=t('backups.hashing');const activeWorker=new Worker('/web/instance-upload-worker.js',{type:'module'});worker=activeWorker;
+    selected=file;hashing.textContent=t('backups.hashing');const activeWorker=new Worker(new URL('../web/instance-upload-worker.js',import.meta.url),{type:'module'});worker=activeWorker;
     const failed=()=>{if(view.valid()&&generation===hashGeneration){digest=null;hashing.textContent=t('backups.hash_failed');upload.submit.disabled=true;}activeWorker.terminate();if(worker===activeWorker)worker=null;};
     activeWorker.onerror=failed;
     activeWorker.onmessage=({data})=>{

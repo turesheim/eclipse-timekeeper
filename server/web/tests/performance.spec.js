@@ -60,6 +60,37 @@ async function waitForToday(page) {
     document.querySelector('#today-note-editor .ProseMirror')?.textContent.includes(title), journalTitle);
 }
 
+test('public shells pin one cacheable asset graph and reject a stale build path', async ({ page, request }) => {
+  const response = await page.goto('/web/');
+  expect(response.headers()['cache-control']).toBe('no-cache');
+  const root = await page.locator('html').getAttribute('data-timekeeper-assets');
+  expect(root).toMatch(/^\/_web-assets\/[0-9a-f]{64}$/);
+  const urls = await page.locator('script[src], link[rel=stylesheet]').evaluateAll(elements =>
+    elements.map(element => new URL(element.src || element.href).pathname));
+  expect(urls.every(path => path.startsWith(root + '/web/'))).toBe(true);
+  const asset = await request.get(root + '/web/app.js');
+  expect(asset.status()).toBe(200);
+  expect(asset.headers()['cache-control']).toContain('immutable');
+  const legacy = await request.get('/web/app.js');
+  expect(legacy.status()).toBe(200);
+  expect(legacy.headers()['cache-control']).toBe('no-cache');
+  expect((await asset.body()).equals(await legacy.body())).toBe(true);
+  const staleRoot = root.slice(0, -1) + (root.endsWith('0') ? '1' : '0');
+  const stale = await request.get(staleRoot + '/web/app.js');
+  expect(stale.status()).toBe(410);
+  expect(stale.headers()['cache-control']).toBe('no-store');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-timekeeper-assets', root);
+  await expect(page.locator('#login')).toBeVisible();
+  const mobile = await page.goto('/mobile');
+  expect(mobile.headers()['cache-control']).toBe('no-cache');
+  await expect(page.locator('html')).toHaveAttribute('data-timekeeper-assets', root);
+  await expect(page.locator('script[data-timekeeper-entry]')).toHaveAttribute('data-timekeeper-entry', root + '/mobile/app.js');
+  const mobileAsset = await request.get(root + '/mobile/app.js');
+  expect(mobileAsset.status()).toBe(200);
+  expect(mobileAsset.headers()['cache-control']).toContain('immutable');
+});
+
 test('Desktop performance measures workspace readiness and browser data transfer', async ({ page, request, browserName }) => {
   test.setTimeout(90000);
   const date = fixture.date;

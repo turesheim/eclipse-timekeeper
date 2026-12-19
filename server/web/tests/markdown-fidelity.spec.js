@@ -80,7 +80,7 @@ test('a changed block boundary stays parseable without normalizing a distant lis
   await openEditorFixture(page);
   const source='# Heading\nParagraph.\n\n+ Keep __this__ list\n';
   await page.evaluate(async source=>{
-    const {createMarkdownEditor}=await import('/web/assets/milkdown/milkdown.js');
+    const {createMarkdownEditor}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/milkdown.js');
     const root=document.createElement('div');root.id='fidelity-boundary';document.body.append(root);
     globalThis.boundaryEditor=await createMarkdownEditor({root,value:source,label:'Boundary body',taskLabel:value=>value,escape:()=>{}});
   },source);
@@ -91,7 +91,7 @@ test('a changed block boundary stays parseable without normalizing a distant lis
   expect(await page.evaluate(source=>globalThis.boundaryEditor.matchesSource(source),edited)).toBe(true);expect(edited).toContain('Heading\n\nParagraph.');expect(edited).toContain('+ Keep __this__ list\n');
   await page.evaluate(async source=>{
     await globalThis.boundaryEditor.destroy();
-    const {createMarkdownEditor}=await import('/web/assets/milkdown/milkdown.js');
+    const {createMarkdownEditor}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/milkdown.js');
     globalThis.boundaryEditor=await createMarkdownEditor({root:document.getElementById('fidelity-boundary'),value:source,label:'Boundary body',taskLabel:value=>value,escape:()=>{}});
   },edited);
   await expect(page.locator('#fidelity-boundary p')).toHaveCount(3);
@@ -107,7 +107,7 @@ test('entering formatted mode never repairs or deletes authored HTML source impl
 test('long-note dirty checks avoid serialization while explicit Markdown remains cached',async({page})=>{
   await openEditorFixture(page);
   await page.evaluate(async()=>{
-    const {createMarkdownEditor}=await import('/web/assets/milkdown/milkdown.js');
+    const {createMarkdownEditor}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/milkdown.js');
     const root=document.createElement('div');root.id='fidelity-performance';document.body.append(root);
     const value=Array.from({length:350},(_,index)=>'Paragraph '+index+' __retains its authored formatting__ '+('text '.repeat(20))).join('\n\n')+'\n';
     globalThis.fidelityTimings=[];globalThis.fidelityBytes=new TextEncoder().encode(value).length;
@@ -126,7 +126,7 @@ test('long-note dirty checks avoid serialization while explicit Markdown remains
 
 test('long-note input reaches the next animation frame within the typing budget',async({page,browser})=>{
   await openEditorFixture(page);await page.evaluate(async()=>{
-    const {createMarkdownEditor}=await import('/web/assets/milkdown/milkdown.js'),root=document.createElement('div');root.id='typing-performance';document.body.append(root);
+    const {createMarkdownEditor}=await import((document.documentElement.dataset.timekeeperAssets || '') + '/web/assets/milkdown/milkdown.js'),root=document.createElement('div');root.id='typing-performance';document.body.append(root);
     const value=Array.from({length:350},(_,index)=>'Paragraph '+index+' __retains its authored formatting__ '+('text '.repeat(20))).join('\n\n')+'\n';
     globalThis.typingEditor=await createMarkdownEditor({root,value,label:'Typing performance',taskLabel:value=>value,escape:()=>{}});globalThis.typingSamples=[];
     root.addEventListener('beforeinput',()=>{const start=performance.now();requestAnimationFrame(()=>globalThis.typingSamples.push(performance.now()-start));});
