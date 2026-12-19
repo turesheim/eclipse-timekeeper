@@ -1,0 +1,134 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { browserRequest } from './browser-request.js';
+import { configurePerformanceMeasurements, measureBrowserPhase } from './performance-metrics.js';
+
+const fixture = { date: '2026-05-04', tasks: 40, workSessions: 12, journalParagraphs: 20, warmReloads: 3, idleMs: 11000 };
+const journalTitle = 'Performance fixture journal';
+
+test.use({ viewport: { width: 1440, height: 900 }, locale: 'en-GB', timezoneId: 'UTC' });
+
+async function seedAccount(page, request, date) {
+  const username = 'performance-' + randomUUID().slice(0, 8);
+  const password = 'Independent performance fixture passphrase';
+  const created = await request.post('/api/v1/admin/users', {
+    headers: { Authorization: 'Bearer ' + process.env.TIMEKEEPER_WEB_TOKEN },
+    data: { username, password, email: username + '@example.invalid', displayName: username, administrator: false },
+  });
+  expect(created.status()).toBe(201);
+
+  // Establish the session through the HTTP fixture without warming the browser's
+  // HTTP cache. Only the subsequent real UI traffic enters the measurements.
+  const browser = browserRequest(page);
+  await browser.get('/api/v1/auth/status');
+  expect((await browser.post('/api/v1/auth/login', { data: { username, password, remember: true } })).status()).toBe(200);
+  const identity = await (await browser.get('/api/v1/auth/session')).json();
+  const api = async (method, path, data, headers = {}) => {
+    const reply = await browser.fetch('/api/v1' + path, {
+      method, data, headers: { 'X-CSRF-Token': identity.csrf, ...(method === 'POST' ? { 'Idempotency-Key': randomUUID() } : {}), ...headers },
+    });
+    expect(reply.ok(), `${method} ${path}: ${reply.status()}`).toBe(true);
+    return reply;
+  };
+  const profile = await api('GET', '/me');
+  await api('PUT', '/me', { zoneId: 'UTC', locale: 'en-GB' }, { 'If-Match': profile.headers().etag });
+  const client = await (await api('POST', '/clients', { name: 'Performance client', color: '#176653' })).json();
+  for (let index = 0; index < fixture.tasks; index++) {
+    await api('POST', '/tasks', {
+      summary: `Performance task ${index + 1}`, clientId: client.id, projectId: null, parentTaskId: null, url: null,
+    });
+  }
+  for (let index = 0; index < fixture.workSessions; index++) {
+    const start = new Date(Date.parse(`${date}T08:00:00Z`) + index * 1800000);
+    await api('POST', '/work-sessions', {
+      clientId: client.id, projectId: null, summary: `Performance session ${index + 1}`,
+      start: start.toISOString(), end: new Date(start.getTime() + 1200000).toISOString(),
+    });
+  }
+  const path = `/day-notes/${date}/content`;
+  const journal = await api('GET', path);
+  const paragraphs = Array.from({ length: fixture.journalParagraphs }, (_, index) =>
+    `Entry ${index + 1}: Review the current work, record decisions and plan the next activity.`);
+  await api('PUT', path, { body: `# ${journalTitle}\n\n${paragraphs.join('\n\n')}\n` }, { 'If-Match': journal.headers().etag });
+}
+
+async function waitForToday(page) {
+  await page.waitForFunction(title =>
+    document.querySelector('#status')?.dataset.state === 'ready' &&
+    document.querySelector('#workspace')?.getAttribute('aria-busy') === 'false' &&
+    document.querySelector('#today-note-editor .ProseMirror')?.textContent.includes(title), journalTitle);
+}
+
+test('Desktop performance measures workspace readiness and browser data transfer', async ({ page, request, browserName }) => {
+  test.setTimeout(90000);
+  const date = fixture.date;
+  await seedAccount(page, request, date);
+  await configurePerformanceMeasurements(page);
+
+  const phases = [];
+  await page.goto(`/web/?day=${date}`, { waitUntil: 'domcontentloaded' });
+  await waitForToday(page);
+  const cold = await measureBrowserPhase(page, 'cold-workspace');
+  phases.push(cold);
+  // Fail if the collector misses real traffic, without imposing timing budgets
+  // that would depend on the machine running the browser.
+  expect(cold.api.transferBytes).toBeGreaterThan(0);
+  expect(cold.assets.transferBytes).toBeGreaterThan(0);
+
+  for (let index = 0; index < fixture.warmReloads; index++) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForToday(page);
+    phases.push(await measureBrowserPhase(page, `warm-reload-${index + 1}`));
+  }
+
+  let start = await page.evaluate(() => performance.now());
+  await page.locator('#refresh').click();
+  await waitForToday(page);
+  const refresh = await measureBrowserPhase(page, 'manual-refresh', start);
+  phases.push(refresh);
+  expect(refresh.api.requests).toBeGreaterThan(0);
+
+  start = await page.evaluate(() => performance.now());
+  await page.locator('#workspace-navigation [data-tab=tasks]').click();
+  await page.waitForFunction(count => {
+    const list = document.querySelector('#tasks-list');
+    return document.querySelector('#tasks-panel')?.hidden === false &&
+      list?.getAttribute('aria-busy') === 'false' && list.querySelectorAll(':scope > li').length === count;
+  }, fixture.tasks);
+  phases.push(await measureBrowserPhase(page, 'open-tasks', start));
+
+  start = await page.evaluate(() => performance.now());
+  // This is an intentional observation window for background polling.
+  await page.waitForTimeout(fixture.idleMs);
+  phases.push(await measureBrowserPhase(page, 'idle-tasks', start));
+
+  const report = {
+    schemaVersion: 1,
+    client: 'Desktop', browser: browserName, viewport: page.viewportSize(),
+    transport: new URL(page.url()).protocol.replace(':', ''), fixture, phases,
+  };
+  await mkdir('test-results', { recursive: true });
+  await writeFile('test-results/web-performance.json', JSON.stringify(report, null, 2) + '\n');
+  const rows = phases.map(({ name, elapsedMs, totalTransferBytes, api, assets }) => ({
+    phase: name, elapsedMs, apiRequests: api.requests, apiBytes: api.transferBytes,
+    assetRequests: assets.requests, assetBytes: assets.transferBytes,
+    totalBytes: totalTransferBytes,
+  }));
+  console.table(rows);
+
+  const artifact = `web-acceptance-${process.env.BROWSER_SHARD?.split('/')[0] || '*'}`;
+  const summary = [
+    '## Desktop browser performance', '',
+    `${report.browser} · ${report.transport.toUpperCase()} · ${report.viewport.width} × ${report.viewport.height} px`,
+    `${fixture.tasks} tasks, ${fixture.workSessions} work sessions, ${fixture.journalParagraphs} journal paragraphs.`, '',
+    '| Phase | Elapsed (ms) | API requests | API bytes | Asset requests | Asset bytes | Total bytes |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...rows.map(({ phase, elapsedMs, apiRequests, apiBytes, assetRequests, assetBytes, totalBytes }) =>
+      `| ${phase} | ${elapsedMs} | ${apiRequests} | ${apiBytes} | ${assetRequests} | ${assetBytes} | ${totalBytes} |`), '',
+    'Idle elapsed time is the observation window. Bytes are browser-reported response transfers.',
+    `Download the detailed \`web-performance.json\` report from the \`${artifact}\` artifact in this workflow run.`, '',
+  ].join('\n');
+  await writeFile('test-results/web-performance.md', summary);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n${summary}\n`);
+});

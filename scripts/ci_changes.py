@@ -82,8 +82,12 @@ def browser_specs(paths):
             specs.update(FEATURE_SPECS[name])
         elif path.startswith('server/web/tests/') and name.endswith('.spec.js'):
             specs.add(name)
+        elif path == 'server/web/tests/performance-metrics.js':
+            specs.add('performance.spec.js')
         else:
             return []  # Unknown/shared web behavior: run the complete browser suite.
+    if any(path.startswith('server/web/src/') for path in paths):
+        specs.add('performance.spec.js')
     root = Path(__file__).resolve().parents[1] / 'server/web/tests'
     return sorted(specs) if all((root / spec).is_file() for spec in specs) else []
 
