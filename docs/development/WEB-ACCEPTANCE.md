@@ -99,7 +99,9 @@ Bundled Desktop, Mobile and Admin entry documents revalidate on navigation and
 reference the installed build’s versioned asset URLs. A reload after an upgrade
 obtains the current asset graph. Requests for assets from a different build
 return HTTP 410, preventing module versions from being mixed. The performance
-scenario checks that Chromium reuses cached assets on warm reloads.
+scenario checks that Chromium reuses previously downloaded versioned assets on
+warm reloads. Transfer totals include all same-origin resources, including assets
+requested while a journal banner changes.
 
 Measurements include same-origin responses completed within each phase. Pending
 requests at its end may appear in a subsequent phase. These are browser-side
