@@ -47,6 +47,11 @@ function paintAccount(account){
   const initials=words.length>1?[words[0],words.at(-1)]:words;
   $('owner').dataset.initials=initials.map(word=>accountInitials.segment(word).containing(0).segment).join('').toLocaleUpperCase(getLocale());
 }
+let openingAccount = null;
+function revealWorkspace(account){
+  paintAccount(account);openingAccount=null;
+  $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
+}
 const closeDesktopGuide = desktopGuide($('desktop-guide-open'), $('desktop-guide'));
 $('about-open').addEventListener('click', () => openAbout($('server-info'),snapshot?.profile.data.holidayCountry));
 $('about-close').addEventListener('click', () => $('server-info').close());
@@ -303,7 +308,7 @@ const auth = authentication({
   },
   unmountAccount:closeAccount,
   async connect(session, account, bootstrapProfile) {
-    api = session;canWrite = account.permissions.includes('write');
+    api = session;openingAccount=account;canWrite = account.permissions.includes('write');
     const profileReply = await session.initializeTimeZone(undefined,{profile:bootstrapProfile,reuseForSnapshot:true}), profile = profileReply.data;
     if (session !== api) return false;
     window.timekeeperTypography?.receive(profileReply);editorPreferences.connect(session,error=>auth.clear(errorText(error)));
@@ -337,8 +342,7 @@ const auth = authentication({
       await refresh();if(session!==api)return false;
       if(localeForPreference(snapshot.profile.data.locale)!==getLocale()){location.reload();return false;}
     }
-    paintAccount(account);
-    $('startup').hidden = true;$('login').hidden = true;$('workspace-shell').hidden = false;$('workspace').hidden = false;markActiveWorkspaceTab();$('session').hidden = false;$('sync-status').hidden = false;
+    if(openingAccount)revealWorkspace(account);
     if(!consistent)return;
     if (requestedTab === 'notes' && $('workspace').dataset.view === 'notes') {
       const note = new URLSearchParams(location.search).get('note');
@@ -347,7 +351,7 @@ const auth = authentication({
     startWatch(session);
   },
   clear({restoring = false} = {}) {
-    editorPreferences.reset();
+    openingAccount=null;editorPreferences.reset();
     undoNotice.clear();
     refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
@@ -413,6 +417,15 @@ async function refresh() {
 }
 function acceptSnapshot(current) {
   snapshot = current;snapshotAt = performance.now();activeAsOf = instantNanos(current.report.generatedAt);
+  if(openingAccount&&localeForPreference(current.profile.data.locale)===getLocale()){
+    const date=dateInZone(Date.now(),current.profile.data.zoneId);
+    if(current.dates.first===weekRange(date,current.profile.data.zoneId).first){
+      $('week-date').value=date;
+      // The owner and profile are confirmed. Let the first render measure the
+      // visible workspace and its navigation using their actual dimensions.
+      revealWorkspace(openingAccount);
+    }
+  }
 }
 async function refreshRunningReports(session) {
   const previous = snapshot;
