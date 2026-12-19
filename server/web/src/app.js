@@ -315,7 +315,7 @@ const auth = authentication({
     if (localeForPreference(profile.locale) !== getLocale()) {location.reload();return false;}
     $('week-date').value = dateInZone(Date.now(), profile.zoneId);
     const requestedDay=dailyNoteDateFromSearch(location.search);
-    if(requestedDay)today.initialize(requestedDay);
+    today.initialize(requestedDay||dateInZone(Date.now(),profile.zoneId));
     const requestedTab = location.hash.slice(1);
     await tab(['track', 'calendar', 'activities', 'notes', 'tasks'].includes(requestedTab) ? requestedTab : 'today');
     if(session!==api)return false;
@@ -421,6 +421,7 @@ function acceptSnapshot(current) {
     const date=dateInZone(Date.now(),current.profile.data.zoneId);
     if(current.dates.first===weekRange(date,current.profile.data.zoneId).first){
       $('week-date').value=date;
+      today.initialize(dailyNoteDateFromSearch(location.search)||date);
       // The owner and profile are confirmed. Let the first render measure the
       // visible workspace and its navigation using their actual dimensions.
       revealWorkspace(openingAccount);

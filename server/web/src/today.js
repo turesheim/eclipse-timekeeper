@@ -89,8 +89,13 @@ export class TodayView {
     window.addEventListener('resize',()=>this.sizeEditor());
     // Fonts, translated headings and session details can resize without a
     // viewport event. Both columns keep their own distance to the fixed dock.
-    this.layoutObserver=new ResizeObserver(()=>this.sizeEditor());
-    for(const target of [root.querySelector('.today-toolbar'),byId('work-session'),byId('workspace-navigation'),document.querySelector('.app-header'),document.querySelector('.tracking'),byId('today-contents')])if(target)this.layoutObserver.observe(target);
+    // The journal and sidebar share grid rows, so sizing the journal can
+    // shift its top even when the toolbar's own dimensions stay unchanged.
+    this.layoutObserver=new ResizeObserver(()=>{
+      if(this.layoutFrame)return;
+      this.layoutFrame=requestAnimationFrame(()=>{this.layoutFrame=null;this.sizeEditor();});
+    });
+    for(const target of [this.journalRoot,root.querySelector('.today-toolbar'),byId('work-session'),byId('workspace-navigation'),document.querySelector('.app-header'),document.querySelector('.tracking'),byId('today-contents')])if(target)this.layoutObserver.observe(target);
   }
   initialize(date){this.date=date;this.month=date.slice(0,7);}
   reset(){clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;delete byId('today-planned-tasks').dataset.groups;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.plannedRows?.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events','today-planned-tasks'])byId(id).replaceChildren();}
