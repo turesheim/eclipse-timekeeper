@@ -81,12 +81,24 @@ test('bundled text assets negotiate compression and private JSON retains its res
 });
 
 test('Desktop performance measures workspace readiness and browser data transfer', async ({ page, request, browserName }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   const date = fixture.date;
   await seedAccount(page, request, date);
   await configurePerformanceMeasurements(page);
 
-  const phases = [];
+  const phases = [], changeBatches = [], reportRevisions = [];
+  let observedPhase = 'cold-workspace';
+  page.on('response', async response => {
+    const path = new URL(response.url()).pathname, phase = observedPhase;
+    if (!response.ok() || !['/api/v1/changes', '/api/v1/reports/activities'].includes(path)) return;
+    const data = await response.json().catch(() => null);
+    if (path.endsWith('/changes') && data?.items?.length) {
+      changeBatches.push({ phase, nextSequence: data.nextSequence, items: data.items.map(({ sequence, entityType, workspaceImpact }) =>
+        ({ sequence, entityType, ...(workspaceImpact ? { workspaceImpact } : {}) })) });
+    } else if (path.endsWith('/activities') && Number.isSafeInteger(data?.revision)) {
+      reportRevisions.push({ phase, revision: data.revision });
+    }
+  });
   await page.goto(`/web/?day=${date}`, { waitUntil: 'domcontentloaded' });
   await waitForToday(page);
   const cold = await measureBrowserPhase(page, 'cold-workspace');
@@ -97,6 +109,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
   expect(cold.assets.transferBytes).toBeGreaterThan(0);
 
   for (let index = 0; index < fixture.warmReloads; index++) {
+    observedPhase = `warm-reload-${index + 1}`;
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForToday(page);
     const warm = await measureBrowserPhase(page, `warm-reload-${index + 1}`);
@@ -107,6 +120,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
     }
   }
 
+  observedPhase = 'manual-refresh';
   let start = await page.evaluate(() => performance.now());
   await page.locator('#refresh').click();
   await waitForToday(page);
@@ -114,6 +128,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
   phases.push(refresh);
   expect(refresh.api.requests).toBeGreaterThan(0);
 
+  observedPhase = 'open-tasks';
   start = await page.evaluate(() => performance.now());
   await page.locator('#workspace-navigation [data-tab=tasks]').click();
   await page.waitForFunction(count => {
@@ -123,15 +138,44 @@ test('Desktop performance measures workspace readiness and browser data transfer
   }, fixture.tasks);
   phases.push(await measureBrowserPhase(page, 'open-tasks', start));
 
+  observedPhase = 'idle-tasks';
   start = await page.evaluate(() => performance.now());
   // This is an intentional observation window for background polling.
   await page.waitForTimeout(fixture.idleMs);
   phases.push(await measureBrowserPhase(page, 'idle-tasks', start));
 
+  await page.locator('#workspace-navigation [data-tab=today]').click();
+  await waitForToday(page);
+  await page.locator('#today-note-editor').getByRole('button', { name: 'Markdown source', exact: true }).click();
+  const field = page.locator('#today-journal-body');
+  await expect(field).toBeEditable();
+  const previousBody = await field.inputValue();
+  observedPhase = 'journal-save';
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/day-entries/${date}` && response.request().method() === 'POST' && response.ok());
+  const synchronized = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/reports/activities' && response.ok());
+  start = await page.evaluate(() => performance.now());
+  await field.fill(previousBody + '\nA measured journal edit.\n');
+  await field.press('ControlOrMeta+s');
+  await saved;await synchronized;
+  await expect(page.locator('#today-note-editor .dialog-actions > [role=status]')).toHaveText('Saved');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy', 'false');
+  phases.push(await measureBrowserPhase(page, 'journal-save', start));
+
+  await page.locator('#workspace-navigation [data-tab=tasks]').click();
+  await expect(page.locator('#tasks-list')).toBeVisible();
+  const browser = browserRequest(page), identity = await (await browser.get('/api/v1/auth/session')).json();
+  observedPhase = 'external-task-change';
+  start = await page.evaluate(() => performance.now());
+  expect((await browser.post('/api/v1/tasks', { data: { summary: 'Performance peer task', projectId: null, parentTaskId: null, url: null },
+    headers: { 'X-CSRF-Token': identity.csrf, 'Idempotency-Key': randomUUID() } })).status()).toBe(201);
+  await expect(page.locator('#tasks-list')).toContainText('Performance peer task');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy', 'false');
+  phases.push(await measureBrowserPhase(page, 'external-task-change', start));
+
   const report = {
     schemaVersion: 1,
     client: 'Desktop', browser: browserName, viewport: page.viewportSize(),
-    transport: new URL(page.url()).protocol.replace(':', ''), fixture, phases,
+    transport: new URL(page.url()).protocol.replace(':', ''), fixture, phases, changeBatches, reportRevisions,
   };
   await mkdir('test-results', { recursive: true });
   await writeFile('test-results/web-performance.json', JSON.stringify(report, null, 2) + '\n');
@@ -152,6 +196,7 @@ test('Desktop performance measures workspace readiness and browser data transfer
     ...rows.map(({ phase, elapsedMs, apiRequests, apiBytes, assetRequests, cachedAssets, assetBytes, totalBytes }) =>
       `| ${phase} | ${elapsedMs} | ${apiRequests} | ${apiBytes} | ${assetRequests} | ${cachedAssets} | ${assetBytes} | ${totalBytes} |`), '',
     'Idle elapsed time is the observation window. Bytes are browser-reported response transfers.',
+    'Change feed sequences, entity types, invalidation hints and report revisions are included in the JSON report.',
     `Download the detailed \`web-performance.json\` report from the \`${artifact}\` artifact in this workflow run.`, '',
   ].join('\n');
   await writeFile('test-results/web-performance.md', summary);

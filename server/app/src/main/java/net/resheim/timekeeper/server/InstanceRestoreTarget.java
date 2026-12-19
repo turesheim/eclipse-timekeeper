@@ -44,7 +44,7 @@ final class InstanceRestoreTarget {
         if(count(connection,"SELECT COUNT(*) FROM tk_receipt")!=0)blockers.add(Blocker.TARGET_BUSINESS_HISTORY);
         var allowed=new ArrayList<Object>();allowed.add(bootstrapOwner);allowed.add(bootstrapOwner);allowed.addAll(defaultIds);
         String labelIds=defaultIds.isEmpty()?"''":String.join(",",Collections.nCopies(defaultIds.size(),"?"));
-        if(count(connection,"SELECT COUNT(*) FROM tk_change WHERE NOT (owner_id=? AND ((entity_type='PROFILE' AND change_type='UPDATED' AND entity_id=?) OR (entity_type='LABEL' AND change_type='CREATED' AND entity_id IN ("+labelIds+"))))",allowed.toArray())!=0)blockers.add(Blocker.TARGET_BUSINESS_HISTORY);
+        if(count(connection,"SELECT COUNT(*) FROM tk_change WHERE NOT (owner_id=? AND ((entity_type IN ('PROFILE','PROFILE_NOTES','PROFILE_NOTE_SRC') AND change_type='UPDATED' AND entity_id=?) OR (entity_type='LABEL' AND change_type='CREATED' AND entity_id IN ("+labelIds+"))))",allowed.toArray())!=0)blockers.add(Blocker.TARGET_BUSINESS_HISTORY);
         return new Check(blockers);
     }
     private static long count(Connection c,String sql,Object... args) throws SQLException {

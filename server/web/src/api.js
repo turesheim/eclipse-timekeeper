@@ -232,6 +232,37 @@ export class Api {
     if(activity.data.revision!==snapshot.revision || (session && workSession?.data.revision!==snapshot.revision))return null;
     return {...snapshot,report:activity.data,workSessionReport:workSession?.data??null};
   }
+  /** Reuse an owner-bound snapshot only through a fully understood change batch. */
+  async refreshSnapshot(previous, range, {signal} = {}) {
+    const dates=range(previous.profile.data.zoneId);
+    if(dates.from!==previous.dates.from||dates.to!==previous.dates.to)return null;
+    const options={signal};
+    for(let attempt=0;attempt<2;attempt++) {
+      let changes;
+      try {changes=await this.changes(previous.revision,{waitSeconds:0,limit:500,signal});}
+      catch(error) {if(error.code==='RESYNC_REQUIRED')return null;throw error;}
+      if(changes.hasMore)return null;
+      if(changes.items.length===0)return previous;
+      const notesOnly=item=>item.entityType==='PROFILE'&&['NOTES','NOTE_SOURCES'].includes(item.workspaceImpact);
+      if(changes.items.some(item=>item.entityType!=='TASK'&&!notesOnly(item)))return null;
+      const reloadTasks=changes.items.some(item=>item.entityType==='TASK'||item.workspaceImpact==='NOTE_SOURCES');
+      const revision=changes.nextSequence,session=previous.workSessionReport?.session;
+      try {
+        const [tasks,activity,workSession]=await Promise.all([
+          reloadTasks?this.page('/tasks',{includeNoteSources:true},options):null,
+          this.activityReport(dates,previous.profile.data.zoneId,options),
+          session?this.request(`/work-sessions/${session.id}/report`,options):null
+        ]);
+        // Every fresh projection must be at the head covered by the feed.
+        // A concurrent commit can invalidate even a collection we planned to reuse.
+        if([activity.data,...(tasks?[tasks]:[]),...(workSession?[workSession.data]:[])].some(value=>value.revision!==revision))continue;
+        return {...previous,revision,tasks:tasks?.items??previous.tasks,report:activity.data,workSessionReport:workSession?.data??null};
+      }catch(error){
+        if(!['BUSY','CURSOR_EXPIRED'].includes(error.code)&&error.status!==404)throw error;
+      }
+    }
+    return null;
+  }
   async snapshot(range, selectedSession = null, {timeout = 30000, signal} = {}) {
     const started=performance.now(),conflicts=[];let attempts=0;
     try {
@@ -271,8 +302,9 @@ export class Api {
       if(durationMs>=5000)console.warn('Dagsverk synchronization slow',{durationMs,attempts});
     }
   }
-  async changes(after) {
-    const { data } = await this.request(`/changes?after=${after}&waitSeconds=5`, { timeout: 10000 });
+  async changes(after, {waitSeconds=5,limit,signal} = {}) {
+    const query=new URLSearchParams({after,waitSeconds,...(limit?{limit}:{})});
+    const { data } = await this.request(`/changes?${query}`, { timeout: 10000,signal });
     let sequence = after;
     if (!Array.isArray(data.items) || typeof data.hasMore !== 'boolean') throw new ApiError('UNAVAILABLE');
     for (const item of data.items) {

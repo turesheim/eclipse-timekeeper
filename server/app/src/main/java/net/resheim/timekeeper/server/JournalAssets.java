@@ -88,7 +88,7 @@ final class JournalAssets {
                 .put("modifiedAt",Instant.now().toString()).put("deleted",false);
         var vault=VaultCatalog.before(store,new VaultSources.Ref(TYPE,id(filename),filename),bytes);
         persist(value,version);VaultCatalog.complete(vault);
-        store.change("PROFILE","UPDATED",store.owner());
+        store.noteChanged(false);
         return value;
     }
 
@@ -100,7 +100,7 @@ final class JournalAssets {
         var value=((ObjectNode)previous).deepCopy();value.put("version",version+1);value.put("deleted",true);
         var vault=VaultCatalog.before(store,new VaultSources.Ref(TYPE,id(filename),filename),null);
         value.remove("data");value.put("modifiedAt",Instant.now().toString());persist(value,version);VaultCatalog.complete(vault);
-        store.change("PROFILE","UPDATED",store.owner());return value;
+        store.noteChanged(false);return value;
     }
 
     void restore(JsonNode assets){

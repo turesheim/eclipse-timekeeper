@@ -51,7 +51,7 @@ final class VaultCollection {
     static void match(String actual,String expected){if(expected==null||expected.equals("*"))throw new ApiFailure(428,"PRECONDITION_REQUIRED");if(!Arrays.stream(expected.split(",")).map(String::trim).anyMatch(actual::equals))throw new ApiFailure(412,"STALE_VERSION");}
     ObjectNode mkdir(VaultPath target){
         allowed(target);if(index.at(target,false)!=null)throw new ApiFailure(405,"VAULT_EXISTS");state.check(0,1);
-        var result=index.create(target,VaultIndex.Kind.FOLDER,null,null,null);state.changed(0,1,false);changed();return result;
+        var result=index.create(target,VaultIndex.Kind.FOLDER,null,null,null);state.changed(0,1,false);store.noteChanged(false);return result;
     }
     ObjectNode put(VaultPath target,String expected,boolean createOnly,byte[] bytes){
         allowed(target);if(bytes==null)bytes=new byte[0];if(bytes.length>limits.fileBytes())throw new ApiFailure(413,"VAULT_FILE_TOO_LARGE");
@@ -76,15 +76,16 @@ final class VaultCollection {
         UUID content=UUID.randomUUID();var storage=new VaultContent(store);
         storage.save(content,etag(storage.metadata(content)),bytes,limits.fileBytes());
         var entry=index.create(target,markdown?VaultIndex.Kind.MARKDOWN:VaultIndex.Kind.BINARY,VaultContent.TYPE,content,content.toString());
-        var next=source(entry).snapshot();entry=index.content(id(entry),next,bytes.length);state.changed(bytes.length,1,false);changed();if(markdown)new NoteTasks(store).source(VaultSources.fromEntry(entry),bytes);return index.get(id(entry));
+        var next=source(entry).snapshot();entry=index.content(id(entry),next,bytes.length);state.changed(bytes.length,1,false);store.noteChanged(false);if(markdown)new NoteTasks(store).source(VaultSources.fromEntry(entry),bytes);return index.get(id(entry));
     }
     private ObjectNode update(ObjectNode entry,byte[] bytes){
         var ref=VaultSources.fromEntry(entry);var src=source(entry);String before=tag(entry);
+        var noteTasks=new NoteTasks(store);boolean linkedBefore=noteTasks.hasLinks(ref);
         if(!ref.type().equals(VaultContent.TYPE)){src.write(before,bytes,true);return index.get(id(entry));}
         state.check(bytes.length-entry.path("retainedBytes").asLong(),0);
         var next=src.write(before,bytes,entry.path("kind").asText().equals(VaultIndex.Kind.MARKDOWN.name()));
         if(next.tag().equals(before))return entry;
-        var updated=index.content(id(entry),next,bytes.length);state.changed(bytes.length-entry.path("retainedBytes").asLong(),0,false);changed();return updated;
+        var updated=index.content(id(entry),next,bytes.length);state.changed(bytes.length-entry.path("retainedBytes").asLong(),0,false);store.noteChanged(linkedBefore||noteTasks.hasLinks(ref));return updated;
     }
     private VaultSources.Ref association(VaultPath target){
         var config=settings.get();String name=target.name();
@@ -176,5 +177,5 @@ final class VaultCollection {
         }
         state.changed(0,0,false);changed();return next;
     }
-    private void changed(){store.change("PROFILE","UPDATED",store.owner());}
+    private void changed(){store.noteChanged(store.hasResources(NoteTasks.LINK));}
 }

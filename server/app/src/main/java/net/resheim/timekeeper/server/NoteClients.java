@@ -51,7 +51,7 @@ final class NoteClients {
         if(project!=null)store.update("INSERT INTO tk_relation(owner_id,from_type,from_id,kind,to_type,to_id) VALUES(?,?,?,'project','PROJECT',?)",store.owner(),type,ref.id(),project);
         new NoteTasks(store).assign(ref,client,project);
         if(new VaultState(store,store.vaultLimits()).get().path("initialized").asBoolean())new VaultState(store,store.vaultLimits()).changed(0,0,false);
-        store.change("PROFILE","UPDATED",store.owner());return get(ref);
+        store.noteChanged(new NoteTasks(store).hasLinks(ref));return get(ref);
     }
     @FunctionalInterface interface Item {void accept(ObjectNode value)throws IOException;}
     void projectClientChanged(UUID project,UUID client){

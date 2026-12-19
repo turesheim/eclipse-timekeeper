@@ -75,7 +75,10 @@ python3 server/web/tests/acceptance.py --distribution server/target/distribution
 The Desktop scenario creates an independent account with 40 tasks, 12 work
 sessions and a 20-paragraph journal. It measures a cold authenticated workspace
 load, three warm reloads, a manual refresh, opening Tasks and an 11-second idle
-period in Tasks. Account creation and seeding are outside the measured windows.
+period in Tasks, a journal save and an externally created task. Account creation
+and seeding are outside the measured windows. The JSON report includes
+observed change-feed sequences, entity types, optional invalidation hints, and
+activity report revisions without entity IDs or response content.
 
 The console and Markdown summary report elapsed milliseconds, API and asset
 request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run

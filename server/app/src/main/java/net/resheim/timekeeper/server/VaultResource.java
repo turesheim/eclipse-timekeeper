@@ -129,7 +129,7 @@ public class VaultResource {
         return tx(()->{var collection=vault();var current=collection.get(entry);VaultCollection.match(collection.metadataTag(current),match);
             if(current.path("deleted").asBoolean()||VaultCollection.folder(current))throw new ApiFailure(412,"STALE_VERSION");
             var saved=policy.write(store,dates,()->collection.put(VaultCollection.path(current),collection.tag(current),false,bytes));
-            if(!saved.equals(current)){new VaultState(store,limits).changed(0,0,false);store.change("PROFILE","UPDATED",store.owner());}
+            if(!saved.equals(current)){new VaultState(store,limits).changed(0,0,false);store.noteChanged(new NoteTasks(store).hasLinks(VaultSources.fromEntry(saved)));}
             return Response.ok(collection.metadata(saved)).header("ETag",collection.metadataTag(saved)).build();});
     }
     @PUT @Path("/entries/{id}/title") @Consumes("application/json") public Response title(@PathParam("id")String id,@HeaderParam("If-Match")String match,JsonNode input){

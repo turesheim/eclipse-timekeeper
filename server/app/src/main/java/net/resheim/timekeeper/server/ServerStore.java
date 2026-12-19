@@ -727,6 +727,12 @@ public class ServerStore {
             if (!value.get("end").isNull()) throw new IllegalStateException("Ended active resource"); return Optional.of(value);
         } catch (SQLException e) { throw databaseFailure(e); }
     }
+    // Persist the invalidation scope alongside the owner-local sequence. The
+    // change endpoint exposes both private types as the existing PROFILE event.
+    static final String NOTES_CHANGE = "PROFILE_NOTES", NOTE_SOURCES_CHANGE = "PROFILE_NOTE_SRC";
+    void noteChanged(boolean taskSources) {
+        change(taskSources ? NOTE_SOURCES_CHANGE : NOTES_CHANGE, "UPDATED", owner());
+    }
     public void change(String type,String change,String id) {
         long sequence = revision()+1;
         if (sequence>9007199254740991L) throw new IllegalStateException("Sequence exhausted");

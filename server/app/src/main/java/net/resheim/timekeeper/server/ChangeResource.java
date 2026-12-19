@@ -31,7 +31,13 @@ public class ChangeResource {
         try(var statement=store.statement("SELECT sequence,entity_type,entity_id,change_type,occurred_at FROM tk_change WHERE owner_id=? AND sequence>? ORDER BY sequence FETCH FIRST ? ROWS ONLY",store.owner(),after,limit+1);var rows=statement.executeQuery()) {
             while(rows.next()) {
                 if(items.size()==limit) break;
-                var item=JsonValues.object();next=rows.getLong(1);item.put("sequence",next);item.put("entityType",rows.getString(2));item.put("entityId",rows.getString(3));item.put("changeType",rows.getString(4));item.put("occurredAt",store.timestamp(rows,5).toString());items.add(item);
+                var item=JsonValues.object();next=rows.getLong(1);item.put("sequence",next);
+                String type=rows.getString(2);
+                if(type.equals(ServerStore.NOTES_CHANGE)||type.equals(ServerStore.NOTE_SOURCES_CHANGE)) {
+                    item.put("entityType","PROFILE");
+                    item.put("workspaceImpact",type.equals(ServerStore.NOTES_CHANGE)?"NOTES":"NOTE_SOURCES");
+                }else item.put("entityType",type);
+                item.put("entityId",rows.getString(3));item.put("changeType",rows.getString(4));item.put("occurredAt",store.timestamp(rows,5).toString());items.add(item);
             }
         } catch(SQLException e) {throw new ApiFailure(503,"UNAVAILABLE");}
         result.put("nextSequence",next);result.put("hasMore",next<head);return result;

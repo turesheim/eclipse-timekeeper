@@ -36,7 +36,7 @@ final class DayLabels {
         if(version==0)store.update("INSERT INTO tk_resource(owner_id,entity_type,id,version,payload) VALUES(?,?,?,1,?)",store.owner(),TYPE,DayNotes.id(date),value.toString());
         else if(store.update("UPDATE tk_resource SET version=?,payload=? WHERE owner_id=? AND entity_type=? AND id=? AND version=?",version+1,value.toString(),store.owner(),TYPE,DayNotes.id(date),version)!=1)throw new ApiFailure(412,"STALE_VERSION");
         new DayNoteHistory(store).label(date,historyBefore,value);
-        store.change("PROFILE","UPDATED",store.owner());value.remove("modifiedAt");return value;
+        store.noteChanged(false);value.remove("modifiedAt");return value;
     }
     /** Called during the authorized model upgrade, in an owner transaction. */
     void migrate(){for(var note:store.list(DayNotes.TYPE))migrateDate(DayNotes.date(note.path("date").asText()));}

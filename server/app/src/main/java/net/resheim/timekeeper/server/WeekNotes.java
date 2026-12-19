@@ -79,7 +79,9 @@ final class WeekNotes {
         var value=previous.deepCopy().put("version",version+1).put("body",body).put("modifiedAt",store.now().toString())
                 .put("hasBody",!body.isEmpty()).put("deleted",deleted);
         var stored=value.deepCopy();stored.remove(List.of("hasBody","deleted"));
-        var vault=VaultCatalog.before(store,new VaultSources.Ref(TYPE,id(week),week.name()),deleted?null:body.getBytes(StandardCharsets.UTF_8));
+        var noteRef=new VaultSources.Ref(TYPE,id(week),week.name());
+        var noteTasks=new NoteTasks(store);boolean linkedBefore=noteTasks.hasLinks(noteRef);
+        var vault=VaultCatalog.before(store,noteRef,deleted?null:body.getBytes(StandardCharsets.UTF_8));
         if(version==0)store.update("INSERT INTO tk_resource(owner_id,entity_type,id,version,payload) VALUES(?,?,?,1,?)",store.owner(),TYPE,id(week),stored.toString());
         else if(store.update("UPDATE tk_resource SET version=?,payload=? WHERE owner_id=? AND entity_type=? AND id=? AND version=?",version+1,stored.toString(),store.owner(),TYPE,id(week),version)!=1)throw new ApiFailure(412,"STALE_VERSION");
         if(deleted){
@@ -88,8 +90,8 @@ final class WeekNotes {
             else state.update(JournalState.Kind.WEEK_NOTE_DELETE,marker.get().put("noteVersion",version+1));
         }
         VaultCatalog.complete(vault);
-        if(!deleted)new NoteTasks(store).source(new VaultSources.Ref(TYPE,id(week),week.name()),body.getBytes(StandardCharsets.UTF_8));
-        store.change("PROFILE","UPDATED",store.owner());return publicValue(value);
+        if(!deleted)noteTasks.source(noteRef,body.getBytes(StandardCharsets.UTF_8));
+        store.noteChanged(linkedBefore||noteTasks.hasLinks(noteRef));return publicValue(value);
     }
     private static ObjectNode publicValue(ObjectNode value){var result=value.deepCopy();result.remove("modifiedAt");return result;}
     void restore(JsonNode notes){

@@ -156,6 +156,38 @@ function snapshotReply(url,reportRevision=1){
   if(path.endsWith('/report'))return reply({revision:1,session:{id:'session-a'}});
   return reply({items:path==='/api/v1/work-sessions'?[{id:'session-a',start:'2026-05-04T08:00:00Z'}]:[],revision:1,nextCursor:null});
 }
+test('notes-only deltas retain the existing domain collections and verify report revisions',async()=>{
+  const paths=[];let delta=false;
+  const api=new Api('token',async url=>{
+    if(!delta)return snapshotReply(url);
+    const path=new URL(url,'http://localhost').pathname;paths.push(path);
+    if(path==='/api/v1/changes')return reply({items:[{sequence:2,entityType:'PROFILE',workspaceImpact:'NOTES'}],nextSequence:2,hasMore:false});
+    if(path.endsWith('/report'))return reply({revision:2,session:{id:'session-a'}});
+    if(path==='/api/v1/reports/activities')return snapshotReply(url,2);
+    throw new Error('Unexpected collection request');
+  });
+  const previous=await api.snapshot(snapshotDates);delta=true;
+  const current=await api.refreshSnapshot(previous,snapshotDates);
+  assert.equal(current.revision,2);assert.equal(current.tasks,previous.tasks);assert.equal(current.workSessions,previous.workSessions);
+  assert.deepEqual(paths.sort(),['/api/v1/changes','/api/v1/reports/activities','/api/v1/work-sessions/session-a/report']);
+});
+test('note-source changes reload the task projection and revision races fall back to a full snapshot',async()=>{
+  let delta=false,uncertain=false,foreign=false;
+  const api=new Api('token',async url=>{
+    if(!delta)return snapshotReply(url);
+    const path=new URL(url,'http://localhost').pathname;
+    if(path==='/api/v1/changes')return reply({items:[{sequence:2,entityType:'PROFILE',workspaceImpact:foreign?'UNKNOWN':'NOTE_SOURCES'}],nextSequence:2,hasMore:false});
+    if(path==='/api/v1/tasks')return reply({items:[{id:'task-a',sourceNote:{title:'Updated source'}}],revision:uncertain?3:2,nextCursor:null});
+    if(path.endsWith('/report'))return reply({revision:2,session:{id:'session-a'}});
+    return snapshotReply(url,2);
+  });
+  const previous=await api.snapshot(snapshotDates);delta=true;
+  const current=await api.refreshSnapshot(previous,snapshotDates);
+  assert.equal(current.tasks[0].sourceNote.title,'Updated source');assert.equal(current.workSessions,previous.workSessions);
+  uncertain=true;assert.equal(await api.refreshSnapshot(previous,snapshotDates),null);
+  foreign=true;assert.equal(await api.refreshSnapshot(previous,snapshotDates),null);
+});
+
 test('exhausted cursor retries log only safe codes and request IDs',async t=>{
   const warning=t.mock.method(console,'warn',()=>{});
   const id='aaaaaaaa-bbbb-4ccc-8ddd-000000000001';
