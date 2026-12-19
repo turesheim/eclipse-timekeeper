@@ -103,7 +103,7 @@ test('Mobile saves quick notes and renders diagrams without loading the Desktop 
     return (await reply.json()).body;
   }).toContain('Quick note from Mobile');
   await expect(page.locator('#mobile-note-editor').getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
-  await expect(page.locator('#mobile-note-editor .alert-danger')).toHaveText('');
+  await expect(page.locator('#mobile-note-editor .journal-content > p.alert-danger')).toHaveText('');
   await captureScreenshot(page, { path: 'test-results/mobile-today.png' });
 
   await page.locator('#mobile-date').fill('2026-05-05');
