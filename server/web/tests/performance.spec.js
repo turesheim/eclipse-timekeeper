@@ -107,6 +107,8 @@ test('Desktop performance measures workspace readiness and browser data transfer
   // that would depend on the machine running the browser.
   expect(cold.api.transferBytes).toBeGreaterThan(0);
   expect(cold.assets.transferBytes).toBeGreaterThan(0);
+  const coldVersioned = cold.resources.filter(resource => resource.versionedAsset);
+  expect(coldVersioned.length).toBeGreaterThan(0);
 
   for (let index = 0; index < fixture.warmReloads; index++) {
     observedPhase = `warm-reload-${index + 1}`;
@@ -115,8 +117,13 @@ test('Desktop performance measures workspace readiness and browser data transfer
     const warm = await measureBrowserPhase(page, `warm-reload-${index + 1}`);
     phases.push(warm);
     if (browserName === 'chromium') {
-      expect(warm.assets.cachedResponses).toBeGreaterThan(0);
-      expect(warm.assets.transferBytes).toBeLessThan(cold.assets.transferBytes / 10);
+      // A journal banner can request new seasonal artwork on reload. Check
+      // cache reuse for bundled assets already downloaded in the cold phase.
+      const repeated = warm.resources.filter(resource => resource.versionedAsset && coldVersioned.some(item => item.path === resource.path));
+      const coldRepeated = coldVersioned.filter(resource => repeated.some(item => item.path === resource.path));
+      const transfer = resources => resources.reduce((bytes, resource) => bytes + resource.transferBytes, 0);
+      expect(repeated.some(resource => resource.transferBytes === 0 && resource.decodedBodyBytes > 0)).toBe(true);
+      expect(transfer(repeated)).toBeLessThan(transfer(coldRepeated) / 10);
     }
   }
 

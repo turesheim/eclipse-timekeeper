@@ -46,7 +46,9 @@ export async function measureBrowserPhase(page, name, start = 0) {
     assets: { requests: 0, transferBytes: 0, encodedBodyBytes: 0, decodedBodyBytes: 0, cachedResponses: 0 },
   };
   for (const resource of measurement.resources) {
-    resource.path = logicalAssetPath(resource.path);
+    const logicalPath = logicalAssetPath(resource.path);
+    if (logicalPath !== resource.path) resource.versionedAsset = true;
+    resource.path = logicalPath;
     const group = resource.path.startsWith('/api/v1/') ? groups.api : groups.assets;
     group.requests++;
     group.transferBytes += resource.transferBytes;

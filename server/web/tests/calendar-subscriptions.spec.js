@@ -462,7 +462,7 @@ test('Today keeps unchanged calendar cards and typing responsive during backgrou
     await expect(page.locator('#status')).toHaveText('Up to date');await expect(formatted).toHaveAttribute('contenteditable','true');
     await expect.poll(()=>formatted.locator('p').evaluate(node=>node.isContentEditable&&!node.closest('[inert]'))).toBe(true);
     let snapshotHeld=false;const snapshotGate=new Promise(resolve=>release=resolve);
-    await page.route('**/api/v1/projects?*',async route=>{snapshotHeld=true;await snapshotGate;await route.continue();});
+    await page.route('**/api/v1/reports/activities?*',async route=>{snapshotHeld=true;await snapshotGate;await route.continue();});
     // Dispatch refresh without an action wait for its deliberately held response.
     await page.locator('#refresh').dispatchEvent('click');await expect.poll(()=>snapshotHeld).toBe(true);await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','true');
     await appendEditorText(formatted.locator('p'),' and formatted typing');await expect(formatted).toBeFocused();

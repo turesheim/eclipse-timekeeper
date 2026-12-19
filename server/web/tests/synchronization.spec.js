@@ -191,7 +191,7 @@ test('a Notes catalog refresh arriving during an older catalog read is retained'
   const revision=(await(await api('GET','/projects?limit=500')).json()).revision;let held=false,release;const pending=new Promise(resolve=>{release=resolve;});
   await page.route('**/api/v1/notes/entries?*',async route=>{if(!held&&new URL(route.request().url()).searchParams.get('parentId')===folder.id){const reply=await route.fetch();held=true;await pending;await route.fulfill({response:reply});}else await route.continue();});
   try{
-    await page.locator('#notes-panel').getByRole('button',{name:'Refresh',exact:true}).click();await expect.poll(()=>held).toBe(true);const published=page.waitForResponse(async reply=>reply.request().method()==='GET'&&new URL(reply.url()).pathname==='/api/v1/projects'&&(await reply.json()).revision>revision);
+    await page.locator('#notes-panel').getByRole('button',{name:'Refresh',exact:true}).click();await expect.poll(()=>held).toBe(true);const published=page.waitForResponse(async reply=>reply.request().method()==='GET'&&new URL(reply.url()).pathname==='/api/v1/reports/activities'&&(await reply.json()).revision>revision);
     await api('PUT','/notes/files?path=Notes%2FWhile-loading.md',Buffer.from('# Arrived during loading\n'),{'Content-Type':'application/octet-stream','If-None-Match':'*'});await published;await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');release();
     await expect(noteEntry(page.locator('#notes-navigation'),'Notes/While-loading.md')).toBeVisible();await expect(page.locator('#notes-formatted .ProseMirror p')).toHaveText('Before.');
   }finally{release();await page.unrouteAll({behavior:'wait'});}

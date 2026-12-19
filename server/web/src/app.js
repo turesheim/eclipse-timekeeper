@@ -354,14 +354,26 @@ $('collapse-activities').addEventListener('click', () => {activitiesCollapsed = 
 $('expand-activities').addEventListener('click', () => {activitiesCollapsed = false;collapsed.clear();if (snapshot) render();});
 
 async function refresh({selective=false}={}) {
-  if (!api) return;
+  const session = api;
+  if (!session) return;
   reportController?.abort();
   if (refreshing) {
+    const reading=refreshing;
+    // A late notification can refer to a revision that is already published.
+    // Do not cancel a manual read unless a newer committed change is known.
+    if(selective&&!refreshIsSelective&&connected&&snapshot){
+      let changes;
+      try{changes=await session.changes(snapshot.revision,{waitSeconds:0,limit:500});}
+      catch(error){if(error.code!=='RESYNC_REQUIRED')throw error;selective=false;}
+      if(session!==api)return;
+      const newer=!selective||changes.nextSequence>snapshot.revision;
+      if(refreshing!==reading){if(newer)return refresh({selective});return;}
+      if(!newer){await reading;return;}
+    }
     reloadAgain = true;reloadFull ||= !selective;
-    if(!selective||!refreshIsSelective)refreshController?.abort();
-    await refreshing;return;
+    if(!selective||!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
+    await reading;return;
   }
-  const session = api;
   const pending = (async () => {
     $('workspace').setAttribute('aria-busy', 'true');
     $('refresh').disabled = true;
