@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
 class WebAssets {
     static final String PREFIX = "/_web-assets/";
     private static final String CACHE = "public, max-age=31536000, immutable";
+    private static final String VERSIONED = WebAssets.class.getName() + ".versioned";
     private static final String RESOURCES = "/META-INF/resources";
     private static final Pattern REFERENCE = Pattern.compile(
             "(\\b(?:src|href|data-timekeeper-entry)=\")((?:\\./|/(?:web|mobile|admin)/)[^\"?#]+\\.(?:js|css|svg|png|ico|woff2?))(\")");
@@ -42,6 +43,17 @@ class WebAssets {
             router.head(path).order(-50).handler(handler);
         });
         router.route(PREFIX + "*").order(-100).handler(context -> serveAsset(context, root));
+        router.routeWithRegex("/(?:web|mobile|admin)/.+").order(-50).handler(context -> {
+            if (Boolean.TRUE.equals(context.get(VERSIONED))) {
+                // Rerouting resets routing-context header handlers. Register on
+                // the final route, after the ordinary static-cache filter.
+                context.addHeadersEndHandler(ignored -> {
+                    int status = context.response().getStatusCode();
+                    context.response().putHeader("Cache-Control", status == 200 || status == 206 || status == 304 ? CACHE : "no-store");
+                });
+            }
+            context.next();
+        });
     }
 
     private Handler<RoutingContext> shell(String resource, String root) {
@@ -97,10 +109,7 @@ class WebAssets {
         // Let the existing Quarkus static handler serve the file, including
         // range and negotiated encoding behavior. Its response keeps the
         // versioned URL as the browser's module and cache identity.
-        context.addHeadersEndHandler(ignored -> {
-            int status = context.response().getStatusCode();
-            context.response().putHeader("Cache-Control", status == 200 || status == 206 || status == 304 ? CACHE : "no-store");
-        });
+        context.put(VERSIONED, true);
         context.reroute(original);
     }
 }
