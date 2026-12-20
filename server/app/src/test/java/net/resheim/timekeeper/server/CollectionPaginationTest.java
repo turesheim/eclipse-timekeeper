@@ -81,9 +81,10 @@ class CollectionPaginationTest {
             var task=store.service().task(new TaskId(UUID.fromString(expected.getFirst()))).orElseThrow();
             store.save("TASK",task.withDeleted(true));store.change("TASK","UPDATED",expected.getFirst());return null;
         });
+        var activeExpected=new ArrayList<>(expected.subList(1,expected.size()));activeExpected.add(newTask.jsonPath().getString("id"));Collections.sort(activeExpected);
         var compactAfterDeletion=get("test-read","/tasks",Map.of("compact",true,"limit",2));
-        assertEquals(expected.subList(1,3),ids(compactAfterDeletion));
-        assertEquals(expected.subList(3,5),ids(get("test-read","/tasks",Map.of("compact",true,"limit",2,"cursor",compactAfterDeletion.jsonPath().getString("nextCursor")))));
+        assertEquals(activeExpected.subList(0,2),ids(compactAfterDeletion));
+        assertEquals(activeExpected.subList(2,4),ids(get("test-read","/tasks",Map.of("compact",true,"limit",2,"cursor",compactAfterDeletion.jsonPath().getString("nextCursor")))));
     }
     private static String session(String client,String start,String end){
         var input=object().put("summary","Window fixture").put("clientId",client).put("start",start);

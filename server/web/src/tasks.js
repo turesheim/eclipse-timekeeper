@@ -211,7 +211,7 @@ export class TasksView {
       visibleKeys.add(row.key);let entry=this.rowElements.get(row.key);
       if(!entry){const item=node('li'),open=button('',()=>this.open(row.key)),title=node('span',undefined,'tasks-task-title'),context=node('span',undefined,'tasks-context'),timing=node('span',undefined,'tasks-timing'),status=node('span',undefined,'tasks-status'),checkbox=node('input',undefined,'form-check-input');checkbox.type='checkbox';checkbox.addEventListener('change',()=>void this.complete(row.key,checkbox.checked));open.className='tasks-open';open.append(title,context,timing,status);item.append(checkbox,open);item.dataset.taskKey=row.key;entry={item,button:open,title,context,timing,status,checkbox};this.rowElements.set(row.key,entry);}
       entry.button.setAttribute('aria-label',t('tasks.open',{title:row.title}));if(entry.renderedTitle!==row.title){
-        if(/^[\p{L}\p{N} ]+$/u.test(row.title))entry.title.textContent=row.title;
+        if(/^[\p{L}][\p{L}\p{N} .]*$/u.test(row.title))entry.title.textContent=row.title;
         else entry.title.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));
         entry.renderedTitle=row.title;
       }
@@ -256,17 +256,23 @@ export class TasksView {
   async open(key,origin=this.rowElements.get(key)?.button){
     let row=this.rows.find(value=>value.key===key);if(!row)return;
     const session=this.session,current=++this.detailGeneration;
+    this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;
+    this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));
+    this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
+    this.edit.hidden=this.remove.hidden=row.source!=='task';this.controls();
+    if(!this.detail.open)this.detail.showModal();
     if(row.source==='task'&&!Object.hasOwn(row.record,'body')){
+      this.detailBody.append(node('p',t('tasks.loading'),'hint'));
       try{
         const reply=await session.request('/tasks/'+row.id);
-        if(session!==this.session||current!==this.detailGeneration)return;
+        if(session!==this.session||current!==this.detailGeneration||!this.detail.open)return;
         row=taskRows({...this.data,tasks:[{...reply.data,sourceNote:row.record.sourceNote}]})[0];
       }catch(error){
-        if(session===this.session&&current===this.detailGeneration){this.error.textContent=error.message;this.error.hidden=false;this.errorSource='detail';if(error.status===401)this.callbacks.onUnauthorized?.(error);}
+        if(session===this.session&&current===this.detailGeneration&&this.detail.open){this.detailBody.replaceChildren();this.detailError.textContent=error.message;this.detailError.hidden=false;if(error.status===401)this.callbacks.onUnauthorized?.(error);}
         return;
       }
+      this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();
     }
-    this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
     const resources=vaultEditorResources(()=>session===this.session&&current===this.detailGeneration?session:null,()=>row.record.sourceNote?.path||'task.md');
     const image=(reference,alt)=>{if(!resources.allowsAsset(reference))return node('span',alt);const preview=resources.image(reference,alt);this.detailImages.push(preview);return preview.dom;};
     const fields=node('dl',undefined,'task-metadata'),add=(label,text,marker)=>{
@@ -293,7 +299,7 @@ export class TasksView {
     if(row.source==='task')this.providerContext(row.record);
     const body=row.source==='calendar'?row.record.description:row.record.body?.content||'';
     if(body){const text=node('div',undefined,'task-markdown-body');text.append(row.source==='calendar'?calendarDescription(body):row.record.body?.format==='HTML'?calendarDescription(body,{image}):renderMarkdown(body,{image}));this.detailBody.append(text);}
-    this.edit.hidden=this.remove.hidden=row.source!=='task';this.controls();this.detail.showModal();
+    this.controls();
     if(row.source==='task'){
       try{
         const reply=await session.request('/tasks/'+row.id+'/note');if(session!==this.session||current!==this.detailGeneration||!this.detail.open)return;

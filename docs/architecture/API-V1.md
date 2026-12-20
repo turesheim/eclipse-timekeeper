@@ -151,6 +151,12 @@ through the external-reference lookup instead of creating a duplicate.
 checklist-task list rows with a currently available owned source. The default
 list and canonical task resources/ETags remain unchanged. Trashed sources are
 omitted; `/tasks/{id}/note` resolves the current source when navigating.
+`GET /tasks?compact=true` returns the compact `TaskListItemPage` projection with
+identities, titles, assignments, planning, recurrence and reference information.
+Optional empty values are omitted. With `includeNoteSources=true`, source note
+metadata excludes the document heading alias. Read `/tasks/{id}` for the full
+task and `/tasks/{id}/note` for current source metadata. Cursors bind the compact
+filter along with the other query parameters and account revision.
 
 Task planning is a separate conditional `PUT /tasks/{id}/planning` resource.
 Its `status` is `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `WAITING`, or

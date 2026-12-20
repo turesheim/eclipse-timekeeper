@@ -325,6 +325,7 @@ test('workspace queries retain referenced ancestors and latest sessions while om
     const route=new URL(url,'http://localhost');calls.push(route);
     const page=items=>reply({items,revision:1,nextCursor:null});
     if(route.pathname==='/api/v1/tasks'){
+      if(route.searchParams.has('compact'))return page([{id:'catalog-task'}]);
       if(route.searchParams.has('plannedFrom'))return page([{id:'planned',parentTaskId:'parent'}]);
       const ids=route.searchParams.get('ids').split(',');
       return page(ids.map(id=>({id,...(id==='activity-task'?{parentTaskId:'parent'}:{})})));
@@ -349,5 +350,13 @@ test('workspace queries retain referenced ancestors and latest sessions while om
   calls.length=0;
   const back=await api.refreshSnapshot(changed,snapshotDates,{scope:()=>scope});
   assert.deepEqual(back.workSessions,snapshot.workSessions);
+  assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/changes']);
+  const taskScope={...scope,planned:null,allTasks:true};
+  const catalog=await api.refreshSnapshot(back,snapshotDates,{scope:()=>taskScope});
+  assert.deepEqual(catalog.tasks,[{id:'catalog-task'}]);
+  const returned=await api.refreshSnapshot(catalog,snapshotDates,{scope:()=>scope});
+  calls.length=0;
+  const reopened=await api.refreshSnapshot(returned,snapshotDates,{scope:()=>taskScope});
+  assert.equal(reopened.tasks,catalog.tasks);
   assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/changes']);
 });
