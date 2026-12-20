@@ -1,6 +1,7 @@
 import {drawioPngInfo} from './drawio-png.js';
 import {icon,iconButton} from './icons.js';
 import {t} from './i18n.js';
+import {pdfReference} from './notes-links.js';
 import {wikiReference} from './wiki-links.js';
 
 const node=(tag,className,text)=>{const value=document.createElement(tag);if(className)value.className=className;if(text)value.textContent=text;return value;};
@@ -177,17 +178,17 @@ export class MarkdownInsert {
     if(this.inserting||!f.canInsertAt(target))return;
     this.inserting=true;
     try{
-      const image=raster.test(entry.path);
+      const embed=raster.test(entry.path)||!!f.resources.pdf&&pdfReference(entry.path);
       const wiki=!description&&!entry.path.toLowerCase().endsWith('.drawio.png')&&wikiReference(entry.path);
       const path=wiki?entry.path:await f.resources.assetReference(entry);
       if(!this.assetDialog.open||target!==this.assetTarget||!f.canInsertAt(target))return;
       const label=(description||entry.path.split('/').at(-1)).replace(/[\[\]\\\r\n]/g,' ').trim();
       if(target.editor){
-        const command=wiki?(image?'wiki_embed':'wiki_link'):(image?'image':'asset_link');
+        const command=wiki?(embed?'wiki_embed':'wiki_link'):(embed?'image':'asset_link');
         if(!target.editor.insertAt(target.bookmark,command,wiki?{value:path}:{path,label}))throw new Error(t('markdown.upload_failed'));
       }else{
         const {start,end}=target.selection;
-        f.insertSource(wiki?`${image?'!':''}[[${path}]]`:`${image?'!':''}[${label}](<${path}>)`,start,end);
+        f.insertSource(wiki?`${embed?'!':''}[[${path}]]`:`${embed?'!':''}[${label}](<${path}>)`,start,end);
       }
       this.assetDialog.close();f.focus();
     }catch(error){if(this.assetDialog.open&&target===this.assetTarget)this.status.textContent=error.message;}

@@ -251,7 +251,8 @@ that the checked-in PNGs match the deterministic generator.
 Formatted notes render owned PDF embeds such as `![[Report.pdf]]`,
 `![[Report.pdf#page=2|600]]` and `![Report](Report.pdf#page=2)` using a
 locally bundled PDF.js worker. The preview renders one page to a canvas with
-previous/next controls. The Markdown reference and attachment bytes are kept
+previous/next controls. Insert asset creates an inline embed for an existing
+PDF attachment. The Markdown reference and attachment bytes are kept
 unchanged. The existing link opens the original vault attachment, which also
 has a paged preview and the download action. Malformed or missing files retain
 an attachment link and an error message.

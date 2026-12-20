@@ -1,4 +1,4 @@
-import {clickNoteAction} from './editor-interactions.js';
+import {clickInsertAction,clickNoteAction,saveMarkdown} from './editor-interactions.js';
 import {noteEntry} from './note-entry.js';
 import {searchNotes} from './notes-search.js';
 import {test,expect} from '@playwright/test';
@@ -155,6 +155,7 @@ test('owned PDF attachments render inline, page locally and preserve Markdown an
   expect(pdfRequests).toEqual([]);
   const source='# PDF review\n\n![[Report.pdf#page=2|600]]\n\n![Report first page](Report.pdf)\n\n[Ordinary attachment link](Report.pdf)\n';
   const attachment=await(await put(api,'Notes/Report.pdf',pdf)).json(),entry=await(await put(api,path,source)).json();
+  const insertion=await(await put(api,'Notes/Insert PDF.md','Report:\n')).json();
   const external=[];page.context().on('request',request=>{if(!request.url().startsWith(new URL(process.env.TIMEKEEPER_WEB_URL).origin)&&!request.url().startsWith('blob:'))external.push(request.url());});
   await returnToWorkspace(page);await page.locator('[data-tab=notes]').click();const navigation=page.locator('#notes-navigation');await noteEntry(navigation,'Notes').click();await noteEntry(navigation,path).click();
   const formatted=page.locator('#notes-formatted'),wiki=formatted.locator('.markdown-pdf-preview[data-wiki-embed]'),relative=formatted.locator('.markdown-pdf-preview').nth(1);
@@ -167,10 +168,15 @@ test('owned PDF attachments render inline, page locally and preserve Markdown an
   expect(pdfRequests.some(url=>url.endsWith('/pdf.worker.js'))).toBe(true);
   await relative.scrollIntoViewIfNeeded();await expect(relative).toHaveAttribute('data-pdf-state','ready');await expect(relative.getByText('Page 1 of 2',{exact:true})).toBeVisible();
   await expect(formatted.getByRole('link',{name:'Ordinary attachment link'})).toBeVisible();await expect(formatted.locator('iframe,object,embed')).toHaveCount(0);
-  await wiki.locator('.markdown-pdf-toolbar').scrollIntoViewIfNeeded();await captureScreenshot(page,{path:'test-results/notes-pdf-inline-desktop.png'});
-  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await wiki.locator('.markdown-pdf-toolbar').scrollIntoViewIfNeeded();await captureScreenshot(page,{path:'test-results/notes-pdf-inline-mobile.png'});
+  await formatted.locator('h1').evaluate(node=>node.scrollIntoView({block:'start'}));await captureScreenshot(page,{path:'test-results/notes-pdf-inline-desktop.png'});
+  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await formatted.locator('h1').evaluate(node=>node.scrollIntoView({block:'start'}));await captureScreenshot(page,{path:'test-results/notes-pdf-inline-mobile.png'});
   await page.setViewportSize({width:1440,height:900});await page.locator('#notes-panel').getByRole('button',{name:'Markdown source',exact:true}).click();await expect(page.locator('#notes-body')).toHaveValue(source);await page.locator('#notes-panel').getByRole('button',{name:'Formatted',exact:true}).click();await expect(wiki).toHaveAttribute('data-pdf-state','ready');
   await wiki.getByRole('button',{name:'Report.pdf',exact:true}).click();await expect(page.locator('.notes-document-path')).toHaveText('Notes/Report.pdf');await expect(page.locator('.notes-image-preview .markdown-pdf-preview')).toHaveAttribute('data-pdf-state','ready');
   expect((await(await api('GET','/notes/entries/'+attachment.id+'/content')).body()).equals(pdf)).toBe(true);
   expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);expect(external).toEqual([]);
+  await noteEntry(navigation,insertion.path).click();await formatted.locator('p').click();await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowRight':'End');
+  await clickInsertAction(page,page.locator('#notes-panel'),'Insert asset');await page.getByRole('dialog',{name:'Insert asset',exact:true}).getByRole('button',{name:'Notes/Report.pdf',exact:true}).click();
+  await expect(formatted.locator('.markdown-pdf-preview')).toHaveAttribute('data-pdf-state','ready');await saveMarkdown(page.locator('#notes-panel'));
+  expect(await(await api('GET','/notes/entries/'+insertion.id+'/content')).text()).toContain('![[Notes/Report.pdf]]');
+  expect(external).toEqual([]);
 });
