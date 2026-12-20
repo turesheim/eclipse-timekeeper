@@ -1,0 +1,3 @@
+# Offline experiment only. Install wheels in a disposable environment.
+rmscene==0.8.0 --hash=sha256:78f2bb8a746ceb6428005aa5fcb576eb7cf10ad537d043c49659c950633b01d1
+packaging==23.2 --hash=sha256:8c491190033a9af7e1d931d0b5dacc2ef47509b34dd0de67ed209b5203fc88c7

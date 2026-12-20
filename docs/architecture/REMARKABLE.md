@@ -1,0 +1,129 @@
+# reMarkable compatibility for Dagsverk Notes
+
+Initial decision for [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827)
+under [#470](https://github.com/turesheim/eclipse-timekeeper/issues/470), 2026-12-20.
+
+Keep automatic writes disabled. Start with a narrow Java 21 reader and
+writer for v6 block framing. Keep rmscene as an independent fixture generator
+and comparison tool outside the server distribution. Defer the full text
+codec and cloud transport decision until device tests establish compatibility.
+
+## What Primstav already implements
+
+Source review of [Primstav at b243849](https://github.com/turesheim/primstav/tree/b24384929b75e51a4910d44a2c00340d0578fc2a)
+identified two useful patterns. The Swift app was not run here.
+
+- [NativeStatus.swift](https://github.com/turesheim/primstav/blob/b24384929b75e51a4910d44a2c00340d0578fc2a/app/native-macos/Sources/NativeStatus.swift#L757-L956)
+  reads root and document schemas, carries forward unrelated entries, checks
+  root hash and generation before uploading, publishes with the observed
+  generation and verifies the document afterward. Use this sequence as the
+  first transport test case. Require a known generation and account-scoped
+  credentials. The macOS desktop token bridge and PDF update path do not
+  establish server authentication or native notebook concurrency guarantees.
+- [NativeRemarkableOverlayWriter.swift](https://github.com/turesheim/primstav/blob/b24384929b75e51a4910d44a2c00340d0578fc2a/app/native-macos/Sources/NativeRemarkableOverlayWriter.swift#L156-L226)
+  retains raw ranges of unrelated scene blocks when replacing its overlay.
+  The Java experiment applies that principle to a synthetic root text block.
+  Reject incomplete tails and ambiguous targets. Layer labels and IDs derived
+  from file length cannot establish ownership of user content.
+
+## Preservation boundary
+
+- Scope each baseline to the authenticated account, stable [vault entry](NOTES-VAULT.md)
+  and remote document ID. Retain the exact Markdown bytes, vault revision,
+  original native archive and observed remote document and root versions
+  independently of ordinary note history. Keep credentials outside this state.
+- Inventory the archive by original member name and digest, including content,
+  metadata, ordered page IDs, scenes, layers, author and CRDT records, groups,
+  anchors, image objects, referenced binaries and unknown members. Retain
+  unrecognized bytes even when the reader returns a partial scene.
+- Map half-open UTF-8 byte ranges in the baseline source to page and native
+  item IDs. Keep frontmatter opaque. Record exact table and diagram source,
+  asset identity and digest, placement, transform and related ink separately
+  from derived previews. Ambiguous mappings or uncertain reflow must preserve
+  both versions for review.
+- A successful parse alone cannot authorize a write. Require demonstrated
+  preservation for the exact format and device combination and guarded updates
+  for the account and cloud schema. Block unknown versions or objects. After
+  an uncertain response, reconcile against the retained candidate and fresh
+  remote state before retrying. Never delete and recreate a notebook to update it.
+
+## Offline evidence on 2026-12-20
+
+From the repository root with JDK 21 (tested on Temurin 21.0.13.1) and CPython 3.13.18, run the following commands.
+
+```sh
+work=$(mktemp -d)
+python3.13 -m venv "$work/env"
+"$work/env/bin/pip" install --only-binary=:all: --require-hashes -r scripts/remarkable/requirements.txt
+PATH="$work/env/bin:$PATH" sh scripts/remarkable/check.sh
+```
+
+The requirements pin the tested wheels by SHA-256 (rmscene 0.8.0 and
+packaging 23.2). No source checkout was used. Expect a PASS, a warning about
+type 250 and a BLOCKED diagnostic for each run, then Java and independent reader passes and an empty diff. BLOCKED
+describes the candidate write. The experiment itself succeeds when it
+recognizes the unknown record and reports the observed bytes.
+
+| Case | Observation | Limit |
+| --- | --- | --- |
+| Synthetic v6 page with one text run and one pen stroke | Norwegian characters, emoji, literal Markdown, code and blank lines decoded after both edits. The stroke stayed reachable at its original coordinates. Reverting each text change restored the preceding scene byte for byte. | The Python baseline replaces a single run. It does not update CRDT history or page counters, measure reflow or prove tablet editability. |
+| Unknown type 250 appended to the second edit | The reader reported an unreadable block. A no-op rewrite changed the header from `06000000000203fa` to `06000000000101fa`. The six payload bytes survived. | Minimum/current versions changed from 2/3 to 1/1. Block this rewrite and retain the original. |
+| [Java probe](../../scripts/remarkable/SceneProbe.java) | Two successive root text substitutions produced the exact expected pages with opaque records before and after the original blocks. Missing, duplicate and unsupported root text, incomplete headers and bodies, and an oversized length were rejected. | The JDK alone runs this step on generated files. It copies pre-encoded text blocks and cannot establish whether an unknown record refers to changed text. |
+| [Java text codec](../../scripts/remarkable/PlainText.java) | Java reproduced the original root byte for byte. Two edits used tombstones for removed characters and fresh IDs for inserted text. Both readers recovered the text. The independent reader checked surviving character IDs and stroke coordinates. | Only the synthetic linear sequence, one author and fixed layout are supported. Counters and words are fixture-specific. This is not a general CRDT merge. |
+| [Archive candidates](../../scripts/remarkable/NotebookFixture.java) | Three deterministic ZIPs carry metadata, content, pagedata and a v6 page. Independent extraction verified page bytes, stable document and page IDs and unchanged non-scene members. | The container is a hypothesis based on Primstav and [community USB documentation](https://github.com/Scratchydisk/remarkable-rm/blob/main/docs/remarkable-usb-api.md). No import or device rendering was tested. |
+| Full archive with placed images, device and live cloud | Untested. Model, firmware, companion app, account, Connect status and cloud schema unavailable. | No supported write combination. |
+
+The Markdown fixture includes separate frontmatter, a literal table and an
+image link. There is no image binary or native image placement yet. The
+generated pages and archives are diagnostic files only. Do not import them as notebooks.
+
+## Comparing exports
+
+Keep the original exports immutable. Run this JDK 21 diagnostic locally on
+two exports of the same synthetic notebook after an intended text-only edit.
+
+```sh
+java scripts/remarkable/ArchiveComparison.java before.rmdoc after.rmdoc
+```
+
+The comparison reads ZIP entries without extracting them. It checks names,
+payloads and the ordered raw scene records, including unknown headers. It
+reports the number of changed root text blocks. Inspect root content separately
+for changed styles, layout and IDs. A zero exit only means that no other
+payload changed. ZIP metadata is outside the comparison. A changed timestamp
+inside document metadata or a changed page counter also requires review.
+Diagnostic limits are 10,000 entries, 256 MiB expanded total, 32 MiB per
+scene and 100,000 records per page. Tests change an ink block, pagedata and
+a page name separately to check refusal.
+
+## Dependency review
+
+Reviewed project documentation on 2026-12-20. Only the pinned rmscene wheel
+and its packaging dependency were executed. No third-party source or runtime
+has been added to the server. Preserve upstream license and copyright notices
+if MIT code is incorporated and review transitive dependencies before packaging.
+
+| Reference | License reported upstream | Decision |
+| --- | --- | --- |
+| [rmscene](https://github.com/ricklupton/rmscene) | MIT | Python fixture oracle. The observed unknown-header rewrite blocks whole-page updates. |
+| [rmc](https://github.com/ricklupton/rmc) | MIT | Python rendering reference. Its documented mixed text and stroke positioning issue rules out relying on its previews as layout evidence. |
+| [rmapi](https://github.com/ddvk/rmapi) | AGPL-3.0 | Maintained fork of a Go client. Exclude destructive force uploads. Do not bundle or port code without license review. |
+| [rmapi-js](https://github.com/erikbrinkman/rmapi-js) | MIT | Archived JavaScript client. Compare generation handling against Primstav. Avoid adding a JS runtime to the server. |
+| [rmsync](https://github.com/madhavsuresh/rmsync) | [MIT](https://github.com/madhavsuresh/rmsync/blob/main/LICENSE) | Swift staging and review reference. Its macOS daemon requires a separate lifecycle and user-mediated pulls. |
+| [Obsidian synchronizer](https://github.com/dsebastien/obsidian-remarkable-sync) | MIT | Consult rendering and import workflows only. An Obsidian plugin cannot run inside the Java server. |
+
+## Remaining evidence for #827
+
+1. Validate image writers, rendering and transport on actual samples.
+   Recheck maintenance and licensing before selecting any dependency. Record exact
+   commits or artifacts. Keep experiment dependencies out of production.
+2. Build a complete synthetic notebook with a table image and an ordinary
+   image. Record device, firmware, app, account conditions and schema. Import
+   over USB, edit on the tablet and retrieve the archive. Repeat a paragraph
+   edit against the same page and document IDs twice, reopening each time.
+   Check editable strokes, erasure, movement, layers, image transforms and
+   deletion, page operations, scrolling and reflow against retained originals.
+3. On a disposable test account exercise two clients with stale document and
+   root versions, a lost response, restart and offline tablet edits. Verify
+   both variants remain recoverable without duplicate publication. Cloud
+   acceptance alone cannot establish delivery to an offline tablet.
