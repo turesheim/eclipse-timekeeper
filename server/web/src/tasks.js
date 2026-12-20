@@ -103,8 +103,10 @@ export class TasksView {
     finally{if(session===this.session&&this.bulk===operation){await this.callbacks.onChanged();if(session===this.session&&this.bulk===operation){this.bulk=null;this.paint();this.controls();}}}
   }
   controls(){
+    const awaitingCatalog=!!(this.visible&&this.data?.scope&&!this.data.scope.allTasks);
+    this.list.inert=awaitingCatalog;
     this.create.disabled=!this.writable||!!this.bulk;this.refresh.disabled=!this.session||this.loading||!!this.bulk;this.edit.disabled=this.remove.disabled=this.track.disabled=!this.writable||!!this.bulk;
-    this.completeVisible.disabled=!this.writable||this.loading||!!this.bulk||!!this.pending.size||!this.completable().length;
+    this.completeVisible.disabled=!this.writable||this.loading||awaitingCatalog||!!this.bulk||!!this.pending.size||!this.completable().length;
     const row=this.rows?.find(row=>row.key===this.detailKey),active=row?.source==='task'&&this.data?.active?.data?.taskId===row.id,label=t(active?'ui.stop_tracking':'ui.start_tracking');this.track.hidden=row?.source!=='task';
     const completionPending=this.pending.has(this.detailKey);
     this.detailCompletion.disabled=!this.writable||!!this.bulk||row?.source!=='task'||completionPending;
@@ -112,7 +114,7 @@ export class TasksView {
     if(row)this.detailStatus.textContent=t('tasks.status.'+row.status);
     if(this.track.getAttribute('aria-label')!==label)iconButton(this.track,active?'stop':'start',label);
     for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);entry.checkbox.disabled=!this.writable||!!this.bulk||row?.source!=='task'||this.pending.has(key);}
-    const busy=!!this.loading||this.visible&&this.data?.scope&&!this.data.scope.allTasks;
+    const busy=!!this.loading||awaitingCatalog;
     this.list.setAttribute('aria-busy',String(!!busy));if(busy){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
   }
   navigationState(open){this.sidebarActions.setExpanded('left',open);}
