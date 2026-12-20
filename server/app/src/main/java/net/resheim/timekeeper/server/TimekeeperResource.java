@@ -628,6 +628,10 @@ public class TimekeeperResource {
         }
         String condition=String.join(" AND ",conditions);
         if(q.isEmpty()||type.equals("TASK_TOMBSTONE")){
+            if(type.equals("TASK")&&query.containsKey("plannedFrom")&&Set.of("plannedFrom","plannedTo","includeNoteSources","compact","limit","cursor","q").containsAll(query.keySet())){
+                var planned=store.plannedTaskRows(query.getFirst("plannedFrom"),query.getFirst("plannedTo"),after,count);
+                if(planned!=null)return planned;
+            }
             if(latest||query.containsKey("plannedFrom")||type.equals("WORK_SESSION")&&query.containsKey("from"))
                 return store.scopedCollectionRows(type,after,count,condition,arguments,latest);
             return store.collectionRows(type,after,count,condition,arguments,latest);

@@ -73,6 +73,10 @@ class CollectionPaginationTest {
         var filtered=get("test-a","/tasks",Map.of("q"," FIXTURE 52 ","limit",2));assertEquals(2,ids(filtered).size());assertNotNull(filtered.jsonPath().getString("nextCursor"));
         store.transaction("a",()->{store.change("TASK","UPDATED",expected.getFirst());return null;});
         var expired=get("test-a","/tasks",Map.of("cursor",cursor));assertEquals(409,expired.statusCode());assertEquals("CURSOR_EXPIRED",expired.jsonPath().getString("code"));
+        var newTask=given().header("Authorization","Bearer test-a").contentType("application/json")
+                .body(object().put("summary","New planned task").putNull("projectId").putNull("parentTaskId").putNull("url").put("scheduledDate","2026-05-05").toString()).post("/api/v1/tasks");
+        assertEquals(201,newTask.statusCode(),newTask.asString());
+        assertEquals(List.of(newTask.jsonPath().getString("id")),ids(get("test-read","/tasks",Map.of("plannedFrom","2026-05-05","plannedTo","2026-05-06"))));
     }
     private static String session(String client,String start,String end){
         var input=object().put("summary","Window fixture").put("clientId",client).put("start",start);

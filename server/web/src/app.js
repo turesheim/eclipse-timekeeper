@@ -56,7 +56,7 @@ const closeDesktopGuide = desktopGuide($('desktop-guide-open'), $('desktop-guide
 $('about-open').addEventListener('click', () => openAbout($('server-info'),snapshot?.profile.data.holidayCountry));
 $('about-close').addEventListener('click', () => $('server-info').close());
 $('server-info').addEventListener('close', () => {if (!$('session').hidden) $('about-open').focus();});
-let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false,reloadFull = false,refreshIsSelective = false;
+let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false,reloadFull = false,refreshIsSelective = false,refreshScope = null;
 let reportController = null;
 let editor = null,deleteCandidate = null,selectedActivity = null,selectedDay = null;
 let focusId = '';
@@ -391,7 +391,7 @@ const auth = authentication({
   clear({restoring = false} = {}) {
     openingAccount=null;editorPreferences.reset();
     undoNotice.clear();
-    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;reloadFull = false;refreshIsSelective = false;
+    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;reloadFull = false;refreshIsSelective = false;refreshScope=null;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
     focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
     focusButton.setAttribute('aria-label',i18nText('focus.control'));focusButton.title=i18nText('focus.control');
@@ -433,7 +433,8 @@ async function refresh({selective=false,period=false}={}) {
       if(!newer){await reading;return;}
     }
     reloadAgain = true;reloadFull ||= !selective;
-    if(!selective||!period&&!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
+    const stalePeriod=period&&refreshIsSelective&&snapshot&&refreshScope!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId));
+    if(!selective||stalePeriod||!period&&!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
     await reading;return;
   }
   const pending = (async () => {
@@ -446,7 +447,9 @@ async function refresh({selective=false,period=false}={}) {
       const date = $('week-date').value,range=zone=>weekRange(date,zone);
       const controller = new AbortController();refreshController = controller;
       try {
-        const options={signal:controller.signal,scope:workspaceScope};
+        const options={signal:controller.signal,scope:zone=>{
+          const scope=workspaceScope(zone);refreshScope=JSON.stringify(scope);return scope;
+        }};
         refreshIsSelective=!!(selective&&current);
         const delta=refreshIsSelective?await session.refreshSnapshot(current,range,options):null;
         if(delta)current=delta;

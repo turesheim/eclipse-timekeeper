@@ -461,6 +461,38 @@ public class ServerStore {
             return rows.next()?rows.getLong(1):revision();
         }catch(SQLException failure){throw databaseFailure(failure);}
     }
+    private record PlannedRevision(String owner,String secret,String generation,long revision) { }
+    private record PlannedTask(UUID id,String scheduled,String due) {
+        boolean inRange(String from,String to){return matches(scheduled,from,to)||matches(due,from,to);}
+        private static boolean matches(String value,String from,String to){
+            return value!=null&&value.compareTo(from)>=0&&value.compareTo(to)<0;
+        }
+    }
+    private final Map<PlannedRevision,List<PlannedTask>> plannedDates=Collections.synchronizedMap(new LinkedHashMap<>(16,0.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<PlannedRevision,List<PlannedTask>> eldest){return size()>16;}
+    });
+    /** Reuse a small, complete set of planned dates across adjacent calendar windows. */
+    List<JsonNode> plannedTaskRows(String from,String to,UUID after,int limit){
+        if(!current().readOnly())return null;
+        var revision=new PlannedRevision(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),collectionRevision("TASK"));
+        var dates=plannedDates.get(revision);
+        if(dates==null){
+            String scheduled=resourceField("scheduledDate"),due=resourceField("due","date");
+            String sql="SELECT id,"+scheduled+","+due+" FROM tk_resource WHERE owner_id=? AND entity_type='TASK' AND ("+scheduled+
+                    " IS NOT NULL OR "+due+" IS NOT NULL) AND COALESCE("+resourceField("deleted")+",'false')<>'true'"+
+                    " ORDER BY owner_id,entity_type,id FETCH FIRST 501 ROWS ONLY";
+            var selected=new ArrayList<PlannedTask>();
+            try(var query=statement(sql,owner());var rows=query.executeQuery()){
+                while(rows.next())selected.add(new PlannedTask(rows.getObject(1,UUID.class),rows.getString(2),rows.getString(3)));
+            }catch(SQLException failure){throw databaseFailure(failure);}
+            dates=List.copyOf(selected);plannedDates.put(revision,dates);
+        }
+        // A dense planning catalog still uses the original scoped SQL query.
+        if(dates.size()==501)return null;
+        var ids=dates.stream().filter(task->task.inRange(from,to)&&(after==null||task.id().toString().compareTo(after.toString())>0))
+                .limit(limit).map(PlannedTask::id).toList();
+        return resourcesByIds("TASK",ids);
+    }
     List<JsonNode> scopedCollectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient){
         if(!current().readOnly())return collectionRows(type,after,limit,condition,arguments,latestPerClient);
         var key=new CollectionScope(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),collectionRevision(type),type,after,

@@ -15,7 +15,11 @@ export function addDays(date, count) {
 export function monday(date) {
   return addDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
 }
+// The zone rules and civil-day boundaries are constant for this document.
+const dayStarts=new Map();
 export function dayStart(date, zone) {
+  const key=JSON.stringify([date,zone]);
+  if(dayStarts.has(key))return dayStarts.get(key);
   // Binary search the first instant whose civil date is the requested date.
   // This also handles midnight offset changes and 23/25-hour DST days.
   const noon = Date.parse(`${date}T12:00:00Z`);
@@ -27,7 +31,10 @@ export function dayStart(date, zone) {
     high = middle;
   }
   if (dateInZone(low, zone) !== date) throw new Error(i18nText("ui.this_date_does_not_exist_in_the_selected_time_zone"));
-  return new Date(low).toISOString();
+  const result=new Date(low).toISOString();
+  dayStarts.set(key,result);
+  if(dayStarts.size>512)dayStarts.delete(dayStarts.keys().next().value);
+  return result;
 }
 export function weekRange(date, zone) {
   const first = monday(date);
