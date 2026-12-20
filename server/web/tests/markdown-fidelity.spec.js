@@ -139,3 +139,24 @@ for(const ending of ['\n','\r\n','\r','\t'])test('incomplete wikilinks preserve 
   const source='Before.\n\n[[unfinished'+ending+'reference]]\n\nAfter.\n';await open(page,source);
   await expect(page.locator('#markdown-formatted p').first()).toHaveText('Before.');await expect(page.locator('#markdown-formatted p').last()).toHaveText('After.');await expect(page.locator('#markdown-formatted [data-wiki-reference]')).toHaveCount(0);expect(await download(page)).toBe(source);
 });
+
+test('exported bold headings retain links, suffixes and untouched Markdown',async({page})=>{
+  const url='https://example.invalid/guide%20page#section';
+  const policy='https://example.invalid/plan-(DPIA-%E2%80%93-Data).aspx?web=1&lang=nb';
+  const source=['# Lagleder','#### **Tjenestekatalogen**** (Confluence)**','### **Laget sin stemme **',
+    `### [**Personvern**](${url})** og Sikkerhet**`,`Se [retningslinjene](<${policy}>).`,
+    `### [**Logger**](${url})`,'Krav til logging','- Klassifisering\n- Dokumentasjon'].join('\n\n');
+  await open(page,source);
+  const rich=page.locator('#markdown-formatted');
+  await expect(rich.locator('h4 strong')).toHaveText('Tjenestekatalogen (Confluence)');
+  await expect(rich.locator('h3')).toHaveText(['Laget sin stemme','Personvern og Sikkerhet','Logger']);
+  await expect(rich.locator('h3 strong a')).toHaveText(['Personvern','Logger']);
+  await expect(rich.locator('h3 a').first()).toHaveAttribute('href',url);
+  await expect(rich.locator('p a')).toHaveAttribute('href',policy);
+  await expect(rich.locator('li')).toHaveCount(2);
+  expect(await download(page)).toBe(source);
+  await appendEditorText(rich.locator('p').filter({hasText:'Krav til logging'}),'.');
+  await page.locator('#markdown-source').click();await page.locator('#markdown-rich').click();
+  await expect(rich.locator('h3 a')).toHaveCount(2);
+  expect(await download(page)).toBe(source.replace('Krav til logging','Krav til logging.'));
+});

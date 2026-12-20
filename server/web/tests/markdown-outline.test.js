@@ -19,3 +19,8 @@ test('Setext, nested and Unicode headings retain their exact source navigation p
   const source='---\r\nname: ÆØÅ\r\n---\r\n\r\nDagsverk æøå 😄\r\n================\r\n\r\n> ## A quoted heading\r\n';
   assert.deepEqual(markdownOutline(source),[{text:'Dagsverk æøå 😄',level:1,offset:source.indexOf('Dagsverk')},{text:'A quoted heading',level:2,offset:source.indexOf('## A quoted')}]);
 });
+
+test('exported heading markers disappear from contents while escaped stars remain literal',()=>{
+  const source='### **Laget sin stemme **\n#### **A**** (B)**\n### [**C**](https://example.org)** og D**\n### \\*\\*Literal \\*\\*';
+  assert.deepEqual(markdownOutline(source).map(entry=>entry.text),['Laget sin stemme','A (B)','C og D','**Literal **']);
+});

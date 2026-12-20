@@ -72,6 +72,12 @@ const unsupported=(node,assetAllowed=safeAsset,linkAllowed=safeLink)=>node.type=
 const inlineFormatting=new Set(['strong','emphasis','delete','highlight','underline','subscript','superscript']);
 const semantic=value=>{
   if(Array.isArray(value))return value.map(semantic);
+  // Milkdown writes [**label**](url) as **[label](url)**. Only move
+  // bold across a link when it covers the entire label.
+  if(value?.type==='link'&&value.children.length===1&&value.children[0].type==='strong'){
+    const [bold]=value.children;
+    return semantic({...bold,children:[{...value,children:bold.children}]});
+  }
   // Inline format order does not change the text's meaning. ProseMirror keeps
   // one mark order, while authored Markdown may nest these marks either way.
   if(value&&inlineFormatting.has(value.type)){
