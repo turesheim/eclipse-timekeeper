@@ -262,12 +262,13 @@ async function tab(name) {
   if(!sidebarGroup)controls.replaceChildren();
   else if(controls.firstElementChild!==sidebarGroup)controls.replaceChildren(sidebarGroup);
   if(name==='notes')notes.show();else notes.hide();
-  if(name==='tasks')tasks.show();else tasks.hide();
+  if(name!=='tasks')tasks.hide();
   if (name === 'track') track.show();else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
   if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);await refreshPeriod();}
+  if(name==='tasks'&&session===api&&$('workspace').dataset.view===name)tasks.show();
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;

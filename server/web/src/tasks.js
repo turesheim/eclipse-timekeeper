@@ -181,7 +181,12 @@ export class TasksView {
     });
   }
   paint(){
-    if(!this.data)return;const today=dateInZone(Date.now(),this.data.profile.data.zoneId),collator=new Intl.Collator(getLocale(),{numeric:true,sensitivity:'base'});this.rows=taskRows(this.data,this.catalogZone===this.data.profile.data.zoneId?this.sourceTasks:[]);
+    if(!this.data)return;
+    this.rows=taskRows(this.data,this.catalogZone===this.data.profile.data.zoneId?this.sourceTasks:[]);
+    // A task detail can open from Today using its bounded task projection.
+    // Keep the full Tasks navigation and selection until that workspace loads.
+    if(!this.visible||this.data.scope&&!this.data.scope.allTasks){this.controls();return;}
+    const today=dateInZone(Date.now(),this.data.profile.data.zoneId),collator=new Intl.Collator(getLocale(),{numeric:true,sensitivity:'base'});
     const smart=[['today','tasks.today'],['all','tasks.all'],['critical','tasks.critical']].map(([value,label])=>({kind:'smart',value,label:t(label)}));
     const projectsByClient=new Map();
     for(const project of this.data.projects){

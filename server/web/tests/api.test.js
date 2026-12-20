@@ -329,7 +329,7 @@ test('workspace queries retain referenced ancestors and latest sessions while om
       const ids=route.searchParams.get('ids').split(',');
       return page(ids.map(id=>({id,...(id==='activity-task'?{parentTaskId:'parent'}:{})})));
     }
-    if(route.pathname==='/api/v1/work-sessions')return page(route.searchParams.has('latestPerClient')?[{id:'latest',start:'2026-05-05T08:00:00Z'}]:[{id:'visible',start:'2026-05-04T08:00:00Z'}]);
+    if(route.pathname==='/api/v1/work-sessions')return page(route.searchParams.has('latestPerClient')?[{id:'latest',clientId:'client-a',start:'2026-05-05T08:00:00Z'}]:[{id:'visible',clientId:'client-a',start:'2026-05-04T08:00:00Z'}]);
     if(route.pathname==='/api/v1/activities')return page([{id:'activity',taskId:'activity-task'}]);
     if(route.pathname==='/api/v1/activities/active')return reply({id:'active',taskId:'active-task'});
     if(route.pathname.endsWith('/report'))return reply({revision:1,session:{id:'latest'}});
@@ -345,5 +345,5 @@ test('workspace queries retain referenced ancestors and latest sessions while om
   const changed=await api.refreshSnapshot(snapshot,snapshotDates,{scope:()=>updatedScope});
   assert.equal(changed.tasks,snapshot.tasks);
   assert.deepEqual(changed.scope,updatedScope);
-  assert.deepEqual(calls.map(route=>route.pathname).sort(),['/api/v1/changes','/api/v1/reports/activities','/api/v1/work-sessions','/api/v1/work-sessions','/api/v1/work-sessions/latest/report']);
+  assert.deepEqual(calls.map(route=>route.pathname).sort(),['/api/v1/changes','/api/v1/reports/activities','/api/v1/work-sessions','/api/v1/work-sessions/latest/report']);
 });

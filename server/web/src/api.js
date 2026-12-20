@@ -248,14 +248,14 @@ export class Api {
     if(activity.data.revision!==snapshot.revision || (session && workSession?.data.revision!==snapshot.revision))return null;
     return {...snapshot,report:activity.data,workSessionReport:workSession?.data??null};
   }
-  async workspaceTasks(scope, activities, active, revision, options) {
+  async workspaceTasks(scope, activities, active, revision, options, planned = null) {
     if(!scope||scope.allTasks)return this.page('/tasks',{includeNoteSources:true},options);
     const tasks=new Map(),requested=new Set();
     const receive=page=>{
       if(page.revision!==revision)throw new ApiError('BUSY');
       for(const task of page.items)tasks.set(task.id,task);
     };
-    if(scope.planned)receive(await this.page('/tasks',{...scope.planned,includeNoteSources:true},options));
+    if(scope.planned)receive(planned??await this.page('/tasks',{...scope.planned,includeNoteSources:true},options));
     // Preserve task names, assignments and the complete ancestor chain for
     // activities in the visible report and for the independently running timer.
     let pending=[...activities.map(value=>value.taskId),active.data?.taskId,...[...tasks.values()].map(task=>task.parentTaskId)];
@@ -271,14 +271,22 @@ export class Api {
     }
     return {items:[...tasks.values()].sort((a,b)=>a.id.localeCompare(b.id)),revision};
   }
-  async workspaceSessions(scope, options) {
+  async workspaceSessions(scope, options, retainedSessions = null) {
     if(!scope)return this.page('/work-sessions',{},options);
+    // A change batch containing only task or note edits leaves the per-client
+    // latest sessions valid. Keep that projection when navigating to a new window.
+    const retained=new Map();
+    if(retainedSessions)for(const session of retainedSessions){
+      const previous=retained.get(session.clientId);
+      if(!previous||instantNanos(session.start)>instantNanos(previous.start)||session.start===previous.start&&session.id<previous.id)retained.set(session.clientId,session);
+    }
     const [window,latest]=await Promise.all([
       this.page('/work-sessions',scope.sessions,options),
-      this.page('/work-sessions',{latestPerClient:true},options)
+      retainedSessions?null:this.page('/work-sessions',{latestPerClient:true},options)
     ]);
-    if(window.revision!==latest.revision)throw new ApiError('BUSY');
-    return {items:[...new Map([...window.items,...latest.items].map(value=>[value.id,value])).values()].sort((a,b)=>a.id.localeCompare(b.id)),revision:window.revision};
+    if(latest&&window.revision!==latest.revision)throw new ApiError('BUSY');
+    const items=[...new Map([...window.items,...(latest?.items??retained.values())].map(value=>[value.id,value])).values()];
+    return {items:items.sort((a,b)=>a.id.localeCompare(b.id)),revision:window.revision};
   }
   /** Reuse an owner-bound snapshot only through a fully understood change batch. */
   async refreshSnapshot(previous, range, {signal, scope:scopeForZone} = {}) {
@@ -302,7 +310,7 @@ export class Api {
       try {
         const [tasks,workSessions,activity,workSession]=await Promise.all([
           reloadTasks?this.workspaceTasks(scope,previous.activities,previous.active,revision,options):null,
-          sessionScopeChanged?this.workspaceSessions(scope,options):null,
+          sessionScopeChanged?this.workspaceSessions(scope,options,previous.workSessions):null,
           this.activityReport(dates,previous.profile.data.zoneId,options),
           session?this.request(`/work-sessions/${session.id}/report`,options):null
         ]);
@@ -329,19 +337,20 @@ export class Api {
           // reply once; retries and later snapshots must read current data.
           const profile = attempt===0&&startupProfile?startupProfile:await this.request('/me',options);
           const dates = range(profile.data.zoneId),scope=scopeForZone?.(profile.data.zoneId)??null;
-          const [clients,projects,fullTasks,labels,workSessions,activeWorkSession,activities,active,report,focusAreas] = await Promise.all([
-            this.page('/clients',{},options),this.page('/projects',{},options),
-            !scope||scope.allTasks?this.page('/tasks',{includeNoteSources:true},options):null,this.page('/labels',{},options),
+          const activitiesRead=this.page('/activities',{from:dates.from,to:dates.to},options),activeRead=this.request('/activities/active',options);
+          const plannedRead=scope?.planned?this.page('/tasks',{...scope.planned,includeNoteSources:true},options):null;
+          const tasksRead=!scope||scope.allTasks?this.page('/tasks',{includeNoteSources:true},options):
+            Promise.all([activitiesRead,activeRead,plannedRead]).then(([activities,active,planned])=>this.workspaceTasks(scope,activities.items,active,activities.revision,options,planned));
+          const [clients,projects,tasks,labels,workSessions,activeWorkSession,activities,active,report,focusAreas] = await Promise.all([
+            this.page('/clients',{},options),this.page('/projects',{},options),tasksRead,this.page('/labels',{},options),
             this.workspaceSessions(scope,options),this.request('/work-sessions/active',options),
-            this.page('/activities',{from:dates.from,to:dates.to},options),this.request('/activities/active',options),
-            this.activityReport(dates,profile.data.zoneId,options),this.request('/focus-areas',options)
+            activitiesRead,activeRead,this.activityReport(dates,profile.data.zoneId,options),this.request('/focus-areas',options)
           ]);
           const chosen = workSessions.items.find((value) => value.id === selectedSession) || activeWorkSession.data || [...workSessions.items].sort((a,b)=>{
             if(!scope)return b.start.localeCompare(a.start);
             const diff=instantNanos(b.start)-instantNanos(a.start);return diff>0n?1:diff<0n?-1:a.id.localeCompare(b.id);
           })[0];
-          const [tasks,sessionReport,confirmed,head,confirmedFocus] = await Promise.all([
-            fullTasks??this.workspaceTasks(scope,activities.items,active,projects.revision,options),
+          const [sessionReport,confirmed,head,confirmedFocus] = await Promise.all([
             chosen?this.request(`/work-sessions/${chosen.id}/report`,options):null,this.request('/me',options),this.page('/projects',{},options),this.request('/focus-areas',options)
           ]);
           const workSessionReport=sessionReport?.data??null;

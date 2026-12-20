@@ -347,3 +347,23 @@ test('task assignments show the selected client color and project icon without s
   await expect(glyph(editor)).toBeVisible();
   await page.locator('#cancel').click();
 });
+
+test('opening a planned Today task retains the full Tasks navigation selection',async({page,request})=>{
+  const {api,native}=await setup(page,request,{remoteCount:0});
+  const created=await api('POST','/clients',{name:'Retained task client',color:'#176653'}),client=await created.json();
+  await api('POST','/tasks',{summary:'Unscheduled retained task',clientId:client.id,projectId:null,parentTaskId:null,url:null});
+  await api('PUT','/clients/'+client.id,{name:client.name,color:client.color,retired:true},{'If-Match':created.headers().etag});
+  await page.locator('#refresh').click();
+  await expect(row(page,'Unscheduled retained task')).toBeVisible();
+  await filter(page,client.name).click();
+  await expect(page.locator('#tasks-list-title')).toHaveText(client.name);
+  await page.locator('[data-tab=today]').click();
+  await page.locator(`[data-today-task="${native.local.id}"]`).click();
+  await expect(page.locator('#task-details')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tab=tasks]').click();
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#tasks-list-title')).toHaveText(client.name);
+  await expect(row(page,'Unscheduled retained task')).toBeVisible();
+  await expect(page.locator('#tasks-list > li')).toHaveCount(1);
+});
