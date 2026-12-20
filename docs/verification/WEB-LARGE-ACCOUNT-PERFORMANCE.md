@@ -42,17 +42,20 @@ existing list-wide filters, ordering and counts.
 
 ### Collection responses
 
-| Phase and collection | Before requests | After requests | Before response bytes | After response bytes |
-| --- | ---: | ---: | ---: | ---: |
-| Cold tasks | 2 | 1 | 443,879 | 997 |
-| Cold work sessions | 2 | 2 | 165,261 | 1,273 |
-| Refresh tasks | 2 | 1 | 443,879 | 997 |
-| Refresh work sessions | 2 | 2 | 165,261 | 1,273 |
-| Historical day tasks | 0 | 1 | 0 | 346 |
-| Historical day work sessions | 0 | 1 | 0 | 649 |
-| Historical month work sessions | 0 | 3 | 0 | 4,631 |
-| Open Tasks task collection | 0 | 2 | 0 | 443,879 |
-| Running poll task and session collections | 0 | 0 | 0 | 0 |
+Request duration columns sum individual Resource Timing durations; parallel
+requests can overlap within the elapsed phase time.
+
+| Phase and collection | Before requests | After requests | Before bytes | After bytes | Before request ms | After request ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold tasks | 2 | 1 | 443,879 | 997 | 900 | 772 |
+| Cold work sessions | 2 | 2 | 165,261 | 1,273 | 446 | 978 |
+| Refresh tasks | 2 | 1 | 443,879 | 997 | 301 | 319 |
+| Refresh work sessions | 2 | 2 | 165,261 | 1,273 | 201 | 459 |
+| Historical day tasks | 0 | 1 | 0 | 346 | 0 | 265 |
+| Historical day work sessions | 0 | 1 | 0 | 649 | 0 | 136 |
+| Historical month work sessions | 0 | 3 | 0 | 4,631 | 0 | 759 |
+| Open Tasks task collection | 0 | 2 | 0 | 443,879 | 0 | 283 |
+| Running poll task and session collections | 0 | 0 | 0 | 0 | 0 | 0 |
 
 The combined task and session responses during cold startup dropped from
 609,140 to 2,270 transfer bytes. Both running-poll phases completed three
@@ -67,8 +70,14 @@ only for returned task IDs; documents shared within a page are resolved once.
 The pagination regression fixture holds 525 tasks across two pages, verifies
 UUID ordering, read-only and foreign-account behavior, filter binding and
 revision expiration, and marks a distant row with a sentinel to prove the
-first page does not decode it. The note-task regression similarly verifies that
+first page stops decoding before reaching it. The note-task regression similarly verifies that
 an unrelated source document outside the requested page remains untouched.
+
+A separate 2,000-row execution-plan fixture used the task collection predicate
+and a 501-row limit for a 500-item page. H2 2.4.240 reported `scanCount: 501`
+for the first page and `scanCount: 502` for the following page. Both plans were
+index sorted. PostgreSQL 18.7 showed a primary-key index scan and 501 actual
+rows on both pages, with the UUID lower bound applied to the second page.
 
 The work-session range query applies half-open interval comparisons to the
 stored canonical UTC start and end keys. It preserves nine fractional digits
@@ -77,10 +86,15 @@ latest-per-client projection for the session toolbar and focus groups. The
 browser reuses that projection across understood task/note changes. Activity
 reports also filter intervals in the database before decoding and aggregating
 matching records. The existing date and name filters can still scan owner rows
-inside the database or in bounded Java batches for sparse queries; there is no
-new physical date index in this change.
+inside the database or in bounded Java batches for sparse queries. The range
+queries use the existing resource schema.
 
 Reproduce the comparison using the command in
 [Browser acceptance](../development/WEB-ACCEPTANCE.md#browser-performance).
 The detailed JSON reports include request timings and both encoded and decoded
 response sizes. All data and screenshots are from synthetic accounts.
+
+A subsequent linked-task completion-interleaving regression ran against the
+package from `fc849ca0ab1df9a17a517819cc795925b76ac9be` on Python 3.13, Java 21
+and Node 24. It passed while holding a task read through a concurrent workspace
+refresh, then verified the linked source checkbox, task completion and tracking.
