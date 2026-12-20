@@ -245,3 +245,19 @@ no external assets. Run `npm run vendor:seasonal-banners --prefix server/web`
 and inspect generated images when adding artwork. Existing versions are
 immutable: use a new version/path for changed art. Unit and asset checks verify
 that the checked-in PNGs match the deterministic generator.
+
+## PDF attachments
+
+Formatted notes render owned PDF embeds such as `![[Report.pdf]]`,
+`![[Report.pdf#page=2|600]]` and `![Report](Report.pdf#page=2)` using a
+locally bundled PDF.js worker. The preview renders one page to a canvas with
+previous/next controls. The Markdown reference and attachment bytes are kept
+unchanged. The existing link opens the original vault attachment, which also
+has a paged preview and the download action. Malformed or missing files retain
+an attachment link and an error message.
+
+PDF bytes are read through the authenticated vault resource resolver. The
+worker and supporting fonts, character maps and JavaScript image decoders
+load locally when a preview enters view. No PDF scripting or interactive
+annotation layer is loaded. Page canvases are bounded and outstanding loads
+and workers are disposed when their editor node is destroyed.
