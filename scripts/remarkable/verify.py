@@ -4,11 +4,13 @@ from io import BytesIO
 from pathlib import Path
 import sys
 import json
+from struct import pack, unpack_from
 from zipfile import ZipFile, ZipInfo
 
 import rmscene as rm
 from rmscene.text import TextDocument, expand_text_items
 
+from audit import records
 from probe import BODY, FRONTMATTER, PROSE, check_scene, encode
 
 
@@ -53,9 +55,23 @@ def archive_members(path, expected):
         return {name: archive.read(name) for name in names if name != scene}
 
 
+def extended_style(page):
+    """Simulate a style outside the wheel's vocabulary with seven unparsed bytes."""
+    root, = (record for record in records(page) if record[7] == 7)
+    # This synthetic single-style root has nested lengths for the entire record,
+    # the text container, two style lists and the final style subblock.
+    start = root.index(bytes.fromhex("2c120000001c0d0000000100001f010f2c020000001101"))
+    updated = bytearray(root)
+    for offset in (0, 12, start + 1, start + 6, start + 17):
+        length, = unpack_from("<I", root, offset)
+        updated[offset:offset + 4] = pack("<I", length + 7)
+    updated[start + 22:start + 23] = b"\x0asynthet"
+    return page.replace(root, updated, 1)
+
+
 def negative_archives(directory):
     with ZipFile(directory / "original.rmdoc") as source:
-        changes = ["ink", "asset", "identity"]
+        changes = ["ink", "asset", "identity", "style"]
         if (directory / "foto.png").exists():
             changes.extend(["missing", "binary", "moved"])
         for change in changes:
@@ -69,6 +85,8 @@ def negative_archives(directory):
                             ink, = (b for b in blocks if isinstance(b, rm.SceneLineItemBlock))
                             ink.item.value.points[0].x += 10
                             data = encode(blocks)
+                        elif change == "style":
+                            data = extended_style(data)
                         elif change == "moved":
                             blocks = list(rm.read_blocks(BytesIO(data)))
                             image = next(b for b in blocks if isinstance(b, rm.SceneImageItemBlock))

@@ -27,6 +27,19 @@ for dir in "$work/first" "$work/second"; do
     fi
     java -Djava.awt.headless=true -cp "$work" SceneProbe "$dir"
     python -B verify.py "$dir"
+    python -B audit.py "$dir/original.rmdoc"
+    if [ "$mode" = --images ]; then
+        if python -B audit.py "$dir/missing.zip" 2>"$work/missing"; then
+            echo "Missed unresolved image" >&2
+            exit 1
+        fi
+        grep -Fq 'BLOCKED' "$work/missing"
+    fi
+    if python -B audit.py "$dir/style.zip" >"$work/style"; then
+        echo "Missed lossy style rewrite" >&2
+        exit 1
+    fi
+    grep -Fq '1 changed type 7 record(s), -7 bytes' "$work/style"
     java -cp "$work" ArchiveComparison "$dir/original.rmdoc" "$dir/java-1.rmdoc"
     java -cp "$work" ArchiveComparison "$dir/java-1.rmdoc" "$dir/java-2.rmdoc"
     for change in $changes; do

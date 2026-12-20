@@ -112,6 +112,44 @@ only. Do not import them as notebooks.
   lookup, reflow and editability remains blocked. No physical tablet,
   companion app or cloud account participated.
 
+## Paper Pro browser export on 2026-12-20
+
+A user supplied a native notebook exported through the browser from a
+reMarkable Paper Pro running 3.30.0.115. No companion app was involved in
+the reported export. Account, Connect and cloud schema are unknown.
+Only this export was used for the device observations below. No notebook
+content or identifiers are included in the repository.
+
+The format 2 archive contained metadata, content, a v6 page and a page-local
+PNG. It had no pagedata member. The page contained 33 strokes, one image
+declaration and two image items. One item had a deletion length and no value.
+The experimental reader resolved the other to the PNG with 16 placement
+floats. The four extra bytes on that placement survived a no-edit rewrite.
+All image and stroke records matched byte for byte in that experiment.
+
+**Blocked for writes.** The 0.8.0 wheel could not read the image records.
+The pinned experimental reader preserved them but shortened the root text
+record by seven bytes even without edits. Inspection found seven unread
+bytes inside a paragraph style and three occurrences of unsupported style
+code 10. The text includes formatting and deletion records outside the
+Java fixture subset. Preserve the entire original archive. A successful
+read of the PNG does not establish safe reflow, publication or editability.
+
+Run this diagnostic on a trusted local file using the verified ZIP from
+the image experiment. It compares raw scene records against an in-memory
+rewrite. It never extracts or republishes the notebook.
+
+```sh
+PYTHONPATH="$work/images.zip/rmscene-$revision/src" "$work/env/bin/python" -B \
+    scripts/remarkable/audit.py "$HOME/reMarkable Sample.rmdoc"
+```
+
+Expect exit 1 and a changed type 7 record with a delta of -7 bytes for
+this sample. Exit 2 means the audit could not finish. Exit 0 only establishes
+an identical scene rewrite. The PNG check verifies the referenced member
+and signature, without decoding pixels. Both fixture modes exercise a
+synthetic style with seven extra bytes. Image mode also checks a missing PNG.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on
