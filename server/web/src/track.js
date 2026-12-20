@@ -60,7 +60,7 @@ export class MonthTrack {
   }
   currentDate() {return dateInZone(Number(this.asOf / 1000000n), this.snapshot.profile.data.zoneId);}
   currentMonth() {return this.month || this.currentDate().slice(0, 7);}
-  select(month) {this.notes.hide();this.closePicker();this.holidays.hide();this.monthPicker.close();this.month = month;this.input.setCustomValidity('');this.paint(true);}
+  select(month) {this.notes.hide();this.closePicker();this.holidays.hide();this.monthPicker.close();this.month = month;this.input.setCustomValidity('');this.paint(true);void this.callbacks.onPeriodChanged?.();}
   update(snapshot, asOf, format, writable, session) {
     this.session=session;
     this.snapshot = snapshot;this.sessionsById = new Map(snapshot.workSessions.map((session) => [session.id, session]));this.asOf = asOf;this.format = format;this.setWritable(writable);if(!this.root.hidden)this.paint(true);

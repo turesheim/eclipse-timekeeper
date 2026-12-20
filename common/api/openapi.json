@@ -473,6 +473,27 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1849
+            },
+            "description": "Comma-separated list of up to 50 task UUIDs. Missing, deleted or foreign records are omitted."
+          },
+          {
+            "name": "plannedFrom",
+            "in": "query",
+            "schema": { "type": "string", "format": "date" },
+            "description": "Inclusive start of a stored civil-date window. Both plannedFrom and plannedTo are required when either is present. Matches scheduledDate or the stored due date, before any time-zone conversion."
+          },
+          {
+            "name": "plannedTo",
+            "in": "query",
+            "schema": { "type": "string", "format": "date" },
+            "description": "Exclusive end of the stored civil-date window, strictly after plannedFrom."
           }
         ]
       },
@@ -2735,6 +2756,24 @@
               "$ref": "#/components/schemas/Id"
             },
             "description": "Only work sessions assigned this owned label."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/Instant" },
+            "description": "Inclusive start of an overlap window. Both from and to are required when either is present. Open sessions are treated as unbounded intervals."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/Instant" },
+            "description": "Exclusive end of the overlap window, strictly after from."
+          },
+          {
+            "name": "latestPerClient",
+            "in": "query",
+            "schema": { "type": "boolean", "default": false },
+            "description": "Select the latest session (by start instant, ties by UUID) per owned client, after applying the client, project and range filters. Cannot be combined with nonempty q or labelId. The page remains ordered by UUID."
           }
         ],
         "tags": [

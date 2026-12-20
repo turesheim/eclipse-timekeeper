@@ -721,6 +721,21 @@ matches project/label name or task summary after trimming, case-insensitively.
 Task `unassigned=true` cannot be combined with a project filter. Filters combine
 with AND. Activity label filtering matches membership of that label.
 
+Work session collections optionally accept both `from` and `to`, selecting
+sessions overlapping that half-open UTC interval. An open session has no end
+bound. `latestPerClient=true` returns the latest session by start instant per
+client (ties by UUID), after the client, project and range filters. This
+projection cannot be combined with a nonempty `q` or `labelId`. All work session
+pages retain UUID ordering.
+
+Task collections optionally accept `ids` (up to 50 comma-separated UUIDs) and
+`plannedFrom` / `plannedTo` (a half-open stored civil-date range matching
+`scheduledDate` or the date part of `due`). Both date bounds must be supplied.
+A client converting deadline times across zones can request a wider civil-date
+window and apply its exact account-zone date filter. Task ID selection omits
+missing, deleted and foreign tasks. Task source metadata is resolved only for
+items returned in the requested page.
+
 All wire/persistence activity times are UTC RFC 3339 instants ending in `Z`,
 with at most nine fractional digits. Local dates/times are never timestamps.
 A profile stores an IANA zone ID (default UTC at provisioning); clients may

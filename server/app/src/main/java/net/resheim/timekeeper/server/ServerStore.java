@@ -426,6 +426,53 @@ public class ServerStore {
             while(rows.next())result.add(checkedPayload(type,rows.getObject(1,UUID.class),rows.getLong(2),rows.getString(3)));return List.copyOf(result);
         }catch(SQLException failure){throw databaseFailure(failure);}
     }
+    /** SQL access to canonical JSON fields shared by H2 and PostgreSQL. */
+    String resourceField(String... path) {
+        if(postgres())return "(payload::jsonb #>> '{"+String.join(",",path)+"}')";
+        String expression="(payload FORMAT JSON)";
+        for(String field:path)expression="("+expression+".\""+field+"\")";
+        return "NULLIF(TRIM(BOTH '\"' FROM CAST("+expression+" AS VARCHAR)), 'null')";
+    }
+    private String resourceInstant(String field) {
+        // All persisted instants are canonical UTC. Pad the fraction to nine
+        // digits for exact comparisons, including PostgreSQL's sub-microseconds.
+        return "RPAD(REPLACE(REPLACE("+resourceField(field)+",'Z',''),'.',''),28,'0')";
+    }
+    private String instantKey(Instant instant) {
+        return new java.time.format.DateTimeFormatterBuilder().appendInstant(9).toFormatter().format(instant).replace("Z","").replace(".","");
+    }
+    String overlappingResources(boolean includeRunning) {
+        String start=resourceInstant("start"),end=resourceInstant("end");
+        return start+" < ? AND ("+end+" > ?"+(includeRunning?" OR "+end+" IS NULL":"")+")";
+    }
+    List<JsonNode> collectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient) {
+        var params=new ArrayList<Object>();params.add(owner());params.add(type);params.addAll(arguments);
+        String columns="owner_id,entity_type,id,version,payload";
+        String where=" FROM tk_resource WHERE owner_id=? AND entity_type=?"+(condition.isEmpty()?"":" AND "+condition);
+        String selection="SELECT "+columns+where;
+        if(latestPerClient)selection="SELECT "+columns+" FROM (SELECT "+columns+",ROW_NUMBER() OVER (PARTITION BY "+resourceField("clientId")
+                +" ORDER BY "+resourceInstant("start")+" DESC,id) AS row_position"+where+") ranked WHERE row_position=1";
+        if(after!=null){selection+=" AND id>?";params.add(after);}
+        selection+=" ORDER BY owner_id,entity_type,id FETCH FIRST "+limit+" ROWS ONLY";
+        return selectedResources(type,selection,params);
+    }
+    private List<JsonNode> selectedResources(String type,String sql,List<Object> params) {
+        var result=new ArrayList<JsonNode>();
+        try(var query=statement(sql,params.toArray());var rows=query.executeQuery()) {
+            while(rows.next())result.add(checkedPayload(type,rows.getObject("id",UUID.class),rows.getLong("version"),rows.getString("payload")));
+            return List.copyOf(result);
+        }catch(SQLException failure){throw databaseFailure(failure);}
+    }
+    List<JsonNode> resourcesByIds(String type,List<UUID> ids) {
+        if(ids.isEmpty())return List.of();
+        String placeholders=String.join(",",Collections.nCopies(ids.size(),"?"));
+        return collectionRows(type,null,ids.size(),"id IN ("+placeholders+")",new ArrayList<>(ids),false);
+    }
+    List<JsonNode> overlappingResources(String type,Instant from,Instant to) {
+        return selectedResources(type,"SELECT id,version,payload FROM tk_resource WHERE owner_id=? AND entity_type=? AND "+overlappingResources(now().isAfter(from)),
+                List.of(owner(),type,instantKey(to),instantKey(from)));
+    }
+    List<Object> overlapArguments(Instant from,Instant to){return List.of(instantKey(to),instantKey(from));}
     public List<JsonNode> list(String type) {
         List<JsonNode> list = new ArrayList<>();
         try (var statement = statement("SELECT id,version,payload FROM tk_resource WHERE owner_id=? AND entity_type=? ORDER BY id",owner(),type); var rows = statement.executeQuery()) {
@@ -832,7 +879,7 @@ public class ServerStore {
             public Optional<WorkSession> find(WorkSessionId id) {return get("WORK_SESSION",id.value(),WorkSession.class);}
             public Optional<WorkSession> findOpenWorkSessionByOwner(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();
-                return all("WORK_SESSION",WorkSession.class).stream().filter(value -> value.end().isEmpty()).findFirst();
+                return collectionRows("WORK_SESSION",null,1,resourceField("end")+" IS NULL",List.of(),false).stream().map(value->(WorkSession)decode("WORK_SESSION",value)).findFirst();
             }
             public List<WorkSession> findWorkSessions(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();return all("WORK_SESSION",WorkSession.class);
@@ -849,8 +896,8 @@ public class ServerStore {
             public Optional<Activity> findOpenByOwner(OwnerId id) { check(); if (!owner().equals(id.value())) throw ApiFailure.notFound(); return active().map(node -> (Activity)decode("ACTIVITY",node)); }
             public List<Activity> findOverlapping(Instant from,Instant to,Optional<OwnerId> owner,Optional<TaskId> task) {
                 check(); if (owner.isPresent() && !boundOwner.equals(owner.get().value())) throw ApiFailure.notFound();
-                return all("ACTIVITY",Activity.class).stream().filter(value -> task.isEmpty() || task.get().equals(value.taskId()))
-                        .filter(value -> value.start().isBefore(to) && value.end().orElse(now()).isAfter(from)).toList();
+                return overlappingResources("ACTIVITY",from,to).stream().map(value->(Activity)decode("ACTIVITY",value))
+                        .filter(value -> task.isEmpty() || task.get().equals(value.taskId())).toList();
             }
             public boolean existsByTask(TaskId id) { check(); return related("task","TASK",id.value()); }
             public boolean existsByLabel(LabelId id) { check(); return related("label","LABEL",id.value()); }

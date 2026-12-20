@@ -120,6 +120,7 @@ export class TodayView {
     void this.weekEditor.close(true);
     const opening=this.weekEditor.openWeek(week,scope,this.connected&&this.callbacks.canWrite(),this.callbacks.canWrite());
     this.syncJournal();
+    void this.callbacks.onPeriodChanged?.();
     this.focusJournalFromCalendar();
     await opening;
   }
@@ -164,7 +165,8 @@ export class TodayView {
     if(changingDate){
       this.closePicker();this.closeEvent();this.date=date;
       this.paint();if(dailyNoteDateFromSearch(location.search))history.replaceState(history.state,'',dailyNoteHref(date));
-    }else void this.loadMonthNotes();
+    }else {this.syncJournal();void this.loadMonthNotes();}
+    if(this.visible)void this.callbacks.onPeriodChanged?.();
     return true;
   }
   paint(){

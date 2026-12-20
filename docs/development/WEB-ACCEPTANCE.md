@@ -80,6 +80,20 @@ and seeding are outside the measured windows. The JSON report includes
 observed change-feed sequences, entity types, optional invalidation hints, and
 activity report revisions without entity IDs or response content.
 
+An opt-in large-account scenario seeds 540 direct tasks, 60 linked tasks in 12
+checklist notes, 540 work sessions spaced three days apart and one running
+session. It measures cold and warm startup, refresh, a historical day/month,
+opening Tasks and an 11-second running-timer polling window. Run the same
+scenario against two exact-source packages to compare the JSON reports:
+
+```sh
+TIMEKEEPER_LARGE_BENCHMARK=1 python3 server/web/tests/acceptance.py --distribution server/target/distribution/timekeeper-server.zip --spec performance.spec.js --grep 'Desktop large account'
+```
+
+The report is `server/web/test-results/web-large-performance.json`, with the
+same per-resource transfer and timing data as the smaller fixture. Keep a copy
+before running a second package, since the runner replaces test results.
+
 The console and Markdown summary report elapsed milliseconds, API and asset
 request counts, session and profile request counts, cached asset counts, and downloaded bytes. In GitHub, open the Build workflow run
 and select **Summary** to read the performance table directly. Under

@@ -8,7 +8,7 @@ import {hashtagKey,tagNavigation} from './hashtags.js';
 import {dateTimeFormat} from './formatters.js';
 import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
-import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
+import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, nanosInstant, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
 import { canDiscardAccountChanges, closeAccount, connectAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
@@ -29,7 +29,7 @@ import { UndoNotice } from './undo.js';
 import { accountMenu } from './account-menu.js';
 import { periodSwipe } from './period-swipe.js';
 import {dateNavigation} from './date-navigation.js';
-import { shiftMonth } from './month-model.js';
+import { monthCalendar, shiftMonth } from './month-model.js';
 import {focusedSnapshot,focusedCurrentSession,focusIncludesActivity} from './focus-model.js';
 import {renderFocusSettings} from './focus-settings.js';
 import {dailyNoteDate,dailyNoteHref,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
@@ -80,10 +80,11 @@ const calendar = new WeekCalendar($('calendar-panel'), {
   onPaste: (input) => void openRecord('work-sessions', null, input, i18nText("ui.paste_work_session")).catch((error) => setStatus(errorText(error))),
   onChange: changeCalendarSession
 });
-const track = new MonthTrack($('track-panel'), { onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
+const track = new MonthTrack($('track-panel'), { onPeriodChanged:refreshPeriod, onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
 const recentNotes=new RecentNotes($('today-recent-notes'),{onUnauthorized:error=>auth.clear(errorText(error))},{section:$('today-recent-notes').closest('section')});
 const today = new TodayView($('today-panel'), {
   canWrite:()=>canWrite,
+  onPeriodChanged:refreshPeriod,
   onOpenTask:(id,origin)=>void tasks.openTask(id,origin),
   onUnauthorized:error=>auth.clear(errorText(error)),
   onNotesChanged:()=>void refresh({selective:true}).catch(()=>{}),
@@ -150,6 +151,29 @@ const undoNotice = new UndoNotice($('undo-notice'), {
   changed: async (session) => {if (session === api) {connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});}},
   unauthorized: (error) => auth.clear(errorText(error))
 });
+function workspaceScope(zone) {
+  const view=$('workspace').dataset.view;
+  const week=weekRange($('week-date').value,zone);
+  let sessions={from:week.from,to:week.to},planned=null;
+  if(view==='today'){
+    const date=openingAccount?(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),zone)):today.date;
+    const {first,end}=openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange();
+    // The raw stored deadline may be in another civil zone, up to two days
+    // away. Today still applies its exact account-zone date predicate.
+    planned={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+    const month=monthCalendar(date.slice(0,7),zone),day=month.days.find(value=>value.date===date);
+    sessions={from:nanosInstant(day.from===day.to?month.from:day.from),to:nanosInstant(day.from===day.to?month.to:day.to)};
+  }else if(view==='track'){
+    const month=monthCalendar(track.month||dateInZone(Date.now(),zone).slice(0,7),zone);
+    sessions={from:nanosInstant(month.from),to:nanosInstant(month.to)};
+  }
+  return {sessions,planned,allTasks:view==='tasks'};
+}
+function refreshPeriod(){
+  if(!snapshot||!api)return;
+  if(refreshing)return refresh().catch(()=>{});
+  if(JSON.stringify(snapshot.scope)!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId)))return refresh({selective:true}).catch(()=>{});
+}
 function selectWeek(date) {
   if (!date) return;
   $('week-date').value = date;selectedDay = null;void refresh().catch(() => {});
@@ -243,7 +267,7 @@ async function tab(name) {
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
-  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
+  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);await refreshPeriod();}
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;
@@ -408,7 +432,7 @@ async function refresh({selective=false}={}) {
       const date = $('week-date').value,range=zone=>weekRange(date,zone);
       const controller = new AbortController();refreshController = controller;
       try {
-        const options={signal:controller.signal};
+        const options={signal:controller.signal,scope:workspaceScope};
         refreshIsSelective=!!(selective&&current);
         const delta=refreshIsSelective?await session.refreshSnapshot(current,range,options):null;
         if(delta)current=delta;
@@ -418,7 +442,7 @@ async function refresh({selective=false}={}) {
         throw error;
       } finally {if (refreshController === controller) refreshController = null;}
       if (session !== api) return;
-      if (date !== $('week-date').value) {reloadAgain = true;reloadFull = true;current=null;}
+      if (date !== $('week-date').value || JSON.stringify(current.scope)!==JSON.stringify(workspaceScope(current.profile.data.zoneId))) {reloadAgain = true;reloadFull = true;current=null;}
       // Keep the completed candidate as the base for a queued notification.
       // The feed determines whether another collection read is necessary.
       if (reloadAgain) {selective=!reloadFull;continue;}
@@ -785,7 +809,11 @@ async function openRecord(collection, id = null, initial = {}, caption = null) {
   const loaded = id ? await session.request(`/${collection}/${id}`) : { data: initial, etag: null };
   if (session !== api || !connected) return;
   const value = loaded.data;
-  let taskHomes=[];
+  let taskHomes=[],taskChoices=snapshot.tasks;
+  if((collection==='tasks'||collection==='activities'&&!id)&&!snapshot.scope?.allTasks){
+    taskChoices=(await session.page('/tasks')).items;
+    if(session!==api||!connected)return;
+  }
   if(collection==='tasks'){
     taskHomes=(await session.page('/task-sync/lists')).items;
     if(value.syncListId&&!taskHomes.some(list=>list.id===value.syncListId))taskHomes.push((await session.request('/task-lists/'+value.syncListId)).data);
@@ -807,14 +835,16 @@ async function openRecord(collection, id = null, initial = {}, caption = null) {
   if (collection === 'tasks') {
     field(i18nText('tasks.title'), 'summary', value.summary, { required: true, max: 1024 });
     const source=snapshot.tasks.find(task=>task.id===id)?.sourceNote;
+    editor.taskChoices=taskChoices;
     const current=editor;
     const openSource=originElement=>document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{
       cancelable:true,detail:{entry:source,popup:true,guards:[()=>current===editor&&session===api],leave:[],originElement}
     }));
-    editor.taskFields=taskEditorFields(field,value,()=>snapshot,id,taskHomes,source,openSource);
+    editor.taskFields=taskEditorFields(field,value,()=>({...snapshot,tasks:snapshot.scope?.allTasks?snapshot.tasks:editor.taskChoices}),id,taskHomes,source,openSource);
   }
   if (collection === 'activities') {
-    const task = field(i18nText("ui.task"), 'taskId', value.taskId, { choices: [['', i18nText("ui.no_task")], ...snapshot.tasks.map((v) => [v.id, taskPresentation(v).title])] });task.disabled = !!id;
+    editor.taskChoices=taskChoices;
+    const task = field(i18nText("ui.task"), 'taskId', value.taskId, { choices: [['', i18nText("ui.no_task")], ...taskChoices.map((v) => [v.id, taskPresentation(v).title])] });task.disabled = !!id;
     if (!id) {field(i18nText("ui.project_without_task"), 'projectId', value.projectId, { choices: [['', i18nText("ui.no_project")], ...projectChoices(snapshot.projects,snapshot.clients).map((v) => [v.id, v.name])] });}
     field(i18nText("ui.summary"), 'summary', value.summary, { max: 2000, multiline:true });
     timeFields(value, 'tracking');labelFields(value.labelIds);
@@ -836,7 +866,7 @@ async function openCalendarActivity(event,range) {
   $('fields').prepend(element('p',i18nText('calendar.recorded_source',{title:event.title,calendar:event.calendarName,client:event.clientName}),'hint'));
   const project=$('field-projectId'),task=$('field-taskId');
   for(const option of [...project.options])if(option.value&&!snapshot.projects.some(value=>value.id===option.value&&value.clientId===event.clientId))option.remove();
-  for(const option of [...task.options])if(option.value){const value=snapshot.tasks.find(value=>value.id===option.value),project=snapshot.projects.find(project=>project.id===value?.projectId);if(project&&project.clientId!==event.clientId)option.remove();}
+  for(const option of [...task.options])if(option.value){const value=editor.taskChoices.find(value=>value.id===option.value),project=snapshot.projects.find(project=>project.id===value?.projectId);if(project&&project.clientId!==event.clientId)option.remove();}
   if(event.allDay){$('field-start').value='';$('field-end').value='';}
   const end=$('field-end');end.required=true;end.setAttribute('aria-label',i18nText('calendar.actual_end'));end.closest('label').firstChild.textContent=i18nText('calendar.actual_end');
 }
@@ -902,8 +932,14 @@ async function openDelete(collection, id) {
   $('save').textContent = i18nText("ui.delete");showEditor();
 }
 async function openStart(id) {
+  const session=api;let taskChoices=snapshot.tasks;
+  if(!snapshot.scope?.allTasks){
+    try{taskChoices=(await session.page('/tasks')).items;}
+    catch(error){if(session===api)setStatus(errorText(error));return;}
+  }
+  if(session!==api||!connected)return;
   if (!begin(i18nText("ui.start_tracking"), { command: 'start', key: crypto.randomUUID(), expected: snapshot.active.data })) return;
-  field(i18nText("ui.task"), 'taskId', id, { required: true, choices: snapshot.tasks.map((v) => [v.id, taskPresentation(v).title]) });
+  field(i18nText("ui.task"), 'taskId', id, { required: true, choices: taskChoices.map((v) => [v.id, taskPresentation(v).title]) });
   field(i18nText("ui.summary"), 'summary', '', { max: 2000 });labelFields();$('save').textContent = i18nText("ui.start");
   if (snapshot.active.data) $('editor-notice').textContent = i18nText("ui.starting_this_task_stops_the_current_activity");showEditor();
 }
