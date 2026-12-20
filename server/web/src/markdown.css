@@ -320,4 +320,4 @@ mark[data-highlight-color] :is(a,strong,em,del,u) { color: inherit; }
 .markdown-pdf-title.btn { padding:.25rem; }
 .markdown-pdf-navigation:not([hidden]) { display:inline-flex; align-items:center; gap:.5rem; font-size:.875rem; white-space:nowrap; }
 .markdown-pdf-status:not([hidden]) { display:block; padding:.75rem; color:var(--bs-secondary-color); font-size:.875rem; text-align:center; }
-.markdown-pdf-preview canvas:not([hidden]) { display:block; max-width:100%; height:auto; margin-inline:auto; background:white; }
+.markdown-pdf-preview canvas:not([hidden]) { display:block; width:100%; height:auto; background:white; }
