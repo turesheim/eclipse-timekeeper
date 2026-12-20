@@ -352,8 +352,10 @@ test('workspace queries retain referenced ancestors and latest sessions while om
   assert.deepEqual(back.workSessions,snapshot.workSessions);
   assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/changes']);
   const taskScope={...scope,planned:null,allTasks:true};
+  calls.length=0;
   const catalog=await api.refreshSnapshot(back,snapshotDates,{scope:()=>taskScope});
   assert.deepEqual(catalog.tasks,[{id:'catalog-task'}]);
+  assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/tasks']);
   const returned=await api.refreshSnapshot(catalog,snapshotDates,{scope:()=>scope});
   calls.length=0;
   const reopened=await api.refreshSnapshot(returned,snapshotDates,{scope:()=>taskScope});

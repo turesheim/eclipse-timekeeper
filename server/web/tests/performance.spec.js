@@ -233,7 +233,7 @@ test('Desktop large account measures startup, history and running polling', asyn
   const measure = async (name, action, ready, restart = false) => {
     const start = restart ? 0 : await page.evaluate(() => performance.now());
     await action();await ready();
-    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+    await page.waitForFunction(()=>document.querySelector('#workspace')?.getAttribute('aria-busy')==='false');
     phases.push(await measureBrowserPhase(page,name,start));
   };
   await measure('cold-workspace',()=>page.goto(`/web/?day=${date}`,{waitUntil:'domcontentloaded'}),()=>waitForToday(page),true);
@@ -247,20 +247,19 @@ test('Desktop large account measures startup, history and running polling', asyn
     await Promise.all((await refreshed).map(response=>response.finished()));await waitForToday(page);
   });
   for(const path of ['/api/v1/tasks','/api/v1/work-sessions'])expect(phases.at(-1).resources.some(resource=>resource.path===path&&resource.decodedBodyBytes>0)).toBe(true);
-  await measure('historical-day',()=>chooseTodayDate(page,historical),async()=>{
-    await expect(page.locator('#today-title')).toHaveAttribute('data-date',historical);
-    await expect(page.locator('#today-sessions')).toContainText('0h 20m');
-  });
+  // Sample readiness on animation frames, so assertion retry intervals do
+  // not add hundreds of milliseconds to a completed navigation.
+  await measure('historical-day',()=>chooseTodayDate(page,historical),()=>page.waitForFunction(date=>
+    document.querySelector('#today-title')?.dataset.date===date&&document.querySelector('#today-sessions')?.textContent.includes('0h 20m'),historical));
   if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-history.png'});
   await measure('historical-month',async()=>{
     await page.locator('[data-tab=track]').click();
     await page.locator('#track-month').fill(historical.slice(0,7));
-  },async()=>await expect(page.locator(`[data-track-date="${historical}"] [data-track-daily-client]`)).toContainText('0h 20m'));
-  await measure('open-tasks',()=>page.locator('[data-tab=tasks]').click(),async()=>{
-    await expect(page.locator('#tasks-list')).toBeVisible();
-    await expect(page.locator('#tasks-list > li')).toHaveCount(50);
-    await expect(page.locator('#tasks-list')).toHaveAttribute('aria-busy','false');
-  });
+  },()=>page.waitForFunction(date=>Array.from(document.querySelectorAll(`[data-track-date="${date}"] [data-track-daily-client]`)).some(value=>value.textContent.includes('0h 20m')),historical));
+  await measure('open-tasks',()=>page.locator('[data-tab=tasks]').click(),()=>page.waitForFunction(()=>{
+    const list=document.querySelector('#tasks-list');
+    return list?.offsetParent!==null&&list?.querySelectorAll(':scope > li').length===50&&list.getAttribute('aria-busy')==='false';
+  }));
   if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-tasks.png'});
   await measure('running-poll',()=>page.waitForTimeout(largeFixture.idleMs),async()=>{});
   const polling=phases.at(-1).resources;

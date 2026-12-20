@@ -269,6 +269,7 @@ async function tab(name) {
   notePopup.close(true);calendarSearchPopup.close(true);calendarSearchWorkspace.close(true);
   for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
   $('week-toolbar').hidden = name !== 'activities';
+  const previousView=$('workspace').dataset.view;
   $('workspace').dataset.view = name;if (name === 'calendar') calendar.show();else calendar.hide();
   const sidebarGroup={today,notes,tasks}[name]?.sidebarActions.group;
   const controls=$('titlebar-sidebars');
@@ -276,12 +277,14 @@ async function tab(name) {
   else if(controls.firstElementChild!==sidebarGroup)controls.replaceChildren(sidebarGroup);
   if(name==='notes')notes.show();else notes.hide();
   if(name!=='tasks')tasks.hide();
-  if (name === 'track') track.show();else track.hide();
+  if (name === 'track') track.show(previousView==='today'?today.date?.slice(0,7):null);else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
+  let reading;
+  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);reading=refreshPeriod();}
   if(name==='tasks')tasks.show();
-  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);await refreshPeriod();}
+  await reading;
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;

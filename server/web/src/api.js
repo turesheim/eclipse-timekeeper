@@ -309,6 +309,14 @@ export class Api {
     const taskScopeChanged=scopeChanged&&(scope?.allTasks!==previous.scope?.allTasks||JSON.stringify(scope?.planned)!==JSON.stringify(previous.scope?.planned));
     const sessionScopeChanged=scopeChanged&&JSON.stringify(scope?.sessions)!==JSON.stringify(previous.scope?.sessions);
     const options={signal};
+    // A fresh catalog page sequence already confirms the owner revision. Use
+    // that read directly when entering Tasks from an unchanged session window.
+    if(scope?.allTasks&&!previous.scope?.allTasks&&!sessionScopeChanged&&this.#taskCatalog?.revision!==previous.revision){
+      try{
+        const catalog=await this.workspaceTasks(scope,previous.activities,previous.active,previous.revision,options);
+        if(catalog.revision===previous.revision)return {...previous,scope,tasks:catalog.items};
+      }catch(error){if(!['BUSY','CURSOR_EXPIRED'].includes(error.code))throw error;}
+    }
     for(let attempt=0;attempt<2;attempt++) {
       let changes;
       try {changes=await this.changes(previous.revision,{waitSeconds:0,limit:500,signal});}

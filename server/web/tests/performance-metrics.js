@@ -29,6 +29,7 @@ export async function measureBrowserPhase(page, name, start = 0) {
           // Never retain query strings, headers or response contents.
           path: url.pathname,
           type: entry.initiatorType,
+          startOffsetMs: Math.round(entry.startTime - start),
           durationMs: Math.round(entry.responseEnd - entry.startTime),
           timeToFirstByteMs: entry.requestStart > 0 && entry.responseStart >= entry.requestStart
             ? Math.round(entry.responseStart - entry.requestStart) : null,

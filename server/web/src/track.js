@@ -71,7 +71,7 @@ export class MonthTrack {
     for (const button of this.grid.querySelectorAll('button[data-track-daily-client]')) button.disabled = !writable;
     if (!writable) this.closePicker();
   }
-  show() {this.paint(true);}
+  show(initialMonth=null) {if(!this.calendar&&!this.month&&initialMonth)this.month=initialMonth;this.paint(true);}
   hide() {this.notes.hide();void this.weekEditor.close(true);this.closePicker();this.holidays.hide();this.monthPicker.close();}
   canLeaveWeekNote() {return this.weekEditor.canLeave();}
   focusWeek(week) {
