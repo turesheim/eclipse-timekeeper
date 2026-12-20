@@ -58,7 +58,7 @@ export function pdfPreview({label,load,active=()=>true,open,reference,initialPag
       pageNumber=number;const description=t('markdown.pdf_page',{page:number,total:documentProxy.numPages});counter.textContent=description;
       canvas.setAttribute('aria-label',label+' · '+description);canvas.hidden=false;status.hidden=true;navigation.hidden=false;dom.dataset.pdfState='ready';
       previous.disabled=number===1;next.disabled=number===documentProxy.numPages;
-    }catch{fail();}finally{page?.cleanup();if(!live())release();}
+    }catch{fail();}finally{if(live()&&documentProxy)page?.cleanup();if(!live())release();}
   }
   async function start(){
     observer?.disconnect();if(started||!live())return;started=true;

@@ -4,7 +4,12 @@ const manifest=JSON.parse(await readFile(new URL('package.json',root)));
 const upstream=new URL('node_modules/pdfjs-dist/',root),pkg=JSON.parse(await readFile(new URL('package.json',upstream)));
 if(pkg.version!=='6.5.438'||manifest.devDependencies['pdfjs-dist']!==pkg.version||pkg.license!=='Apache-2.0')throw new Error('Review the pinned PDF.js distribution before updating it');
 const target=new URL('src/assets/pdfjs/',root),files=new Map();
-async function copy(source,destination=source){files.set(destination,await readFile(new URL(source,upstream)));}
+async function copy(source,destination=source){
+  let content=await readFile(new URL(source,upstream));
+  // Preserve complete license wording, normalizing line endings and trailing whitespace.
+  if(destination.split('/').at(-1).startsWith('LICENSE'))content=Buffer.from(content.toString('utf8').replace(/\r\n/g,'\n').replace(/[ \t]+$/gm,''));
+  files.set(destination,content);
+}
 // Keep the official browser engine and worker, without the executable PDF viewer or scripting sandbox.
 await copy('build/pdf.min.mjs','pdf.js');
 await copy('build/pdf.worker.min.mjs','pdf.worker.js');

@@ -33,7 +33,7 @@ test('About identifies the project and bundled libraries with complete local lic
   await expect(page.locator('#server-version')).toHaveText(server.version);
   await page.locator('#about-notices summary').click();
   const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
-  for(const [name,pkg,directory=pkg,licenseFile='LICENSE',credit='Copyright'] of [['Inter','@fontsource-variable/inter','fonts','inter-LICENSE','The Inter Project Authors'],['Source Serif 4','@fontsource-variable/source-serif-4','fonts','source-serif-4-LICENSE','Google Inc.'],['PlantUML','@plantuml/core','plantuml'],['highlight.js','highlight.js','milkdown','HIGHLIGHT-LICENSE'],['Milkdown','@milkdown/kit','milkdown'],['Pele','pele','mermaid'],['Bootstrap','bootstrap'],['Bootstrap Icons','bootstrap-icons'],['i18next','i18next'],['date-holidays','date-holidays']]) {
+  for(const [name,pkg,directory=pkg,licenseFile='LICENSE',credit='Copyright'] of [['Inter','@fontsource-variable/inter','fonts','inter-LICENSE','The Inter Project Authors'],['Source Serif 4','@fontsource-variable/source-serif-4','fonts','source-serif-4-LICENSE','Google Inc.'],['PlantUML','@plantuml/core','plantuml'],['PDF.js','pdfjs-dist','pdfjs','LICENSE','Mozilla Foundation'],['highlight.js','highlight.js','milkdown','HIGHLIGHT-LICENSE'],['Milkdown','@milkdown/kit','milkdown'],['Pele','pele','mermaid'],['Bootstrap','bootstrap'],['Bootstrap Icons','bootstrap-icons'],['i18next','i18next'],['date-holidays','date-holidays']]) {
     const row=page.locator('#about-components li').filter({has:page.getByRole('link',{name,exact:true})});
     await expect(row).toContainText(manifest.devDependencies[pkg]);await expect(row).toContainText(credit);
     const response=await request.get(await row.getByRole('link',{name:new RegExp('^'+name+' license:','i')}).getAttribute('href'));
@@ -44,7 +44,8 @@ test('About identifies the project and bundled libraries with complete local lic
   expect(projectLicense.status()).toBe(200);expect(await projectLicense.text()).toBe(await readFile(new URL('../../../LICENSE',import.meta.url),'utf8'));
   for(const link of await dialog.getByRole('link',{name:'Dependency licenses and notices',exact:true}).all()){
     const dependencies=await request.get(await link.getAttribute('href'));
-    expect(dependencies.status()).toBe(200);expect(await dependencies.text()).toContain('MIT');
+    expect(dependencies.status()).toBe(200);const content=await dependencies.text();
+    expect(content).toMatch(/MIT|Apache License|BSD License|GNU General Public License/);
   }
   for(const link of await dialog.locator('a').all()) {await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');}
   expect(outside).toEqual([]);
