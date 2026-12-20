@@ -185,6 +185,21 @@ if MIT code is incorporated and review transitive dependencies before packaging.
 | [rmsync](https://github.com/madhavsuresh/rmsync) | [MIT](https://github.com/madhavsuresh/rmsync/blob/main/LICENSE) | Swift staging and review reference. Its macOS daemon requires a separate lifecycle and user-mediated pulls. |
 | [Obsidian synchronizer](https://github.com/dsebastien/obsidian-remarkable-sync) | MIT | Consult rendering and import workflows only. An Obsidian plugin cannot run inside the Java server. |
 
+## Client registration for #830
+
+The community clients pair with a user-provided code. During registration
+[rmapi](https://github.com/ddvk/rmapi/blob/master/api/auth.go) describes
+the device as `desktop-linux`. The [rmapi-js registration options](https://github.com/erikbrinkman/rmapi-js/blob/main/src/index.ts)
+default to `browser-chrome` and warn that an invalid description can be
+rejected. The returned device token supports subsequent authentication
+without running either desktop client. These are source observations only.
+
+There is no verified server category for Dagsverk. Before enabling a
+connection, confirm an appropriate client description and the identity
+shown to the account owner during pairing and revocation. Do not silently
+fall back to another application's identity. Browser export of a notebook
+provides no evidence about registration or cloud authorization.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.
