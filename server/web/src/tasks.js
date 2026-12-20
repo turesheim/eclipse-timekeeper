@@ -232,8 +232,8 @@ export class TasksView {
     this.tick(instantNanos(this.data.report.generatedAt));this.controls();
   }
   tick(asOf){
-    if(!this.visible||!this.data)return;const active=this.data.active.data;
-    for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key),tracking=row?.source==='task'&&active?.taskId===row.id;entry.item.dataset.tracking=String(!!tracking);entry.item.classList.toggle('is-tracking',!!tracking);entry.status.textContent=tracking?t('tasks.tracking',{duration:nanosText(asOf>instantNanos(active.start)?asOf-instantNanos(active.start):0n)}):t('tasks.status.'+row.status);}
+    if(!this.visible||!this.data||this.data.scope&&!this.data.scope.allTasks)return;const active=this.data.active.data;
+    for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);if(!row)continue;const tracking=row.source==='task'&&active?.taskId===row.id;entry.item.dataset.tracking=String(!!tracking);entry.item.classList.toggle('is-tracking',!!tracking);entry.status.textContent=tracking?t('tasks.tracking',{duration:nanosText(asOf>instantNanos(active.start)?asOf-instantNanos(active.start):0n)}):t('tasks.status.'+row.status);}
   }
   async openSource(id,originElement){
     const session=this.session;try{const reply=await session.request('/tasks/'+id+'/note');if(session!==this.session)return;document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{cancelable:true,detail:{entry:reply.data,popup:true,guards:[()=>session===this.session],leave:[],originElement}}));}

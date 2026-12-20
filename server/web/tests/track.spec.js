@@ -290,8 +290,9 @@ test('Calendar and Today work summaries share bold titles, regular times and a f
     await captureScreenshot(page,{path:'test-results/calendar-summary-height-mobile.png',fullPage:true});
     await page.setViewportSize({width:1440,height:1000});await captureScreenshot(page,{path:'test-results/calendar-summary-formatting-desktop.png',fullPage:true});
     await page.locator('[data-tab=today]').click();await chooseTodayDate(page,'2025-10-15');
+    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
     const today=page.locator(`[data-today-client="${client.id}"]`);await expect(today).toBeVisible();
-    expect((await today.boundingBox()).height).toBe(parseFloat(await resolvedLength(page,'--calendar-work-card-height')));
+    await expect.poll(async()=>(await today.boundingBox())?.height).toBe(parseFloat(await resolvedLength(page,'--calendar-work-card-height')));
     await expect(today.locator('.calendar-summary-title')).toHaveCSS('font-weight','700');
     await expect(today.locator('.calendar-summary-time')).toHaveCSS('font-weight','400');
   } finally {
