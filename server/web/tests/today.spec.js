@@ -148,13 +148,9 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
     const profile=await api(request,'GET','/me');await api(request,'PUT','/me',{zoneId:'Europe/Oslo'},{'If-Match':profile.headers().etag});
     client=await(await api(request,'POST','/clients',{name:'Domstoladministrasjonen with a deliberately long client name '+randomUUID().slice(0,8),color:'#176653'})).json();
     project=await(await api(request,'POST','/projects',{name:'Today project',clientId:client.id,icon:'code'})).json();
-    task=await(await api(request,'POST','/tasks',{summary:'Scheduled review',projectId:null,parentTaskId:null,url:null})).json();
+    task=await(await api(request,'POST','/tasks',{summary:'Scheduled review',projectId:null,parentTaskId:null,url:null,status:'IN_PROGRESS',scheduledDate:date})).json();
     session=await(await api(request,'POST','/work-sessions',{clientId:client.id,projectId:null,summary:'Today review',start:'2025-05-17T08:00:00Z',end:'2025-05-17T09:30:00Z'})).json();
     secondSession=await(await api(request,'POST','/work-sessions',{clientId:client.id,projectId:project.id,summary:'Today follow-up',start:'2025-05-17T09:45:00Z',end:'2025-05-17T10:30:00Z'})).json();
-    await page.route('**/api/v1/tasks?**',async route=>{
-      const response=await api(request,'GET','/tasks?limit=500'),body=await response.json();
-      await route.fulfill({status:200,headers:{'X-Timekeeper-Owner':response.headers()['x-timekeeper-owner']},contentType:'application/json',json:{...body,items:body.items.map(value=>value.id===task.id?{...value,status:'IN_PROGRESS',scheduledDate:date}:value)}});
-    });
     await page.route('**/api/v1/calendar-events?**',async route=>{
       const response=await route.fetch(),body=await response.json(),from=new URL(route.request().url()).searchParams.get('fromDate');
       await route.fulfill({response,json:{...body,items:from===date?[{key:'today-plan',subscriptionId:randomUUID(),eventVersion:1,title:'All-day planning',description:'From an imported calendar',allDay:true,firstDate:date,endDate:next,clientName:client.name,calendarName:'Team plan',clientId:client.id,activityIds:[]},{key:'today-meeting',subscriptionId:randomUUID(),eventVersion:1,title:meetingTitle,description:'Timed calendar event',location:'Meeting room A',allDay:false,start:'2025-05-17T12:00:00Z',end:'2025-05-17T13:00:00Z',firstDate:date,endDate:next,clientName:client.name,calendarName:'Team plan',clientId:client.id,activityIds:[]}]:[]}});
