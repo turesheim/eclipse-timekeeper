@@ -1,18 +1,35 @@
 #!/bin/sh
 # Use an activated fixture environment and JDK 21.
 set -eu
+mode=
+changes="ink asset identity"
+if [ "$#" -ne 0 ]; then
+    if [ "$#" -ne 2 ] || [ "$1" != --images ]; then
+        echo "Usage: sh check.sh [--images path/to/pinned-rmscene.zip]" >&2
+        exit 2
+    fi
+    revision=814a313c92d65eb8c9e13f2557a168003aa60718
+    digest=8ef8e9bdeb0395c5256ee781a0bb752bb78d5d211340297775bf760ffe7d4e80
+    archive=$(realpath "$2")
+    echo "$digest  $archive" | sha256sum -c -
+    export PYTHONPATH="$archive/rmscene-$revision/src"
+    mode=--images
+    changes="$changes missing binary moved"
+fi
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 echo "Synthetic fixtures in $work"
-python -B probe.py "$work/first"
-python -B probe.py "$work/second"
 javac --release 21 -d "$work" PlainText.java TextReader.java NotebookFixture.java SceneProbe.java ArchiveComparison.java
 for dir in "$work/first" "$work/second"; do
-    java -cp "$work" SceneProbe "$dir"
+    python -B probe.py "$dir" $mode
+    if [ "$mode" = --images ]; then
+        cp ../../server/web/tests/fixtures/banner.png "$dir/foto.png"
+    fi
+    java -Djava.awt.headless=true -cp "$work" SceneProbe "$dir"
     python -B verify.py "$dir"
     java -cp "$work" ArchiveComparison "$dir/original.rmdoc" "$dir/java-1.rmdoc"
     java -cp "$work" ArchiveComparison "$dir/java-1.rmdoc" "$dir/java-2.rmdoc"
-    for change in ink asset identity; do
+    for change in $changes; do
         if java -cp "$work" ArchiveComparison "$dir/original.rmdoc" "$dir/$change.zip" 2>"$work/error"; then
             echo "Missed $change change" >&2
             exit 1

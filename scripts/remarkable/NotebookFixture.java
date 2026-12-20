@@ -1,4 +1,9 @@
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import javax.imageio.ImageIO;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,12 +27,41 @@ final class NotebookFixture {
              "pinned":false,"lastOpenedPage":0,"createdTime":"1797724800000","lastModified":"1797724800000"}
             """;
 
-    static void write(Path file, byte[] scene) throws IOException {
+    // Rasterize just the fixed source table in probe.py, not arbitrary Markdown.
+    private static byte[] table() throws IOException {
+        var image = new BufferedImage(320, 120, BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, 320, 120);
+            g.setColor(Color.BLACK);
+            g.drawRect(0, 0, 319, 119);
+            g.drawLine(160, 0, 160, 119);
+            g.drawLine(0, 60, 319, 60);
+            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 26));
+            g.drawString("Dag", 16, 40);
+            g.drawString("Antall", 216, 40);
+            g.drawString("Søn", 16, 100);
+            g.drawString("2", 274, 100);
+        } finally {
+            g.dispose();
+        }
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return bytes.toByteArray();
+    }
+
+    static void write(Path file, byte[] scene, boolean images) throws IOException {
         try (var zip = new ZipOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW))) {
             member(zip, DOCUMENT + ".metadata", METADATA.getBytes(StandardCharsets.UTF_8));
             member(zip, DOCUMENT + ".content", CONTENT.getBytes(StandardCharsets.UTF_8));
             member(zip, DOCUMENT + ".pagedata", "Blank\n".getBytes(StandardCharsets.UTF_8));
-            member(zip, DOCUMENT + "/" + PAGE + ".rm", scene);
+            String page = DOCUMENT + "/" + PAGE;
+            member(zip, page + ".rm", scene);
+            if (images) {
+                member(zip, page + "/table.png", table());
+                member(zip, page + "/foto.png", Files.readAllBytes(file.resolveSibling("foto.png")));
+            }
         }
     }
 

@@ -11,20 +11,19 @@ from rmscene.text import TextDocument
 
 AUTHOR = UUID("01638b7d-7cba-45cc-b86a-f54f3cc860dc")
 FRONTMATTER = "---\ntitle: Test\n---\n"
-BODY = """# Blåbær 🫐
+PROSE = """# Blåbær 🫐
 
 Første avsnitt.
 - [ ] Les [[Øya]] og ==tekst==
 
 ```python
 print("æøå")
-```
-
-| Dag | Antall |
+```"""
+TABLE = """| Dag | Antall |
 | --- | ---: |
-| Søn | 2 |
-
-![Foto](foto.png)"""
+| Søn | 2 |"""
+PHOTO = "![Foto](foto.png)"
+BODY = "\n\n".join((PROSE, TABLE, PHOTO))
 
 
 def encode(blocks):
@@ -36,8 +35,8 @@ def encode(blocks):
 POINTS = [(300, 300), (310, 310), (330, 280)]
 
 
-def mixed_scene():
-    blocks = list(rm.simple_text_document(BODY, AUTHOR))
+def mixed_scene(text):
+    blocks = list(rm.simple_text_document(text, AUTHOR))
     layer = next(b.item.value for b in blocks if isinstance(b, rm.SceneGroupItemBlock))
     stroke = scene.Line(
         color=scene.PenColor.BLACK,
@@ -68,12 +67,16 @@ def check_scene(data, expected):
     return blocks
 
 
-def run(directory):
+def run(directory, images):
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "source.md").write_bytes((FRONTMATTER + BODY).encode())
-    data = mixed_scene()
+    text = PROSE if images else BODY
+    data = mixed_scene(text)
+    if images:
+        from images import add_images
+        data = add_images(data)
     (directory / "original.rm").write_bytes(data)
-    expected = BODY
+    expected = text
     for number, word in enumerate(("Andre", "Siste"), 1):
         blocks = check_scene(data, expected)
         # Only this generated single-run fixture. Replacing a run does not
@@ -81,7 +84,7 @@ def run(directory):
         root, = (b for b in blocks if isinstance(b, rm.RootTextBlock))
         item, = root.value.items.sequence_items()
         previous = item.value
-        expected = BODY.replace("Første", word)
+        expected = text.replace("Første", word)
         item.value = expected
         updated = encode(blocks)
         decoded = check_scene(updated, expected)
@@ -113,4 +116,6 @@ def run(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New synthetic fixture directory")
-    run(parser.parse_args().output)
+    parser.add_argument("--images", action="store_true")
+    args = parser.parse_args()
+    run(args.output, args.images)

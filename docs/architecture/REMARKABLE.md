@@ -73,9 +73,44 @@ recognizes the unknown record and reports the observed bytes.
 | [Archive candidates](../../scripts/remarkable/NotebookFixture.java) | Three deterministic ZIPs carry metadata, content, pagedata and a v6 page. Independent extraction verified page bytes, stable document and page IDs and unchanged non-scene members. | The container is a hypothesis based on Primstav and [community USB documentation](https://github.com/Scratchydisk/remarkable-rm/blob/main/docs/remarkable-usb-api.md). No import or device rendering was tested. |
 | Full archive with placed images, device and live cloud | Untested. Model, firmware, companion app, account, Connect status and cloud schema unavailable. | No supported write combination. |
 
-The Markdown fixture includes separate frontmatter, a literal table and an
-image link. There is no image binary or native image placement yet. The
-generated pages and archives are diagnostic files only. Do not import them as notebooks.
+## Offline placed-image experiment on 2026-12-20
+
+The default wheel test keeps a literal table and image link in the text.
+For the mixed notebook use the same environment and JDK with desktop fonts
+available. The optional mode checks the source ZIP digest before loading
+[rmscene PR 52](https://github.com/ricklupton/rmscene/pull/52) directly
+from the ZIP for this run. No installation or server changes are required.
+
+```sh
+revision=814a313c92d65eb8c9e13f2557a168003aa60718
+curl -fsSL "https://codeload.github.com/ricklupton/rmscene/zip/$revision" -o "$work/images.zip"
+PATH="$work/env/bin:$PATH" sh scripts/remarkable/check.sh --images "$work/images.zip"
+```
+
+On Temurin 21.0.13.1 and CPython 3.13.18, both runs produced identical
+fixture directories. The generated pages and archives are diagnostic files
+only. Do not import them as notebooks.
+
+- [Image fixture](../../scripts/remarkable/images.py) uses the experimental
+  0.8.1-dev writer and reader for a v6 image declaration (0x0e) and two
+  placements (0x0f). The ordinary PNG is the repository's synthetic banner.
+  Java draws the fixed table using the host font, so its raster may differ
+  across hosts. The archive stores both PNGs under the document and page
+  IDs following the [community reader's layout](https://github.com/dsebastien/obsidian-remarkable-sync/blob/ae3e50ed9d6dadea447795c089cbf7634a29e068/src/app/services/parser/document-parser.service.ts).
+- Each Java edit changed one root text block. The comparison found identical
+  non-text records and asset bytes. The reader recovered both image IDs,
+  filenames, vertex and texture coordinates, ordering and the pen stroke.
+  The comparison rejected a moved placement, missing table PNG and changed
+  attachment bytes as well as changes to ink, pagedata and page identity.
+- Private `baseline.json` beside the archives records half-open UTF-8 source
+  ranges, digests, asset IDs, member paths and vertices. Replacing only the
+  prose range with each decoded edit recovered the expected Markdown bytes
+  including frontmatter, table and image link. This covers one fixed source
+  layout. The fixture has no general table parser or layout engine.
+- The same experimental library writes and decodes the image records.
+  Independent device validation of the flags, counters, coordinates, asset
+  lookup, reflow and editability remains blocked. No physical tablet,
+  companion app or cloud account participated.
 
 ## Comparing exports
 
@@ -98,8 +133,8 @@ a page name separately to check refusal.
 
 ## Dependency review
 
-Reviewed project documentation on 2026-12-20. Only the pinned rmscene wheel
-and its packaging dependency were executed. No third-party source or runtime
+Reviewed project documentation on 2026-12-20. The offline tests executed the pinned rmscene wheel,
+the experimental MIT source revision above and packaging 23.2. No third-party source or runtime
 has been added to the server. Preserve upstream license and copyright notices
 if MIT code is incorporated and review transitive dependencies before packaging.
 
@@ -117,8 +152,9 @@ if MIT code is incorporated and review transitive dependencies before packaging.
 1. Validate image writers, rendering and transport on actual samples.
    Recheck maintenance and licensing before selecting any dependency. Record exact
    commits or artifacts. Keep experiment dependencies out of production.
-2. Build a complete synthetic notebook with a table image and an ordinary
-   image. Record device, firmware, app, account conditions and schema. Import
+2. Compare the synthetic container and image records with a real mixed export
+   before attempting import. Record device, firmware, app, account conditions
+   and schema. Import
    over USB, edit on the tablet and retrieve the archive. Repeat a paragraph
    edit against the same page and document IDs twice, reopening each time.
    Check editable strokes, erasure, movement, layers, image transforms and

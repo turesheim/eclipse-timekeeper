@@ -99,7 +99,9 @@ public final class SceneProbe {
 
     private static void checkText(Path fixtures, byte[] original) throws Exception {
         String source = Files.readString(fixtures.resolve("source.md"));
-        String body = source.substring(source.indexOf("# Blåbær"));
+        boolean images = Files.exists(fixtures.resolve("foto.png"));
+        int end = images ? source.indexOf("\n\n| Dag") : source.length();
+        String body = source.substring(source.indexOf("# Blåbær"), end);
         if (!Arrays.equals(original, withRoot(original, PlainText.root(List.of(new PlainText.Run(16, body, 0)))))) {
             throw new AssertionError("Java root differs from independent fixture");
         }
@@ -126,9 +128,9 @@ public final class SceneProbe {
         } catch (IllegalArgumentException expected) {
             // This fixture writer cannot preserve changed layout.
         }
-        NotebookFixture.write(fixtures.resolve("original.rmdoc"), original);
-        NotebookFixture.write(fixtures.resolve("java-1.rmdoc"), one);
-        NotebookFixture.write(fixtures.resolve("java-2.rmdoc"), two);
+        NotebookFixture.write(fixtures.resolve("original.rmdoc"), original, images);
+        NotebookFixture.write(fixtures.resolve("java-1.rmdoc"), one, images);
+        NotebookFixture.write(fixtures.resolve("java-2.rmdoc"), two, images);
         Files.write(fixtures.resolve("java-1.rm"), one, java.nio.file.StandardOpenOption.CREATE_NEW);
         Files.write(fixtures.resolve("java-2.rm"), two, java.nio.file.StandardOpenOption.CREATE_NEW);
         System.out.println("PASS: Java generated the reference root and two edits with tombstones");
