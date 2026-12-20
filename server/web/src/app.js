@@ -8,7 +8,7 @@ import {hashtagKey,tagNavigation} from './hashtags.js';
 import {dateTimeFormat} from './formatters.js';
 import { getLocale, localeForPreference } from './i18n.js';
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
-import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, nanosInstant, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
+import { addDays, dateInZone, dayStart, durationText, durationNanos, instantText, instantNanos, weekRange, taskPresentation, activityDayNanos, nanosText, decimalHoursText, workweekGroups, sessionTimeNanos, localDateTime, localDateTimeToInstant, localDateTimeOffsets } from './model.js';
 import { authentication } from './auth.js';
 import { canDiscardAccountChanges, closeAccount, connectAccount, markActiveWorkspaceTab, returnToWorkspace } from './account-page.js';
 import { finishSignInRefresh } from './sign-in-refresh.js';
@@ -29,7 +29,7 @@ import { UndoNotice } from './undo.js';
 import { accountMenu } from './account-menu.js';
 import { periodSwipe } from './period-swipe.js';
 import {dateNavigation} from './date-navigation.js';
-import { monthCalendar, shiftMonth } from './month-model.js';
+import { shiftMonth } from './month-model.js';
 import {focusedSnapshot,focusedCurrentSession,focusIncludesActivity} from './focus-model.js';
 import {renderFocusSettings} from './focus-settings.js';
 import {dailyNoteDate,dailyNoteHref,dailyNoteDateFromSearch,dayNoteNavigation} from './journal-links.js';
@@ -151,21 +151,31 @@ const undoNotice = new UndoNotice($('undo-notice'), {
   changed: async (session) => {if (session === api) {connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});}},
   unauthorized: (error) => auth.clear(errorText(error))
 });
+function sessionWindow(first,end,zone) {
+  const boundary=date=>{
+    try{return dayStart(date,zone);}
+    catch{return dayStart(addDays(date,1),zone);}
+  };
+  const from=boundary(first),to=boundary(end);
+  // A civil date skipped entirely by a zone change has no duration. Give the
+  // collection a nonempty interval; the day view still clips to zero exactly.
+  return {from,to:from===to?boundary(addDays(end,1)):to};
+}
 function workspaceScope(zone) {
   const view=$('workspace').dataset.view;
-  const week=weekRange($('week-date').value,zone);
-  let sessions={from:week.from,to:week.to},planned=null;
+  let sessions,planned=null;
   if(view==='today'){
     const date=openingAccount?(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),zone)):today.date;
     const {first,end}=openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange();
     // The raw stored deadline may be in another civil zone, up to two days
     // away. Today still applies its exact account-zone date predicate.
     planned={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
-    const month=monthCalendar(date.slice(0,7),zone),day=month.days.find(value=>value.date===date);
-    sessions={from:nanosInstant(day.from===day.to?month.from:day.from),to:nanosInstant(day.from===day.to?month.to:day.to)};
+    sessions=sessionWindow(date,addDays(date,1),zone);
   }else if(view==='track'){
-    const month=monthCalendar(track.month||dateInZone(Date.now(),zone).slice(0,7),zone);
-    sessions={from:nanosInstant(month.from),to:nanosInstant(month.to)};
+    const month=track.month||dateInZone(Date.now(),zone).slice(0,7);
+    sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
+  }else{
+    const week=weekRange($('week-date').value,zone);sessions={from:week.from,to:week.to};
   }
   return {sessions,planned,allTasks:view==='tasks'};
 }

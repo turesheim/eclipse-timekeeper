@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { browserRequest } from './browser-request.js';
 import { chooseTodayDate } from './today-calendar.js';
+import { captureScreenshot } from './screenshots.js';
 import { configurePerformanceMeasurements, measureBrowserPhase } from './performance-metrics.js';
 
 const fixture = { date: '2026-05-04', tasks: 40, workSessions: 12, journalParagraphs: 20, warmReloads: 3, idleMs: 11000 };
@@ -237,11 +238,20 @@ test('Desktop large account measures startup, history and running polling', asyn
   };
   await measure('cold-workspace',()=>page.goto(`/web/?day=${date}`,{waitUntil:'domcontentloaded'}),()=>waitForToday(page),true);
   for(let index=0;index<largeFixture.warmReloads;index++)await measure(`warm-reload-${index+1}`,()=>page.reload({waitUntil:'domcontentloaded'}),()=>waitForToday(page),true);
-  await measure('manual-refresh',()=>page.locator('#refresh').click(),()=>waitForToday(page));
+  // Let the initial note/catalog notifications settle through a polling cycle
+  // before measuring a user-initiated, completed refresh of the collections.
+  await page.waitForTimeout(6000);await waitForToday(page);
+  const refreshed=Promise.all(['/api/v1/tasks','/api/v1/work-sessions'].map(path=>
+    page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===path&&response.ok())));
+  await measure('manual-refresh',()=>page.locator('#refresh').click(),async()=>{
+    await Promise.all((await refreshed).map(response=>response.finished()));await waitForToday(page);
+  });
+  for(const path of ['/api/v1/tasks','/api/v1/work-sessions'])expect(phases.at(-1).resources.some(resource=>resource.path===path&&resource.decodedBodyBytes>0)).toBe(true);
   await measure('historical-day',()=>chooseTodayDate(page,historical),async()=>{
     await expect(page.locator('#today-title')).toHaveAttribute('data-date',historical);
     await expect(page.locator('#today-sessions')).toContainText('0h 20m');
   });
+  if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-history.png'});
   await measure('historical-month',async()=>{
     await page.locator('[data-tab=track]').click();
     await page.locator('#track-month').fill(historical.slice(0,7));
@@ -249,8 +259,13 @@ test('Desktop large account measures startup, history and running polling', asyn
   await measure('open-tasks',()=>page.locator('[data-tab=tasks]').click(),async()=>{
     await expect(page.locator('#tasks-list')).toBeVisible();
     await expect(page.locator('#tasks-list > li')).toHaveCount(50);
+    await expect(page.locator('#tasks-list')).toHaveAttribute('aria-busy','false');
   });
+  if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-tasks.png'});
   await measure('running-poll',()=>page.waitForTimeout(largeFixture.idleMs),async()=>{});
+  const polling=phases.at(-1).resources;
+  expect(polling.some(resource=>resource.path==='/api/v1/reports/activities')).toBe(true);
+  expect(polling.some(resource=>['/api/v1/tasks','/api/v1/work-sessions'].includes(resource.path))).toBe(false);
   const report={schemaVersion:1,client:'Desktop',browser:browserName,fixture:largeFixture,phases};
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/web-large-performance.json',JSON.stringify(report,null,2)+'\n');
