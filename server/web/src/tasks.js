@@ -210,7 +210,7 @@ export class TasksView {
       visibleKeys.add(row.key);let entry=this.rowElements.get(row.key);
       if(!entry){const item=node('li'),open=button('',()=>this.open(row.key)),title=node('span',undefined,'tasks-task-title'),context=node('span',undefined,'tasks-context'),timing=node('span',undefined,'tasks-timing'),status=node('span',undefined,'tasks-status'),checkbox=node('input',undefined,'form-check-input');checkbox.type='checkbox';checkbox.addEventListener('change',()=>void this.complete(row.key,checkbox.checked));open.className='tasks-open';open.append(title,context,timing,status);item.append(checkbox,open);item.dataset.taskKey=row.key;entry={item,button:open,title,context,timing,status,checkbox};this.rowElements.set(row.key,entry);}
       entry.button.setAttribute('aria-label',t('tasks.open',{title:row.title}));if(entry.renderedTitle!==row.title){entry.title.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));entry.renderedTitle=row.title;}
-      entry.checkbox.setAttribute('aria-label',t('tasks.completion',{title:row.title}));entry.checkbox.checked=['COMPLETED','CANCELLED'].includes(row.status);
+      entry.checkbox.setAttribute('aria-label',t('tasks.completion',{title:row.title}));if(!this.pending.has(row.key))entry.checkbox.checked=['COMPLETED','CANCELLED'].includes(row.status);
       const client=this.data.clients.find(item=>item.id===row.clientId);
       const swatch=clientSwatch(client),glyph=projectIcon(row.project);
       entry.context.replaceChildren(client?.name||t('ui.unassigned'));

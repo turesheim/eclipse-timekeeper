@@ -91,7 +91,17 @@ test('the task popup completes and reopens a task',async({page,request})=>{
 test('task checkboxes synchronize source Markdown and popup controls start and stop real tracking',async({page,request})=>{
   const {api}=await setup(page,request,{remoteCount:0}),source='- [ ] ==Important== @Client_A #work\n',entry=await(await api('PUT','/notes/files?path=Tracking.md',Buffer.from(source),{'Content-Type':'application/octet-stream','If-None-Match':'*'})).json();
   await page.locator('#tasks-panel').getByRole('button',{name:'Refresh tasks',exact:true}).click();const title='==Important== @Client_A #work',open=row(page,title),item=taskItem(page,title),checkbox=item.getByRole('checkbox');
-  await expect(open.locator('mark')).toHaveText('Important');await expect(open.locator('.markdown-client-mention')).toHaveText('@Client_A');await checkbox.check();await expect(open).toHaveCount(0);expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source.replace('[ ]','[x]'));
+  await expect(open.locator('mark')).toHaveText('Important');await expect(open.locator('.markdown-client-mention')).toHaveText('@Client_A');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  const task=(await(await api('GET','/tasks?limit=500')).json()).items.find(value=>value.summary===title);
+  let release,held=false;const pending=new Promise(resolve=>{release=resolve;});const pattern='**/api/v1/tasks/'+task.id;
+  await page.route(pattern,async route=>{if(route.request().method()==='GET'&&!held){held=true;await pending;}await route.continue();});
+  try{
+    await checkbox.check();await expect.poll(()=>held).toBe(true);
+    await page.locator('#refresh').click();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+    await expect(checkbox).toBeChecked();await expect(checkbox).toBeDisabled();
+  }finally{release();await page.unroute(pattern);}
+  await expect(open).toHaveCount(0);expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source.replace('[ ]','[x]'));
   await page.locator('#tasks-hide-completed').uncheck();await expect(checkbox).toBeChecked();await checkbox.uncheck();await expect(item).toContainText('Not started');await expect(checkbox).not.toBeChecked();expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
   await open.click();const detail=page.locator('#task-details');await expect(detail.locator('h2 mark')).toHaveText('Important');await detail.getByRole('button',{name:'Start tracking',exact:true}).click();await expect(page.locator('#editor-title')).toHaveText('Start tracking');await page.locator('#save').click();await expect(page.locator('#editor')).toBeHidden();
   const active=await(await api('GET','/activities/active')).json();expect(active.taskId).toBe((await(await api('GET','/tasks?limit=500')).json()).items.find(value=>value.summary===title).id);
