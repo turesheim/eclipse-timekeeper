@@ -5,8 +5,9 @@ import {t,getLocale} from './i18n.js';
 import {noteSortOrders,sortedNotes} from './notes-sort.js';
 import {MarkdownField} from './markdown-field.js';
 import {icon,iconButton} from './icons.js';
-import {relativeNotePath,rasterType,notesEntryVisible} from './notes-links.js';
+import {pdfReference,relativeNotePath,rasterType,notesEntryVisible} from './notes-links.js';
 import {vaultEditorResources} from './vault-editor-resources.js';
+import {pdfPreview} from './pdf-preview.js';
 import {imagePreview,journalAttachmentName} from './image-preview.js';
 import {noteTitle} from './note-title.js';
 import {dateTimeFormat} from './formatters.js';
@@ -200,7 +201,7 @@ export class NotesView {
     }catch(error){if(drag.session===this.session&&drag.generation===this.generation){this.moveFailed=true;this.fail(error);}}
     finally{if(drag.session===this.session&&drag.generation===this.generation){this.busy=false;this.controls();}}
   }
-  clearPreview(){this.selectedImage?.destroy();this.selectedImage=null;this.preview.replaceChildren();this.preview.hidden=true;}
+  clearPreview(){this.selectedPreview?.destroy();this.selectedPreview=null;this.preview.replaceChildren();this.preview.hidden=true;}
   reset(){this.reloadRequested=false;this.reloadScheduled=null;this.revision=null;this.invalidateCatalog();this.moveFailed=false;this.autosave.reset();this.saving=false;this.bannerSaving=null;this.titleSaving=null;this.uncertain=null;this.saveFailed=false;this.clearPreview();this.clearDrag();this.moveStatus.textContent='';++this.generation;++this.loadGeneration;this.session=null;this.profile=null;this.info=null;this.note=null;this.original='';this.binary=false;this.stale=false;this.busy=false;this.loading=false;this.expandAllRequested=false;this.showTrash=false;this.trash.setAttribute('aria-pressed','false');this.trash.classList.remove('active');this.sortOrder='name-asc';this.closeSortMenu(false);this.sortState();this.sidebarActions.reset();this.contents.reset();this.positions.clear();this.entries.clear();this.children.clear();this.expanded.clear();this.tree.replaceChildren();this.markdown.clear();this.dialog.close();this.error.hidden=true;this.status.textContent='';this.updateTitle(true);this.controls();}
   fit(){if(!this.visible||!this.root.offsetParent)return;const viewport=window.visualViewport,bottom=viewport?viewport.offsetTop+viewport.height:innerHeight;document.documentElement.style.setProperty('--notes-viewport-height',bottom+'px');this.timestamps.tabIndex=matchMedia('(max-width: 760px), (max-width: 1050px) and (max-height: 650px)').matches?0:-1;}
   // Catalog reads must not disable a visible source between pointer-down and
@@ -219,7 +220,7 @@ export class NotesView {
     this.collapseAll.disabled=!this.session||!this.info||this.busy||this.showTrash;
     this.expandAll.disabled=this.collapseAll.disabled||this.expandAllRequested;
     this.download.hidden=!this.note||this.note.kind!=='BINARY'&&this.note.kind!=='ASSET'||this.note.deleted;this.download.disabled=!!this.busy;
-    this.empty.hidden=!this.note||!!this.selectedImage||!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedImage;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
+    this.empty.hidden=!this.note||!!this.selectedPreview||!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedPreview;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
     const host=this.markdown.root.hidden?this.fileTools:this.markdown.toolbar;if(this.markdown.actionsTrigger.parentElement!==host)host.append(this.markdown.actionsTrigger);
     if(this.documentTitle.previousElementSibling!==host)host.after(this.documentTitle);
     this.markdown.resourceTools.hidden=this.markdown.root.hidden;this.markdown.historyButton.hidden=this.markdown.root.hidden;this.documentTools.hidden=!this.note;this.fileTools.hidden=!this.note||host!==this.fileTools;this.markdown.syncActions();this.contents.update();
@@ -321,11 +322,12 @@ export class NotesView {
     this.moveFailed=false;this.autosave.reset();this.saveFailed=false;this.uncertain=null;const session=this.session,current=++this.generation;this.clearPreview();this.note=null;this.original='';this.binary=false;this.stale=false;this.markdown.clear();this.updateTitle(true);this.controls();
     try{
       const reply=await session.request('/notes/entries/'+id);if(session!==this.session||current!==this.generation)return;
-      const metadata={...reply.data};let text='',imageBlob=null;
+      const metadata={...reply.data};let text='',imageBlob=null,pdfBlob=null;
       if(metadata.kind!=='FOLDER'&&!metadata.deleted){const content=await session.request('/notes/entries/'+id+'/content',{binary:'application/octet-stream'});if(content.etag!==metadata.etag)throw new Error(t('notes.stale'));if(session!==this.session||current!==this.generation)return;
-        if(['MARKDOWN','DAY','WEEK','EVENT'].includes(metadata.kind))text=textDecoder.decode(await content.data.arrayBuffer());else{this.binary=true;if(rasterType(new Uint8Array(await content.data.slice(0,12).arrayBuffer())))imageBlob=content.data;}}
+        if(['MARKDOWN','DAY','WEEK','EVENT'].includes(metadata.kind))text=textDecoder.decode(await content.data.arrayBuffer());else{this.binary=true;if(pdfReference(metadata.path))pdfBlob=content.data;else if(rasterType(new Uint8Array(await content.data.slice(0,12).arrayBuffer())))imageBlob=content.data;}}
       if(session!==this.session||current!==this.generation)return;this.note=metadata;this.original=text;this.updateTitle(true);this.markdown.setValue(text);this.error.hidden=true;
-      if(imageBlob){this.selectedImage=imagePreview({alt:metadata.path.split('/').at(-1),load:async()=>imageBlob,active:()=>session===this.session&&current===this.generation});this.preview.append(this.selectedImage.dom);}
+      if(imageBlob){this.selectedPreview=imagePreview({alt:metadata.path.split('/').at(-1),load:async()=>imageBlob,active:()=>session===this.session&&current===this.generation});this.preview.append(this.selectedPreview.dom);}
+      else if(pdfBlob){this.selectedPreview=pdfPreview({label:metadata.path.split('/').at(-1),load:async()=>pdfBlob,active:()=>session===this.session&&current===this.generation});this.preview.append(this.selectedPreview.dom);}
       this.empty.textContent=metadata.deleted?t('notes.deleted'):this.binary?t('notes.binary'):t('notes.select');this.binary||=metadata.kind==='FOLDER';if(this.narrow.matches)this.sidebarActions.setExpanded('left',false);if(this.sidebarActions.narrow.matches)this.sidebarActions.setExpanded('right',false);this.controls();this.paint();if(this.positions.has(id))await this.markdown.restorePosition(this.positions.get(id));else if(!this.binary&&!metadata.deleted)await this.markdown.showFormatted(false);
     }catch(error){if(session===this.session&&current===this.generation)this.fail(error);}
   }
