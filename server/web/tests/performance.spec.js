@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { browserRequest } from './browser-request.js';
+import { chooseTodayDate } from './today-calendar.js';
+import { captureScreenshot } from './screenshots.js';
 import { configurePerformanceMeasurements, measureBrowserPhase } from './performance-metrics.js';
 
 const fixture = { date: '2026-05-04', tasks: 40, workSessions: 12, journalParagraphs: 20, warmReloads: 3, idleMs: 11000 };
@@ -9,7 +11,7 @@ const journalTitle = 'Performance fixture journal';
 
 test.use({ viewport: { width: 1440, height: 900 }, locale: 'en-GB', timezoneId: 'UTC' });
 
-async function seedAccount(page, request, date) {
+async function seedAccount(page, request, date, size = fixture) {
   const username = 'performance-' + randomUUID().slice(0, 8);
   const password = 'Independent performance fixture passphrase';
   const created = await request.post('/api/v1/admin/users', {
@@ -34,21 +36,30 @@ async function seedAccount(page, request, date) {
   const profile = await api('GET', '/me');
   await api('PUT', '/me', { zoneId: 'UTC', locale: 'en-GB' }, { 'If-Match': profile.headers().etag });
   const client = await (await api('POST', '/clients', { name: 'Performance client', color: '#176653' })).json();
-  for (let index = 0; index < fixture.tasks; index++) {
+  for (let index = 0; index < size.tasks; index++) {
     await api('POST', '/tasks', {
       summary: `Performance task ${index + 1}`, clientId: client.id, projectId: null, parentTaskId: null, url: null,
+      ...(size.historical && index === 0 ? { scheduledDate: date } : {}),
     });
   }
-  for (let index = 0; index < fixture.workSessions; index++) {
-    const start = new Date(Date.parse(`${date}T08:00:00Z`) + index * 1800000);
+  for (let index = 0; index < size.workSessions; index++) {
+    const start = new Date(Date.parse(`${date}T08:00:00Z`) + (size.historical ? -index * 3 * 86400000 : index * 1800000));
     await api('POST', '/work-sessions', {
       clientId: client.id, projectId: null, summary: `Performance session ${index + 1}`,
       start: start.toISOString(), end: new Date(start.getTime() + 1200000).toISOString(),
     });
   }
+  if (size.historical) {
+    await api('GET', '/notes');
+    for (let index = 0; index < size.noteDocuments; index++) {
+      const body = Array.from({length: size.tasksPerNote}, (_, task) => `- [ ] Linked fixture ${index + 1}.${task + 1}`).join('\n')+'\n';
+      await api('PUT', `/notes/files?path=Fixture-${index + 1}.md`, Buffer.from(body), {'Content-Type':'application/octet-stream','If-None-Match':'*'});
+    }
+    await api('POST', '/work-sessions/start', {clientId:client.id, summary:'Performance running session'});
+  }
   const path = `/day-notes/${date}/content`;
   const journal = await api('GET', path);
-  const paragraphs = Array.from({ length: fixture.journalParagraphs }, (_, index) =>
+  const paragraphs = Array.from({ length: size.journalParagraphs }, (_, index) =>
     `Entry ${index + 1}: Review the current work, record decisions and plan the next activity.`);
   await api('PUT', path, { body: `# ${journalTitle}\n\n${paragraphs.join('\n\n')}\n` }, { 'If-Match': journal.headers().etag });
 }
@@ -208,6 +219,56 @@ test('Desktop performance measures workspace readiness and browser data transfer
   ].join('\n');
   await writeFile('test-results/web-performance.md', summary);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n${summary}\n`);
+});
+
+const largeFixture = { ...fixture, tasks: 540, workSessions: 540, historical: true, noteDocuments: 12, tasksPerNote: 5, warmReloads: 2 };
+
+test('Desktop large account measures startup, history and running polling', async ({page, request, browserName}) => {
+  test.skip(!process.env.TIMEKEEPER_LARGE_BENCHMARK, 'Opt-in multi-page account benchmark');
+  test.setTimeout(300000);
+  const date = largeFixture.date, historical = new Date(Date.parse(date+'T12:00:00Z')-300*86400000).toISOString().slice(0,10);
+  await seedAccount(page, request, date, largeFixture);
+  await configurePerformanceMeasurements(page);
+  const phases = [];
+  const measure = async (name, action, ready, restart = false) => {
+    const start = restart ? 0 : await page.evaluate(() => performance.now());
+    await action();await ready();
+    await page.waitForFunction(()=>document.querySelector('#workspace')?.getAttribute('aria-busy')==='false');
+    phases.push(await measureBrowserPhase(page,name,start));
+  };
+  await measure('cold-workspace',()=>page.goto(`/web/?day=${date}`,{waitUntil:'domcontentloaded'}),()=>waitForToday(page),true);
+  for(let index=0;index<largeFixture.warmReloads;index++)await measure(`warm-reload-${index+1}`,()=>page.reload({waitUntil:'domcontentloaded'}),()=>waitForToday(page),true);
+  // Let the initial note/catalog notifications settle through a polling cycle
+  // before measuring a user-initiated, completed refresh of the collections.
+  await page.waitForTimeout(6000);await waitForToday(page);
+  const refreshed=Promise.all(['/api/v1/tasks','/api/v1/work-sessions'].map(path=>
+    page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===path&&response.ok())));
+  await measure('manual-refresh',()=>page.locator('#refresh').click(),async()=>{
+    await Promise.all((await refreshed).map(response=>response.finished()));await waitForToday(page);
+  });
+  for(const path of ['/api/v1/tasks','/api/v1/work-sessions'])expect(phases.at(-1).resources.some(resource=>resource.path===path&&resource.decodedBodyBytes>0)).toBe(true);
+  // Sample readiness on animation frames, so assertion retry intervals do
+  // not add hundreds of milliseconds to a completed navigation.
+  await measure('historical-day',()=>chooseTodayDate(page,historical),()=>page.waitForFunction(date=>
+    document.querySelector('#today-title')?.dataset.date===date&&document.querySelector('#today-sessions')?.textContent.includes('0h 20m'),historical));
+  if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-history.png'});
+  await measure('historical-month',async()=>{
+    await page.locator('[data-tab=track]').click();
+    await page.locator('#track-month').fill(historical.slice(0,7));
+  },()=>page.waitForFunction(date=>Array.from(document.querySelectorAll(`[data-track-date="${date}"] [data-track-daily-client]`)).some(value=>value.textContent.includes('0h 20m')),historical));
+  await measure('open-tasks',()=>page.locator('[data-tab=tasks]').click(),()=>page.waitForFunction(()=>{
+    const list=document.querySelector('#tasks-list');
+    return list?.offsetParent!==null&&list?.querySelectorAll(':scope > li').length===50&&list.getAttribute('aria-busy')==='false';
+  }));
+  if(process.env.TIMEKEEPER_LARGE_BENCHMARK_SCREENSHOTS)await captureScreenshot(page,{path:'test-results/large-account-tasks.png'});
+  await measure('running-poll',()=>page.waitForTimeout(largeFixture.idleMs),async()=>{});
+  const polling=phases.at(-1).resources;
+  expect(polling.some(resource=>resource.path==='/api/v1/reports/activities')).toBe(true);
+  expect(polling.some(resource=>['/api/v1/tasks','/api/v1/work-sessions'].includes(resource.path))).toBe(false);
+  const report={schemaVersion:1,client:'Desktop',browser:browserName,fixture:largeFixture,phases};
+  await mkdir('test-results',{recursive:true});
+  await writeFile('test-results/web-large-performance.json',JSON.stringify(report,null,2)+'\n');
+  console.table(phases.map(({name,elapsedMs,api})=>({name,elapsedMs,requests:api.requests,bytes:api.transferBytes})));
 });
 
 test('public shells pin one cacheable asset graph and reject a stale build path', async ({ page, request }) => {

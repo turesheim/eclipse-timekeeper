@@ -69,3 +69,4 @@ record, formerly this directory's README.
 | [WEB-CALENDAR-CLIENTS](WEB-CALENDAR-CLIENTS.md) | Web calendar and client hierarchy |
 | [WEB-CLIENT](WEB-CLIENT.md) | Bundled web client acceptance |
 | [WEB-ECLIPSE](WEB-ECLIPSE.md) | Real web / installed Eclipse acceptance |
+| [WEB-LARGE-ACCOUNT-PERFORMANCE](WEB-LARGE-ACCOUNT-PERFORMANCE.md) | Large-account browser synchronization benchmark (#819) |

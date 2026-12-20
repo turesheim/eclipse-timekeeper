@@ -96,6 +96,26 @@ test('Calendar links saved ISO week notes across years and restores focus on clo
     if(note.version&&!note.deleted)await api(request,'DELETE',path,undefined,{'If-Match':current.headers().etag});
   }
 });
+test('Track opens the selected Today month and remembers its own period',async({page})=>{
+  await signIn(page);
+  await chooseTodayDate(page,'2025-10-15');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  await page.locator('[data-tab=track]').click();
+  const month=page.locator('#track-month');
+  await expect(month).toHaveValue('2025-10');
+  await month.fill('2025-11');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+  await page.locator('[data-tab=today]').click();
+  await chooseTodayDate(page,'2025-09-15');
+  await page.locator('[data-tab=track]').click();
+  await expect(month).toHaveValue('2025-11');
+  await page.locator('#track-today').click();
+  const current=await month.inputValue();
+  await page.locator('[data-tab=today]').click();
+  await page.locator('[data-tab=track]').click();
+  await expect(month).toHaveValue(current);
+});
+
 test('Track shows exact client session hours, local dates and independent activities',async({browser,request})=> {
   const context=await browser.newContext({baseURL:process.env.TIMEKEEPER_WEB_URL,timezoneId:'America/Los_Angeles',locale:'en-GB',ignoreHTTPSErrors:true}),page=await context.newPage();
   const original=await (await api(request,'GET','/me')).json(),records=[];
@@ -270,8 +290,9 @@ test('Calendar and Today work summaries share bold titles, regular times and a f
     await captureScreenshot(page,{path:'test-results/calendar-summary-height-mobile.png',fullPage:true});
     await page.setViewportSize({width:1440,height:1000});await captureScreenshot(page,{path:'test-results/calendar-summary-formatting-desktop.png',fullPage:true});
     await page.locator('[data-tab=today]').click();await chooseTodayDate(page,'2025-10-15');
+    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
     const today=page.locator(`[data-today-client="${client.id}"]`);await expect(today).toBeVisible();
-    expect((await today.boundingBox()).height).toBe(parseFloat(await resolvedLength(page,'--calendar-work-card-height')));
+    await expect.poll(async()=>(await today.boundingBox())?.height).toBe(parseFloat(await resolvedLength(page,'--calendar-work-card-height')));
     await expect(today.locator('.calendar-summary-title')).toHaveCSS('font-weight','700');
     await expect(today.locator('.calendar-summary-time')).toHaveCSS('font-weight','400');
   } finally {

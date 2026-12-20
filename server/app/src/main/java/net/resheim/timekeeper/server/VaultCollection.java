@@ -25,9 +25,13 @@ final class VaultCollection {
     String tag(JsonNode entry,String snapshot){return folder(entry)?etag(object().put("entry",etag(entry)).put("generation",snapshot)):entry.path("contentTag").asText();}
     String metadataTag(JsonNode entry){return folder(entry)?tag(entry):etag(new NoteBookmarks(store).annotate((ObjectNode)entry));}
     ObjectNode metadata(ObjectNode entry){return metadata(entry,folder(entry)?generation():null);}
-    private ObjectNode metadata(ObjectNode entry,String snapshot){
+    private ObjectNode metadata(ObjectNode entry,String snapshot){return metadata(entry,snapshot,true);}
+    ObjectNode taskSourceMetadata(ObjectNode entry,boolean compact){
+        allowed(path(entry));return metadata(entry,folder(entry)?generation():null,!compact);
+    }
+    private ObjectNode metadata(ObjectNode entry,String snapshot,boolean includeHeading){
         String tag=tag(entry,snapshot);var result=new NoteBookmarks(store).annotate(entry);String metadata=folder(entry)?tag:etag(result);result.put("etag",tag).put("entryEtag",metadata);
-        var titles=new NoteTitles(store);String title=titles.get(entry),heading=titles.alias(entry);if(!title.isBlank())result.put("title",title);if(!heading.isBlank())result.put("heading",heading);return result;
+        var titles=new NoteTitles(store);String title=titles.get(entry),heading=includeHeading?titles.alias(entry):"";if(!title.isBlank())result.put("title",title);if(!heading.isBlank())result.put("heading",heading);return result;
     }
     ObjectNode page(UUID parent,String query,boolean trash,int offset,int count,String snapshot){
         if(offset<0||count<1||count>limits.pageSize())throw ApiFailure.validation();

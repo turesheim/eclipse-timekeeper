@@ -317,3 +317,48 @@ test('a profile change during startup retries with current preferences and a for
   const foreign={data:{ownerId:'owner-b',zoneId:'UTC',version:9},etag:'"foreign"'};
   assert.equal((await api.initializeTimeZone('UTC',{profile:foreign})).data.ownerId,'owner-a');assert.equal(reads,4);
 });
+
+test('workspace queries retain referenced ancestors and latest sessions while omitting unrelated account records',async()=>{
+  const calls=[];
+  const scope={sessions:{from:'2026-05-04T00:00:00Z',to:'2026-05-05T00:00:00Z'},planned:{plannedFrom:'2026-05-02',plannedTo:'2026-05-07'},allTasks:false};
+  const api=new Api('token',async url=>{
+    const route=new URL(url,'http://localhost');calls.push(route);
+    const page=items=>reply({items,revision:1,nextCursor:null});
+    if(route.pathname==='/api/v1/tasks'){
+      if(route.searchParams.has('compact'))return page([{id:'catalog-task'}]);
+      if(route.searchParams.has('plannedFrom'))return page([{id:'planned',parentTaskId:'parent'}]);
+      const ids=route.searchParams.get('ids').split(',');
+      return page(ids.map(id=>({id,...(id==='activity-task'?{parentTaskId:'parent'}:{})})));
+    }
+    if(route.pathname==='/api/v1/work-sessions')return page(route.searchParams.has('latestPerClient')?[{id:'latest',clientId:'client-a',start:'2026-05-05T08:00:00Z'}]:[{id:'visible',clientId:'client-a',start:'2026-05-04T08:00:00Z'}]);
+    if(route.pathname==='/api/v1/activities')return page([{id:'activity',taskId:'activity-task'}]);
+    if(route.pathname==='/api/v1/activities/active')return reply({id:'active',taskId:'active-task'});
+    if(route.pathname.endsWith('/report'))return reply({revision:1,session:{id:'latest'}});
+    if(route.pathname==='/api/v1/changes')return reply({items:[],nextSequence:1,hasMore:false});
+    return snapshotReply(url);
+  });
+  const snapshot=await api.snapshot(snapshotDates,null,{scope:()=>scope});
+  assert.deepEqual(snapshot.tasks.map(value=>value.id),['active-task','activity-task','parent','planned']);
+  assert.deepEqual(snapshot.workSessions.map(value=>value.id),['latest','visible']);
+  assert.ok(calls.filter(route=>route.pathname==='/api/v1/tasks').every(route=>route.searchParams.has('ids')||route.searchParams.has('plannedFrom')));
+  calls.length=0;
+  const updatedScope={...scope,sessions:{from:'2025-05-01T00:00:00Z',to:'2025-06-01T00:00:00Z'}};
+  const changed=await api.refreshSnapshot(snapshot,snapshotDates,{scope:()=>updatedScope});
+  assert.equal(changed.tasks,snapshot.tasks);
+  assert.deepEqual(changed.scope,updatedScope);
+  assert.deepEqual(calls.map(route=>route.pathname).sort(),['/api/v1/changes','/api/v1/work-sessions']);
+  calls.length=0;
+  const back=await api.refreshSnapshot(changed,snapshotDates,{scope:()=>scope});
+  assert.deepEqual(back.workSessions,snapshot.workSessions);
+  assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/changes']);
+  const taskScope={...scope,planned:null,allTasks:true};
+  calls.length=0;
+  const catalog=await api.refreshSnapshot(back,snapshotDates,{scope:()=>taskScope});
+  assert.deepEqual(catalog.tasks,[{id:'catalog-task'}]);
+  assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/tasks']);
+  const returned=await api.refreshSnapshot(catalog,snapshotDates,{scope:()=>scope});
+  calls.length=0;
+  const reopened=await api.refreshSnapshot(returned,snapshotDates,{scope:()=>taskScope});
+  assert.equal(reopened.tasks,catalog.tasks);
+  assert.deepEqual(calls.map(route=>route.pathname),['/api/v1/changes']);
+});

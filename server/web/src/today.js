@@ -84,7 +84,14 @@ export class TodayView {
     });
     for(const [id,months] of [['today-month-previous',-1],['today-month-next',1]]){
       iconButton(byId(id),months<0?'chevron-left':'chevron-right',t(months<0?'ui.previous_month':'ui.next_month'));
-      byId(id).addEventListener('click',()=>{this.month=shiftMonth(this.month,months);this.paintMonth();void this.loadMonthNotes();});
+      byId(id).addEventListener('click',()=>{
+        this.month=shiftMonth(this.month,months);
+        if(this.monthNavigationFrame)return;
+        this.monthNavigationFrame=requestAnimationFrame(()=>{
+          this.monthNavigationFrame=null;if(!this.visible)return;
+          this.paintMonth();void this.loadMonthNotes();
+        });
+      });
     }
     window.addEventListener('resize',()=>this.sizeEditor());
     // Fonts, translated headings and session details can resize without a
@@ -98,10 +105,10 @@ export class TodayView {
     for(const target of [this.journalRoot,root.querySelector('.today-toolbar'),byId('work-session'),byId('workspace-navigation'),document.querySelector('.app-header'),document.querySelector('.tracking'),byId('today-contents')])if(target)this.layoutObserver.observe(target);
   }
   initialize(date){this.date=date;this.month=date.slice(0,7);}
-  reset(){clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;delete byId('today-planned-tasks').dataset.groups;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.plannedRows?.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events','today-planned-tasks'])byId(id).replaceChildren();}
+  reset(){cancelAnimationFrame(this.monthNavigationFrame);this.monthNavigationFrame=null;clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;delete byId('today-planned-tasks').dataset.groups;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.plannedRows?.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events','today-planned-tasks'])byId(id).replaceChildren();}
   pollEvents(){if(!this.eventTimer&&this.scope&&this.visible)this.eventTimer=setInterval(()=>void this.loadEvents(true),30000);}
   show(){this.visible=true;this.contents.show();this.pollEvents();this.sizeEditor();if(this.data){if(this.connected&&this.journal.editor?.key===this.date)void this.journal.refreshClean();this.eventKey=null;this.paint();}}
-  hide(){this.contents.hide();clearInterval(this.eventTimer);this.eventTimer=null;this.visible=false;this.journalViewport.reset();++this.generation;++this.noteGeneration;++this.journalNavigation;this.monthNoteKey=null;this.closePicker();this.closeEvent();this.eventNoteEditor.close();}
+  hide(){cancelAnimationFrame(this.monthNavigationFrame);this.monthNavigationFrame=null;this.contents.hide();clearInterval(this.eventTimer);this.eventTimer=null;this.visible=false;this.journalViewport.reset();++this.generation;++this.noteGeneration;++this.journalNavigation;this.monthNoteKey=null;this.closePicker();this.closeEvent();this.eventNoteEditor.close();}
   setConnected(value){this.connected=value;const writable=this.callbacks.canWrite();this.journal.setWritable(value&&writable,writable);this.weekEditor.setWritable(value&&writable,writable);}
   update(data,connected,scope){
     if(scope!==this.scope){const visible=this.visible;this.reset();this.visible=visible;this.scope=scope;if(visible)this.contents.show();}
@@ -120,6 +127,7 @@ export class TodayView {
     void this.weekEditor.close(true);
     const opening=this.weekEditor.openWeek(week,scope,this.connected&&this.callbacks.canWrite(),this.callbacks.canWrite());
     this.syncJournal();
+    void this.callbacks.onPeriodChanged?.();
     this.focusJournalFromCalendar();
     await opening;
   }
@@ -164,7 +172,8 @@ export class TodayView {
     if(changingDate){
       this.closePicker();this.closeEvent();this.date=date;
       this.paint();if(dailyNoteDateFromSearch(location.search))history.replaceState(history.state,'',dailyNoteHref(date));
-    }else void this.loadMonthNotes();
+    }else {this.syncJournal();void this.loadMonthNotes();}
+    if(this.visible)void this.callbacks.onPeriodChanged?.();
     return true;
   }
   paint(){

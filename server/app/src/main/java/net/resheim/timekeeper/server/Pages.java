@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.BiFunction;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -33,27 +35,41 @@ public class Pages {
             return JsonValues.MAPPER.readTree(payload);
         } catch(Exception e) { throw ApiFailure.badRequest(); }
     }
+    private String lastId(String type,JsonNode filters,String cursor,long revision) {
+        if(cursor==null)return null;
+        byte[] key=store.cursorSecret();
+        JsonNode previous=decode(cursor,key);
+        if(!previous.path("owner").asText().equals(store.owner()) || !previous.path("type").asText().equals(type) || !previous.path("filters").equals(filters)) throw ApiFailure.badRequest();
+        long cursorRevision=previous.path("revision").asLong(-1);
+        if(cursorRevision!=revision) {
+            var failure=new ApiFailure(409,"CURSOR_EXPIRED");
+            failure.cursorConflict=RevisionDiagnostics.cursorConflict(key,type,cursorRevision,revision);
+            throw failure;
+        }
+        return previous.path("lastId").asText();
+    }
     public ObjectNode page(String type,List<JsonNode> values,JsonNode filters,int limit,String cursor) {
         long revision=store.revision();int offset=0;
-        if(cursor!=null) {
-            byte[] key=store.cursorSecret();
-            JsonNode previous=decode(cursor,key);
-            if(!previous.path("owner").asText().equals(store.owner()) || !previous.path("type").asText().equals(type) || !previous.path("filters").equals(filters)) throw ApiFailure.badRequest();
-            long cursorRevision=previous.path("revision").asLong(-1);
-            if(cursorRevision!=revision) {
-                var failure=new ApiFailure(409,"CURSOR_EXPIRED");
-                failure.cursorConflict=RevisionDiagnostics.cursorConflict(key,type,cursorRevision,revision);
-                throw failure;
-            }
-            String id=previous.path("lastId").asText();
+        String id=lastId(type,filters,cursor,revision);
+        if(id!=null) {
             int index=-1;for(int i=0;i<values.size();i++) if(values.get(i).get("id").asText().equals(id)) { index=i;break; }
             if(index<0) throw ApiFailure.badRequest();offset=index+1;
         }
         int end=Math.min(values.size(),offset+limit);
-        var result=JsonValues.object();var items=result.putArray("items");values.subList(offset,end).forEach(items::add);result.put("revision",revision);
-        if(end==values.size()) result.putNull("nextCursor");
+        return result(type,values.subList(offset,end),filters,revision,end<values.size());
+    }
+    /** Database readers supply at most one extra matching row, in canonical UUID order. */
+    ObjectNode page(String type,JsonNode filters,int limit,String cursor,BiFunction<UUID,Integer,List<JsonNode>> reader) {
+        long revision=store.revision();
+        String id=lastId(type,filters,cursor,revision);
+        var values=reader.apply(id==null?null:ContractInputs.pathId(id),limit+1);
+        return result(type,values.subList(0,Math.min(limit,values.size())),filters,revision,values.size()>limit);
+    }
+    private ObjectNode result(String type,List<JsonNode> values,JsonNode filters,long revision,boolean more) {
+        var result=JsonValues.object();var items=result.putArray("items");values.forEach(items::add);result.put("revision",revision);
+        if(!more) result.putNull("nextCursor");
         else {
-            var next=JsonValues.object();next.put("owner",store.owner());next.put("type",type);next.set("filters",filters);next.put("revision",revision);next.put("lastId",values.get(end-1).get("id").asText());
+            var next=JsonValues.object();next.put("owner",store.owner());next.put("type",type);next.set("filters",filters);next.put("revision",revision);next.put("lastId",values.getLast().get("id").asText());
             result.put("nextCursor",encode(next));
         }
         return result;

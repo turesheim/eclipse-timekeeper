@@ -56,7 +56,7 @@ const closeDesktopGuide = desktopGuide($('desktop-guide-open'), $('desktop-guide
 $('about-open').addEventListener('click', () => openAbout($('server-info'),snapshot?.profile.data.holidayCountry));
 $('about-close').addEventListener('click', () => $('server-info').close());
 $('server-info').addEventListener('close', () => {if (!$('session').hidden) $('about-open').focus();});
-let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false,reloadFull = false,refreshIsSelective = false;
+let api = null,snapshot = null,connected = false,refreshing = null,refreshController = null,reloadAgain = false,reloadFull = false,refreshIsSelective = false,refreshScope = null;
 let reportController = null;
 let editor = null,deleteCandidate = null,selectedActivity = null,selectedDay = null;
 let focusId = '';
@@ -80,10 +80,11 @@ const calendar = new WeekCalendar($('calendar-panel'), {
   onPaste: (input) => void openRecord('work-sessions', null, input, i18nText("ui.paste_work_session")).catch((error) => setStatus(errorText(error))),
   onChange: changeCalendarSession
 });
-const track = new MonthTrack($('track-panel'), { onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
+const track = new MonthTrack($('track-panel'), { onPeriodChanged:refreshPeriod, onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
 const recentNotes=new RecentNotes($('today-recent-notes'),{onUnauthorized:error=>auth.clear(errorText(error))},{section:$('today-recent-notes').closest('section')});
 const today = new TodayView($('today-panel'), {
   canWrite:()=>canWrite,
+  onPeriodChanged:refreshPeriod,
   onOpenTask:(id,origin)=>void tasks.openTask(id,origin),
   onUnauthorized:error=>auth.clear(errorText(error)),
   onNotesChanged:()=>void refresh({selective:true}).catch(()=>{}),
@@ -150,6 +151,42 @@ const undoNotice = new UndoNotice($('undo-notice'), {
   changed: async (session) => {if (session === api) {connected = false;readOnlyWhileDisconnected();await refresh().catch(() => {});}},
   unauthorized: (error) => auth.clear(errorText(error))
 });
+function sessionWindow(first,end,zone) {
+  const boundary=date=>{
+    try{return dayStart(date,zone);}
+    catch{return dayStart(addDays(date,1),zone);}
+  };
+  const from=boundary(first),to=boundary(end);
+  // A civil date skipped entirely by a zone change has no duration. Give the
+  // collection a nonempty interval; the day view still clips to zero exactly.
+  return {from,to:from===to?boundary(addDays(end,1)):to};
+}
+function workspaceScope(zone) {
+  const view=$('workspace').dataset.view;
+  let sessions,planned=null;
+  if(view==='today'){
+    const date=openingAccount?(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),zone)):today.date;
+    const {first,end}=openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange();
+    // The raw stored deadline may be in another civil zone, up to two days
+    // away. Today still applies its exact account-zone date predicate.
+    planned={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+    const month=date.slice(0,7);
+    sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
+  }else if(view==='track'){
+    const month=track.month||dateInZone(Date.now(),zone).slice(0,7);
+    sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
+  }else if(view==='calendar'){
+    const week=weekRange($('week-date').value,zone);sessions={from:week.from,to:week.to};
+  }else{
+    sessions=snapshot?.profile.data.zoneId===zone?snapshot.scope?.sessions??null:null;
+  }
+  if(view!=='today'&&view!=='tasks'&&snapshot?.profile.data.zoneId===zone)planned=snapshot.scope?.planned??null;
+  return {sessions,planned,allTasks:view==='tasks'};
+}
+function refreshPeriod(){
+  if(!snapshot||!api)return;
+  if(refreshing||JSON.stringify(snapshot.scope)!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId)))return refresh({selective:true,period:true}).catch(()=>{});
+}
 function selectWeek(date) {
   if (!date) return;
   $('week-date').value = date;selectedDay = null;void refresh().catch(() => {});
@@ -232,18 +269,22 @@ async function tab(name) {
   notePopup.close(true);calendarSearchPopup.close(true);calendarSearchWorkspace.close(true);
   for (const item of ['today', 'track', 'calendar', 'activities','notes','tasks','calendar-search']) $(`${item}-panel`).hidden = item !== name;
   $('week-toolbar').hidden = name !== 'activities';
+  const previousView=$('workspace').dataset.view;
   $('workspace').dataset.view = name;if (name === 'calendar') calendar.show();else calendar.hide();
   const sidebarGroup={today,notes,tasks}[name]?.sidebarActions.group;
   const controls=$('titlebar-sidebars');
   if(!sidebarGroup)controls.replaceChildren();
   else if(controls.firstElementChild!==sidebarGroup)controls.replaceChildren(sidebarGroup);
   if(name==='notes')notes.show();else notes.hide();
-  if(name==='tasks')tasks.show();else tasks.hide();
-  if (name === 'track') track.show();else track.hide();
+  if(name!=='tasks')tasks.hide();
+  if (name === 'track') track.show(previousView==='today'?today.date?.slice(0,7):null);else track.hide();
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
-  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);}
+  let reading;
+  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);reading=refreshPeriod();}
+  if(name==='tasks')tasks.show();
+  await reading;
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;
@@ -353,7 +394,7 @@ const auth = authentication({
   clear({restoring = false} = {}) {
     openingAccount=null;editorPreferences.reset();
     undoNotice.clear();
-    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;reloadFull = false;refreshIsSelective = false;
+    refreshController?.abort();refreshController = null;refreshing = null;reloadAgain = false;reloadFull = false;refreshIsSelective = false;refreshScope=null;
     ++serverInfoRequest;clearServerInfo();api?.close();api = null;snapshot = null;updateNoteClientDirectory(null);configureSnippets(null);focusId = '';$('focus-select').replaceChildren();delete $('focus-select').dataset.choices;connected = false;editor = null;selectedActivity = null;selectedDay = null;
     focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
     focusButton.setAttribute('aria-label',i18nText('focus.control'));focusButton.title=i18nText('focus.control');
@@ -377,7 +418,7 @@ $('duration-format').addEventListener('change', () => {decimalHours = $('duratio
 $('collapse-activities').addEventListener('click', () => {activitiesCollapsed = true;collapsed.clear();if (snapshot) render();});
 $('expand-activities').addEventListener('click', () => {activitiesCollapsed = false;collapsed.clear();if (snapshot) render();});
 
-async function refresh({selective=false}={}) {
+async function refresh({selective=false,period=false}={}) {
   const session = api;
   if (!session) return;
   reportController?.abort();
@@ -385,7 +426,7 @@ async function refresh({selective=false}={}) {
     const reading=refreshing;
     // A late notification can refer to a revision that is already published.
     // Do not cancel a manual read unless a newer committed change is known.
-    if(selective&&!refreshIsSelective&&connected&&snapshot){
+    if(selective&&!period&&!refreshIsSelective&&connected&&snapshot){
       let changes;
       try{changes=await session.changes(snapshot.revision,{waitSeconds:0,limit:500});}
       catch(error){if(error.code!=='RESYNC_REQUIRED')throw error;selective=false;}
@@ -395,7 +436,8 @@ async function refresh({selective=false}={}) {
       if(!newer){await reading;return;}
     }
     reloadAgain = true;reloadFull ||= !selective;
-    if(!selective||!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
+    const stalePeriod=period&&refreshIsSelective&&snapshot&&refreshScope!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId));
+    if(!selective||stalePeriod||!period&&!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
     await reading;return;
   }
   const pending = (async () => {
@@ -408,7 +450,9 @@ async function refresh({selective=false}={}) {
       const date = $('week-date').value,range=zone=>weekRange(date,zone);
       const controller = new AbortController();refreshController = controller;
       try {
-        const options={signal:controller.signal};
+        const options={signal:controller.signal,scope:zone=>{
+          const scope=workspaceScope(zone);refreshScope=JSON.stringify(scope);return scope;
+        }};
         refreshIsSelective=!!(selective&&current);
         const delta=refreshIsSelective?await session.refreshSnapshot(current,range,options):null;
         if(delta)current=delta;
@@ -418,14 +462,15 @@ async function refresh({selective=false}={}) {
         throw error;
       } finally {if (refreshController === controller) refreshController = null;}
       if (session !== api) return;
-      if (date !== $('week-date').value) {reloadAgain = true;reloadFull = true;current=null;}
+      if (date !== $('week-date').value || JSON.stringify(current.scope)!==JSON.stringify(workspaceScope(current.profile.data.zoneId))) reloadAgain = true;
       // Keep the completed candidate as the base for a queued notification.
       // The feed determines whether another collection read is necessary.
       if (reloadAgain) {selective=!reloadFull;continue;}
       if(current!==snapshot){
         window.timekeeperTypography?.receive(current.profile);
+        const previous=snapshot;
         acceptSnapshot(current);connected = true;
-        render();void refreshServerInfo(session);
+        render();if(!previous||previous.revision!==current.revision||!period)void refreshServerInfo(session);
       }
       setStatus(i18nText("ui.up_to_date"), 'ready');
     } while (reloadAgain && session === api);
@@ -438,7 +483,8 @@ async function refresh({selective=false}={}) {
   } finally {if (refreshing === pending) {refreshing = null;$('refresh').disabled = false;$('workspace').setAttribute('aria-busy', 'false');}}
 }
 function acceptSnapshot(current) {
-  snapshot = current;snapshotAt = performance.now();activeAsOf = instantNanos(current.report.generatedAt);
+  if(snapshot?.report!==current.report){snapshotAt = performance.now();activeAsOf = instantNanos(current.report.generatedAt);}
+  snapshot = current;
   if(openingAccount&&localeForPreference(current.profile.data.locale)===getLocale()){
     const date=dateInZone(Date.now(),current.profile.data.zoneId);
     if(current.dates.first===weekRange(date,current.profile.data.zoneId).first){
@@ -785,7 +831,11 @@ async function openRecord(collection, id = null, initial = {}, caption = null) {
   const loaded = id ? await session.request(`/${collection}/${id}`) : { data: initial, etag: null };
   if (session !== api || !connected) return;
   const value = loaded.data;
-  let taskHomes=[];
+  let taskHomes=[],taskChoices=snapshot.tasks;
+  if((collection==='tasks'||collection==='activities'&&!id)&&!snapshot.scope?.allTasks){
+    taskChoices=(await session.page('/tasks')).items;
+    if(session!==api||!connected)return;
+  }
   if(collection==='tasks'){
     taskHomes=(await session.page('/task-sync/lists')).items;
     if(value.syncListId&&!taskHomes.some(list=>list.id===value.syncListId))taskHomes.push((await session.request('/task-lists/'+value.syncListId)).data);
@@ -807,14 +857,16 @@ async function openRecord(collection, id = null, initial = {}, caption = null) {
   if (collection === 'tasks') {
     field(i18nText('tasks.title'), 'summary', value.summary, { required: true, max: 1024 });
     const source=snapshot.tasks.find(task=>task.id===id)?.sourceNote;
+    editor.taskChoices=taskChoices;
     const current=editor;
     const openSource=originElement=>document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{
       cancelable:true,detail:{entry:source,popup:true,guards:[()=>current===editor&&session===api],leave:[],originElement}
     }));
-    editor.taskFields=taskEditorFields(field,value,()=>snapshot,id,taskHomes,source,openSource);
+    editor.taskFields=taskEditorFields(field,value,()=>({...snapshot,tasks:snapshot.scope?.allTasks?snapshot.tasks:editor.taskChoices}),id,taskHomes,source,openSource);
   }
   if (collection === 'activities') {
-    const task = field(i18nText("ui.task"), 'taskId', value.taskId, { choices: [['', i18nText("ui.no_task")], ...snapshot.tasks.map((v) => [v.id, taskPresentation(v).title])] });task.disabled = !!id;
+    editor.taskChoices=taskChoices;
+    const task = field(i18nText("ui.task"), 'taskId', value.taskId, { choices: [['', i18nText("ui.no_task")], ...taskChoices.map((v) => [v.id, taskPresentation(v).title])] });task.disabled = !!id;
     if (!id) {field(i18nText("ui.project_without_task"), 'projectId', value.projectId, { choices: [['', i18nText("ui.no_project")], ...projectChoices(snapshot.projects,snapshot.clients).map((v) => [v.id, v.name])] });}
     field(i18nText("ui.summary"), 'summary', value.summary, { max: 2000, multiline:true });
     timeFields(value, 'tracking');labelFields(value.labelIds);
@@ -836,7 +888,7 @@ async function openCalendarActivity(event,range) {
   $('fields').prepend(element('p',i18nText('calendar.recorded_source',{title:event.title,calendar:event.calendarName,client:event.clientName}),'hint'));
   const project=$('field-projectId'),task=$('field-taskId');
   for(const option of [...project.options])if(option.value&&!snapshot.projects.some(value=>value.id===option.value&&value.clientId===event.clientId))option.remove();
-  for(const option of [...task.options])if(option.value){const value=snapshot.tasks.find(value=>value.id===option.value),project=snapshot.projects.find(project=>project.id===value?.projectId);if(project&&project.clientId!==event.clientId)option.remove();}
+  for(const option of [...task.options])if(option.value){const value=editor.taskChoices.find(value=>value.id===option.value),project=snapshot.projects.find(project=>project.id===value?.projectId);if(project&&project.clientId!==event.clientId)option.remove();}
   if(event.allDay){$('field-start').value='';$('field-end').value='';}
   const end=$('field-end');end.required=true;end.setAttribute('aria-label',i18nText('calendar.actual_end'));end.closest('label').firstChild.textContent=i18nText('calendar.actual_end');
 }
@@ -902,8 +954,14 @@ async function openDelete(collection, id) {
   $('save').textContent = i18nText("ui.delete");showEditor();
 }
 async function openStart(id) {
+  const session=api;let taskChoices=snapshot.tasks;
+  if(!snapshot.scope?.allTasks){
+    try{taskChoices=(await session.page('/tasks')).items;}
+    catch(error){if(session===api)setStatus(errorText(error));return;}
+  }
+  if(session!==api||!connected)return;
   if (!begin(i18nText("ui.start_tracking"), { command: 'start', key: crypto.randomUUID(), expected: snapshot.active.data })) return;
-  field(i18nText("ui.task"), 'taskId', id, { required: true, choices: snapshot.tasks.map((v) => [v.id, taskPresentation(v).title]) });
+  field(i18nText("ui.task"), 'taskId', id, { required: true, choices: taskChoices.map((v) => [v.id, taskPresentation(v).title]) });
   field(i18nText("ui.summary"), 'summary', '', { max: 2000 });labelFields();$('save').textContent = i18nText("ui.start");
   if (snapshot.active.data) $('editor-notice').textContent = i18nText("ui.starting_this_task_stops_the_current_activity");showEditor();
 }

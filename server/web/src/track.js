@@ -60,10 +60,11 @@ export class MonthTrack {
   }
   currentDate() {return dateInZone(Number(this.asOf / 1000000n), this.snapshot.profile.data.zoneId);}
   currentMonth() {return this.month || this.currentDate().slice(0, 7);}
-  select(month) {this.notes.hide();this.closePicker();this.holidays.hide();this.monthPicker.close();this.month = month;this.input.setCustomValidity('');this.paint(true);}
+  select(month) {this.notes.hide();this.closePicker();this.holidays.hide();this.monthPicker.close();this.month = month;this.input.setCustomValidity('');this.paint(true);void this.callbacks.onPeriodChanged?.();}
   update(snapshot, asOf, format, writable, session) {
+    const rebuild=this.session!==session||this.snapshot?.revision!==snapshot.revision||this.writable!==writable;
     this.session=session;
-    this.snapshot = snapshot;this.sessionsById = new Map(snapshot.workSessions.map((session) => [session.id, session]));this.asOf = asOf;this.format = format;this.setWritable(writable);if(!this.root.hidden)this.paint(true);
+    this.snapshot = snapshot;this.sessionsById = new Map(snapshot.workSessions.map((session) => [session.id, session]));this.asOf = asOf;this.format = format;this.setWritable(writable);if(!this.root.hidden)this.paint(rebuild);
   }
   setWritable(writable) {
     this.writable = writable;this.notes.setWritable(writable);
@@ -71,7 +72,7 @@ export class MonthTrack {
     for (const button of this.grid.querySelectorAll('button[data-track-daily-client]')) button.disabled = !writable;
     if (!writable) this.closePicker();
   }
-  show() {this.paint(true);}
+  show(initialMonth=null) {if(!this.calendar&&!this.month&&initialMonth)this.month=initialMonth;this.paint(true);}
   hide() {this.notes.hide();void this.weekEditor.close(true);this.closePicker();this.holidays.hide();this.monthPicker.close();}
   canLeaveWeekNote() {return this.weekEditor.canLeave();}
   focusWeek(week) {
@@ -167,7 +168,7 @@ export class MonthTrack {
     if (this.calendar?.month !== month || this.calendar?.zone !== zone) this.calendar = monthCalendar(month, zone);
     const result = monthSessions(this.calendar, this.snapshot.workSessions, this.asOf);
     this.days = result.days;
-    const layout = month + '|' + zone + '|' + today + '|' + [...result.clients.keys()].sort().join(',') + '|' + result.days.map((day) => [...day.clients.keys()].sort().join(',')).join(';');
+    const layout = month + '|' + zone + '|' + today + '|' + [...result.clients.keys()].sort().join(',') + '|' + result.days.map(day=>[...day.clients.values()].map(entry=>entry.clientId+':'+[...entry.sessionIds].sort().join(',')+':'+entry.running).sort().join(',')).join(';');
     if (force || this.layout !== layout) {
       const active = document.activeElement,focused = active?.dataset.trackDailyClient && this.grid.contains(active) ? { date: active.closest('[data-track-date]').dataset.trackDate, client: active.dataset.trackDailyClient } : null;
       const noteFocused=this.grid.contains(active)?active?.dataset.trackNoteDate:null;

@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Optional;
@@ -426,6 +428,109 @@ public class ServerStore {
             while(rows.next())result.add(checkedPayload(type,rows.getObject(1,UUID.class),rows.getLong(2),rows.getString(3)));return List.copyOf(result);
         }catch(SQLException failure){throw databaseFailure(failure);}
     }
+    /** SQL access to canonical JSON fields shared by H2 and PostgreSQL. */
+    String resourceField(String... path) {
+        if(postgres())return "(payload::jsonb #>> '{"+String.join(",",path)+"}')";
+        String expression="(payload FORMAT JSON)";
+        for(String field:path)expression="("+expression+".\""+field+"\")";
+        return "NULLIF(TRIM(BOTH '\"' FROM CAST("+expression+" AS VARCHAR)), 'null')";
+    }
+    private String resourceInstant(String field) {
+        // All persisted instants are canonical UTC. Pad the fraction to nine
+        // digits for exact comparisons, including PostgreSQL's sub-microseconds.
+        return "RPAD(REPLACE(REPLACE("+resourceField(field)+",'Z',''),'.',''),28,'0')";
+    }
+    private String instantKey(Instant instant) {
+        return new java.time.format.DateTimeFormatterBuilder().appendInstant(9).toFormatter().format(instant).replace("Z","").replace(".","");
+    }
+    String overlappingResources(boolean includeRunning) {
+        String start=resourceInstant("start"),end=resourceInstant("end");
+        return start+" < ? AND ("+end+" > ?"+(includeRunning?" OR "+end+" IS NULL":"")+")";
+    }
+    private record CollectionScope(String owner,String secret,String generation,long revision,String type,UUID after,
+                                   int limit,String condition,List<Object> arguments,boolean latestPerClient) { }
+    // Only retain bounded page identities. Payloads are read from the current authenticated snapshot.
+    private final Map<CollectionScope,List<UUID>> scopedPages=Collections.synchronizedMap(new LinkedHashMap<>(64,0.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<CollectionScope,List<UUID>> eldest){return size()>64;}
+    });
+    private long collectionRevision(String type){
+        // Plain note changes cannot affect either result. Note source changes
+        // can affect task membership, but never work-session membership.
+        String excluded=type.equals("WORK_SESSION")?"('PROFILE_NOTES','PROFILE_NOTE_SRC')":"('PROFILE_NOTES')";
+        try(var query=statement("SELECT sequence FROM tk_change WHERE owner_id=? AND entity_type NOT IN "+excluded+" ORDER BY sequence DESC FETCH FIRST 1 ROWS ONLY",owner());var rows=query.executeQuery()){
+            return rows.next()?rows.getLong(1):revision();
+        }catch(SQLException failure){throw databaseFailure(failure);}
+    }
+    private record PlannedRevision(String owner,String secret,String generation,long revision) { }
+    private record PlannedTask(UUID id,String scheduled,String due) {
+        boolean inRange(String from,String to){return matches(scheduled,from,to)||matches(due,from,to);}
+        private static boolean matches(String value,String from,String to){
+            return value!=null&&value.compareTo(from)>=0&&value.compareTo(to)<0;
+        }
+    }
+    private final Map<PlannedRevision,List<PlannedTask>> plannedDates=Collections.synchronizedMap(new LinkedHashMap<>(16,0.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<PlannedRevision,List<PlannedTask>> eldest){return size()>16;}
+    });
+    /** Reuse a small, complete set of planned dates across adjacent calendar windows. */
+    List<JsonNode> plannedTaskRows(String from,String to,UUID after,int limit){
+        if(!current().readOnly())return null;
+        var revision=new PlannedRevision(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),collectionRevision("TASK"));
+        var dates=plannedDates.get(revision);
+        if(dates==null){
+            String scheduled=resourceField("scheduledDate"),due=resourceField("due","date");
+            String sql="SELECT id,"+scheduled+","+due+" FROM tk_resource WHERE owner_id=? AND entity_type='TASK' AND ("+scheduled+
+                    " IS NOT NULL OR "+due+" IS NOT NULL) AND COALESCE("+resourceField("deleted")+",'false')<>'true'"+
+                    " ORDER BY owner_id,entity_type,id FETCH FIRST 501 ROWS ONLY";
+            var selected=new ArrayList<PlannedTask>();
+            try(var query=statement(sql,owner());var rows=query.executeQuery()){
+                while(rows.next())selected.add(new PlannedTask(rows.getObject(1,UUID.class),rows.getString(2),rows.getString(3)));
+            }catch(SQLException failure){throw databaseFailure(failure);}
+            dates=List.copyOf(selected);plannedDates.put(revision,dates);
+        }
+        // A dense planning catalog still uses the original scoped SQL query.
+        if(dates.size()==501)return null;
+        var ids=dates.stream().filter(task->task.inRange(from,to)&&(after==null||task.id().toString().compareTo(after.toString())>0))
+                .limit(limit).map(PlannedTask::id).toList();
+        return resourcesByIds("TASK",ids);
+    }
+    List<JsonNode> scopedCollectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient){
+        if(!current().readOnly())return collectionRows(type,after,limit,condition,arguments,latestPerClient);
+        var key=new CollectionScope(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),collectionRevision(type),type,after,
+                limit,condition,List.copyOf(arguments),latestPerClient);
+        var ids=scopedPages.get(key);
+        if(ids!=null)return resourcesByIds(type,ids);
+        var rows=collectionRows(type,after,limit,condition,arguments,latestPerClient);
+        scopedPages.put(key,rows.stream().map(row->uuid(row.get("id"))).toList());
+        return rows;
+    }
+    List<JsonNode> collectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient) {
+        var params=new ArrayList<Object>();params.add(owner());params.add(type);params.addAll(arguments);
+        String columns="owner_id,entity_type,id,version,payload";
+        String where=" FROM tk_resource WHERE owner_id=? AND entity_type=?"+(condition.isEmpty()?"":" AND "+condition);
+        String selection="SELECT "+columns+where;
+        if(latestPerClient)selection="SELECT "+columns+" FROM (SELECT "+columns+",ROW_NUMBER() OVER (PARTITION BY "+resourceField("clientId")
+                +" ORDER BY "+resourceInstant("start")+" DESC,id) AS row_position"+where+") ranked WHERE row_position=1";
+        if(after!=null){selection+=" AND id>?";params.add(after);}
+        selection+=" ORDER BY owner_id,entity_type,id FETCH FIRST "+limit+" ROWS ONLY";
+        return selectedResources(type,selection,params);
+    }
+    private List<JsonNode> selectedResources(String type,String sql,List<Object> params) {
+        var result=new ArrayList<JsonNode>();
+        try(var query=statement(sql,params.toArray());var rows=query.executeQuery()) {
+            while(rows.next())result.add(checkedPayload(type,rows.getObject("id",UUID.class),rows.getLong("version"),rows.getString("payload")));
+            return List.copyOf(result);
+        }catch(SQLException failure){throw databaseFailure(failure);}
+    }
+    List<JsonNode> resourcesByIds(String type,List<UUID> ids) {
+        if(ids.isEmpty())return List.of();
+        String placeholders=String.join(",",Collections.nCopies(ids.size(),"?"));
+        return collectionRows(type,null,ids.size(),"id IN ("+placeholders+")",new ArrayList<>(ids),false);
+    }
+    List<JsonNode> overlappingResources(String type,Instant from,Instant to) {
+        return selectedResources(type,"SELECT id,version,payload FROM tk_resource WHERE owner_id=? AND entity_type=? AND "+overlappingResources(now().isAfter(from)),
+                List.of(owner(),type,instantKey(to),instantKey(from)));
+    }
+    List<Object> overlapArguments(Instant from,Instant to){return List.of(instantKey(to),instantKey(from));}
     public List<JsonNode> list(String type) {
         List<JsonNode> list = new ArrayList<>();
         try (var statement = statement("SELECT id,version,payload FROM tk_resource WHERE owner_id=? AND entity_type=? ORDER BY id",owner(),type); var rows = statement.executeQuery()) {
@@ -832,7 +937,7 @@ public class ServerStore {
             public Optional<WorkSession> find(WorkSessionId id) {return get("WORK_SESSION",id.value(),WorkSession.class);}
             public Optional<WorkSession> findOpenWorkSessionByOwner(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();
-                return all("WORK_SESSION",WorkSession.class).stream().filter(value -> value.end().isEmpty()).findFirst();
+                return scopedCollectionRows("WORK_SESSION",null,1,resourceField("end")+" IS NULL",List.of(),false).stream().map(value->(WorkSession)decode("WORK_SESSION",value)).findFirst();
             }
             public List<WorkSession> findWorkSessions(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();return all("WORK_SESSION",WorkSession.class);
@@ -849,8 +954,8 @@ public class ServerStore {
             public Optional<Activity> findOpenByOwner(OwnerId id) { check(); if (!owner().equals(id.value())) throw ApiFailure.notFound(); return active().map(node -> (Activity)decode("ACTIVITY",node)); }
             public List<Activity> findOverlapping(Instant from,Instant to,Optional<OwnerId> owner,Optional<TaskId> task) {
                 check(); if (owner.isPresent() && !boundOwner.equals(owner.get().value())) throw ApiFailure.notFound();
-                return all("ACTIVITY",Activity.class).stream().filter(value -> task.isEmpty() || task.get().equals(value.taskId()))
-                        .filter(value -> value.start().isBefore(to) && value.end().orElse(now()).isAfter(from)).toList();
+                return overlappingResources("ACTIVITY",from,to).stream().map(value->(Activity)decode("ACTIVITY",value))
+                        .filter(value -> task.isEmpty() || task.get().equals(value.taskId())).toList();
             }
             public boolean existsByTask(TaskId id) { check(); return related("task","TASK",id.value()); }
             public boolean existsByLabel(LabelId id) { check(); return related("label","LABEL",id.value()); }

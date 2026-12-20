@@ -158,14 +158,46 @@ class NoteTasksTest {
     }
     @Test void taskListSourceProjectionIsOptionalOwnedAndKeepsCanonicalValidators(){
         String title="List source "+UUID.randomUUID(),path=title+".md";
-        var created=given().header("Authorization","Bearer test-a").queryParam("path",path).header("If-None-Match","*").contentType("application/octet-stream").body(bytes("- [ ] "+title+"\n")).put("/api/v1/notes/files");assertEquals(201,created.statusCode());String entry=created.jsonPath().getString("id");
+        var created=given().header("Authorization","Bearer test-a").queryParam("path",path).header("If-None-Match","*").contentType("application/octet-stream").body(bytes("# Heading alias\n- [ ] "+title+"\n")).put("/api/v1/notes/files");assertEquals(201,created.statusCode());String entry=created.jsonPath().getString("id");
         var plain=given().header("Authorization","Bearer test-a").queryParam("q",title).get("/api/v1/tasks");assertEquals(200,plain.statusCode());String task=plain.jsonPath().getString("items[0].id");assertNull(plain.jsonPath().get("items[0].sourceNote"));
         String tag=given().header("Authorization","Bearer test-a").get("/api/v1/tasks/"+task).header("ETag");
-        var projected=given().header("Authorization","Bearer test-read").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks");assertEquals(200,projected.statusCode());assertEquals(entry,projected.jsonPath().getString("items[0].sourceNote.id"));assertEquals("MARKDOWN",projected.jsonPath().getString("items[0].sourceNote.kind"));
+        var projected=given().header("Authorization","Bearer test-read").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks");assertEquals(200,projected.statusCode());assertEquals(entry,projected.jsonPath().getString("items[0].sourceNote.id"));assertEquals("MARKDOWN",projected.jsonPath().getString("items[0].sourceNote.kind"));assertEquals("Heading alias",projected.jsonPath().getString("items[0].sourceNote.heading"));
+        var compact=given().header("Authorization","Bearer test-read").queryParam("q",title).queryParam("includeNoteSources",true).queryParam("compact",true).get("/api/v1/tasks");
+        assertEquals(200,compact.statusCode());assertEquals(entry,compact.jsonPath().getString("items[0].sourceNote.id"));assertFalse(compact.jsonPath().getMap("items[0]").containsKey("body"));assertNull(compact.jsonPath().get("items[0].sourceNote.heading"));
         assertEquals(tag,given().header("Authorization","Bearer test-a").get("/api/v1/tasks/"+task).header("ETag"));
         assertTrue(given().header("Authorization","Bearer test-b").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks").jsonPath().getList("items").isEmpty());
         assertEquals(400,given().header("Authorization","Bearer test-a").queryParam("includeNoteSources","maybe").get("/api/v1/tasks").statusCode());
         assertEquals(204,given().header("Authorization","Bearer test-a").header("If-Match",created.header("ETag")).delete("/api/v1/notes/entries/"+entry).statusCode());
         var trashed=given().header("Authorization","Bearer test-a").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks");assertEquals(200,trashed.statusCode());assertEquals(task,trashed.jsonPath().getString("items[0].id"));assertNull(trashed.jsonPath().get("items[0].sourceNote"));
     }
+    @Test void sourceProjectionDoesNotResolveUnrelatedPageOrigins(){
+        String prefix="Page origin "+UUID.randomUUID();
+        for(int index=0;index<2;index++){
+            String title=prefix+" "+index;
+            var created=given().header("Authorization","Bearer test-a").queryParam("path",title+".md").header("If-None-Match","*").contentType("application/octet-stream").body(bytes("- [ ] "+title+"\n")).put("/api/v1/notes/files");
+            assertEquals(201,created.statusCode());
+        }
+        var tasks=given().header("Authorization","Bearer test-a").queryParam("q",prefix).get("/api/v1/tasks").jsonPath().getList("items.id",String.class);
+        assertEquals(2,tasks.size());
+        // Mark the second page's document with a sentinel that would fail if
+        // decoded. The first page must resolve only its own note origin.
+        var unrelated=store.transaction("a",()->{
+            var link=store.find(NoteTasks.LINK,UUID.fromString(tasks.getLast())).orElseThrow();
+            UUID id=uuid(link.get("documentId"));
+            var original=(com.fasterxml.jackson.databind.node.ObjectNode)store.find(NoteTasks.DOCUMENT,id).orElseThrow();
+            store.update("UPDATE tk_resource SET payload=? WHERE owner_id=? AND entity_type=? AND id=?",original.deepCopy().put("ownerId","unrelated").toString(),"a",NoteTasks.DOCUMENT,id);
+            return original;
+        });
+        String cursor;
+        try{
+            var page=given().header("Authorization","Bearer test-read").queryParam("q",prefix).queryParam("includeNoteSources",true).queryParam("limit",1).get("/api/v1/tasks");
+            assertEquals(200,page.statusCode());assertEquals(tasks.getFirst(),page.jsonPath().getString("items[0].id"));assertNotNull(page.jsonPath().getString("items[0].sourceNote.id"));
+            cursor=page.jsonPath().getString("nextCursor");assertNotNull(cursor);
+        }finally{
+            store.transaction("a",()->{store.update("UPDATE tk_resource SET payload=? WHERE owner_id=? AND entity_type=? AND id=?",unrelated.toString(),"a",NoteTasks.DOCUMENT,uuid(unrelated.get("id")));return null;});
+        }
+        var page=given().header("Authorization","Bearer test-a").queryParam("q",prefix).queryParam("includeNoteSources",true).queryParam("limit",1).queryParam("cursor",cursor).get("/api/v1/tasks");
+        assertEquals(200,page.statusCode());assertEquals(tasks.getLast(),page.jsonPath().getString("items[0].id"));assertNotNull(page.jsonPath().getString("items[0].sourceNote.id"));assertNull(page.jsonPath().getString("nextCursor"));
+    }
+
 }

@@ -103,8 +103,10 @@ export class TasksView {
     finally{if(session===this.session&&this.bulk===operation){await this.callbacks.onChanged();if(session===this.session&&this.bulk===operation){this.bulk=null;this.paint();this.controls();}}}
   }
   controls(){
+    const awaitingCatalog=!!(this.visible&&this.data?.scope&&!this.data.scope.allTasks);
+    this.list.inert=awaitingCatalog;
     this.create.disabled=!this.writable||!!this.bulk;this.refresh.disabled=!this.session||this.loading||!!this.bulk;this.edit.disabled=this.remove.disabled=this.track.disabled=!this.writable||!!this.bulk;
-    this.completeVisible.disabled=!this.writable||this.loading||!!this.bulk||!!this.pending.size||!this.completable().length;
+    this.completeVisible.disabled=!this.writable||this.loading||awaitingCatalog||!!this.bulk||!!this.pending.size||!this.completable().length;
     const row=this.rows?.find(row=>row.key===this.detailKey),active=row?.source==='task'&&this.data?.active?.data?.taskId===row.id,label=t(active?'ui.stop_tracking':'ui.start_tracking');this.track.hidden=row?.source!=='task';
     const completionPending=this.pending.has(this.detailKey);
     this.detailCompletion.disabled=!this.writable||!!this.bulk||row?.source!=='task'||completionPending;
@@ -112,15 +114,16 @@ export class TasksView {
     if(row)this.detailStatus.textContent=t('tasks.status.'+row.status);
     if(this.track.getAttribute('aria-label')!==label)iconButton(this.track,active?'stop':'start',label);
     for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);entry.checkbox.disabled=!this.writable||!!this.bulk||row?.source!=='task'||this.pending.has(key);}
-    this.list.setAttribute('aria-busy',String(!!this.loading));if(this.loading){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
+    const busy=!!this.loading||awaitingCatalog;
+    this.list.setAttribute('aria-busy',String(!!busy));if(busy){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
   }
   navigationState(open){this.sidebarActions.setExpanded('left',open);}
   update(data,connected,session,writable){
     if(this.session&&session!==this.session)this.reset();const changed=this.data?.revision!==data.revision||this.data?.profile.data.zoneId!==data.profile.data.zoneId;
-    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||this.catalogZone!==data.profile.data.zoneId))void this.load();
+    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||!this.loading&&this.catalogZone!==data.profile.data.zoneId))void this.load();
   }
   show(){this.visible=true;this.paint();void this.load();this.timer??=setInterval(()=>{this.paint();void this.load();},30000);}
-  hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}
+  hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;++this.detailGeneration;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}
   reset(){this.hide();this.bulk=null;this.bulkTargets=null;this.sidebarActions.reset();this.data=null;this.session=null;this.writable=false;this.sourceTasks=[];this.catalogZone=null;this.rows=[];this.selection={kind:'smart',value:'all'};this.hideCompleted.checked=true;this.pending.clear();this.filterButtons.clear();this.rowElements.clear();this.clientBranches.clear();for(const {folder,group} of Object.values(this.folders)){folder.open=true;group.replaceChildren();}this.list.replaceChildren();this.detailBody.replaceChildren();this.detailTitle.textContent='';this.detailKey=null;this.error.hidden=this.warning.hidden=true;this.count.textContent='';this.listTitle.textContent=t('tasks.all');this.error.textContent='';this.visibleLimit=50;this.more.hidden=true;this.controls();}
   async load(){
     if(!this.visible||!this.session||!this.root.offsetParent)return;if(this.loading){this.reloadRequested=true;return;}const session=this.session,current=++this.generation,zone=this.data.profile.data.zoneId;this.controller=new AbortController();const signal=this.controller.signal;this.loading=true;this.controls();
@@ -181,7 +184,12 @@ export class TasksView {
     });
   }
   paint(){
-    if(!this.data)return;const today=dateInZone(Date.now(),this.data.profile.data.zoneId),collator=new Intl.Collator(getLocale(),{numeric:true,sensitivity:'base'});this.rows=taskRows(this.data,this.catalogZone===this.data.profile.data.zoneId?this.sourceTasks:[]);
+    if(!this.data)return;
+    this.rows=taskRows(this.data,this.catalogZone===this.data.profile.data.zoneId?this.sourceTasks:[]);
+    // A task detail can open from Today using its bounded task projection.
+    // Keep the full Tasks navigation and selection until that workspace loads.
+    if(!this.visible||this.data.scope&&!this.data.scope.allTasks){this.controls();return;}
+    const today=dateInZone(Date.now(),this.data.profile.data.zoneId),collator=new Intl.Collator(getLocale(),{numeric:true,sensitivity:'base'});
     const smart=[['today','tasks.today'],['all','tasks.all'],['critical','tasks.critical']].map(([value,label])=>({kind:'smart',value,label:t(label)}));
     const projectsByClient=new Map();
     for(const project of this.data.projects){
@@ -204,8 +212,12 @@ export class TasksView {
     visible.slice(0,this.visibleLimit).forEach((row,index)=>{
       visibleKeys.add(row.key);let entry=this.rowElements.get(row.key);
       if(!entry){const item=node('li'),open=button('',()=>this.open(row.key)),title=node('span',undefined,'tasks-task-title'),context=node('span',undefined,'tasks-context'),timing=node('span',undefined,'tasks-timing'),status=node('span',undefined,'tasks-status'),checkbox=node('input',undefined,'form-check-input');checkbox.type='checkbox';checkbox.addEventListener('change',()=>void this.complete(row.key,checkbox.checked));open.className='tasks-open';open.append(title,context,timing,status);item.append(checkbox,open);item.dataset.taskKey=row.key;entry={item,button:open,title,context,timing,status,checkbox};this.rowElements.set(row.key,entry);}
-      entry.button.setAttribute('aria-label',t('tasks.open',{title:row.title}));if(entry.renderedTitle!==row.title){entry.title.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));entry.renderedTitle=row.title;}
-      entry.checkbox.setAttribute('aria-label',t('tasks.completion',{title:row.title}));entry.checkbox.checked=['COMPLETED','CANCELLED'].includes(row.status);
+      entry.button.setAttribute('aria-label',t('tasks.open',{title:row.title}));if(entry.renderedTitle!==row.title){
+        if(/^[\p{L}][\p{L}\p{N} .]*$/u.test(row.title))entry.title.textContent=row.title;
+        else entry.title.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));
+        entry.renderedTitle=row.title;
+      }
+      entry.checkbox.setAttribute('aria-label',t('tasks.completion',{title:row.title}));if(!this.pending.has(row.key))entry.checkbox.checked=['COMPLETED','CANCELLED'].includes(row.status);
       const client=this.data.clients.find(item=>item.id===row.clientId);
       const swatch=clientSwatch(client),glyph=projectIcon(row.project);
       entry.context.replaceChildren(client?.name||t('ui.unassigned'));
@@ -222,8 +234,8 @@ export class TasksView {
     this.tick(instantNanos(this.data.report.generatedAt));this.controls();
   }
   tick(asOf){
-    if(!this.visible||!this.data)return;const active=this.data.active.data;
-    for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key),tracking=row?.source==='task'&&active?.taskId===row.id;entry.item.dataset.tracking=String(!!tracking);entry.item.classList.toggle('is-tracking',!!tracking);entry.status.textContent=tracking?t('tasks.tracking',{duration:nanosText(asOf>instantNanos(active.start)?asOf-instantNanos(active.start):0n)}):t('tasks.status.'+row.status);}
+    if(!this.visible||!this.data||this.data.scope&&!this.data.scope.allTasks)return;const active=this.data.active.data;
+    for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);if(!row)continue;const tracking=row.source==='task'&&active?.taskId===row.id;entry.item.dataset.tracking=String(!!tracking);entry.item.classList.toggle('is-tracking',!!tracking);entry.status.textContent=tracking?t('tasks.tracking',{duration:nanosText(asOf>instantNanos(active.start)?asOf-instantNanos(active.start):0n)}):t('tasks.status.'+row.status);}
   }
   async openSource(id,originElement){
     const session=this.session;try{const reply=await session.request('/tasks/'+id+'/note');if(session!==this.session)return;document.dispatchEvent(new CustomEvent(vaultNoteNavigation,{cancelable:true,detail:{entry:reply.data,popup:true,guards:[()=>session===this.session],leave:[],originElement}}));}
@@ -244,8 +256,25 @@ export class TasksView {
   clearDetailImages(){for(const image of this.detailImages)image.destroy();this.detailImages=[];}
   openTask(id,origin){if(!this.session||!this.data)return;this.paint();return this.open('task:'+id,origin);}
   async open(key,origin=this.rowElements.get(key)?.button){
-    const row=this.rows.find(value=>value.key===key);if(!row)return;
-    const session=this.session,current=++this.detailGeneration;this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
+    let row=this.rows.find(value=>value.key===key);if(!row)return;
+    const session=this.session,current=++this.detailGeneration;
+    this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;
+    this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));
+    this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
+    this.edit.hidden=this.remove.hidden=row.source!=='task';this.controls();
+    if(!this.detail.open)this.detail.showModal();
+    if(row.source==='task'&&!Object.hasOwn(row.record,'body')){
+      this.detailBody.append(node('p',t('tasks.loading'),'hint'));
+      try{
+        const reply=await session.request('/tasks/'+row.id);
+        if(session!==this.session||current!==this.detailGeneration||!this.detail.open)return;
+        row=taskRows({...this.data,tasks:[{...reply.data,sourceNote:row.record.sourceNote}]})[0];
+      }catch(error){
+        if(session===this.session&&current===this.detailGeneration&&this.detail.open){this.detailBody.replaceChildren();this.detailError.textContent=error.message;this.detailError.hidden=false;if(error.status===401)this.callbacks.onUnauthorized?.(error);}
+        return;
+      }
+      this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();
+    }
     const resources=vaultEditorResources(()=>session===this.session&&current===this.detailGeneration?session:null,()=>row.record.sourceNote?.path||'task.md');
     const image=(reference,alt)=>{if(!resources.allowsAsset(reference))return node('span',alt);const preview=resources.image(reference,alt);this.detailImages.push(preview);return preview.dom;};
     const fields=node('dl',undefined,'task-metadata'),add=(label,text,marker)=>{
@@ -272,7 +301,7 @@ export class TasksView {
     if(row.source==='task')this.providerContext(row.record);
     const body=row.source==='calendar'?row.record.description:row.record.body?.content||'';
     if(body){const text=node('div',undefined,'task-markdown-body');text.append(row.source==='calendar'?calendarDescription(body):row.record.body?.format==='HTML'?calendarDescription(body,{image}):renderMarkdown(body,{image}));this.detailBody.append(text);}
-    this.edit.hidden=this.remove.hidden=row.source!=='task';this.controls();this.detail.showModal();
+    this.controls();
     if(row.source==='task'){
       try{
         const reply=await session.request('/tasks/'+row.id+'/note');if(session!==this.session||current!==this.detailGeneration||!this.detail.open)return;

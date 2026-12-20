@@ -527,8 +527,8 @@ public class TimekeeperResource {
     @GET @Path("/{collection}") public Response list(@PathParam("collection") String collection) {
         String type=ContractInputs.type(collection);var query=uri.getQueryParameters();
         if(type.equals("ACTIVITY")) ContractInputs.queries(query,"from","to","taskId","projectId","labelId","limit","cursor");
-        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","limit","cursor");
-        else if(type.equals("WORK_SESSION")) ContractInputs.queries(query,"q","clientId","projectId","labelId","limit","cursor");
+        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","compact","ids","plannedFrom","plannedTo","limit","cursor");
+        else if(type.equals("WORK_SESSION")) ContractInputs.queries(query,"q","clientId","projectId","labelId","from","to","latestPerClient","limit","cursor");
         else if(type.equals("PROJECT")) ContractInputs.queries(query,"q","clientId","limit","cursor");
         else if(type.equals("TASK_LIST")) ContractInputs.queries(query,"q","connectionId","limit","cursor");
         else if(type.equals("TASK_SECTION")) ContractInputs.queries(query,"q","listId","limit","cursor");
@@ -539,39 +539,136 @@ public class TimekeeperResource {
         Supplier<ApiReplies> work=() -> {
             boolean noteSources=type.equals("TASK")&&query.containsKey("includeNoteSources");
             if(noteSources&&!Set.of("true","false").contains(query.getFirst("includeNoteSources")))throw ApiFailure.badRequest();
-            var origins=noteSources&&query.getFirst("includeNoteSources").equals("true")?new NoteTasks(store).origins():Map.<String,ObjectNode>of();
-            validateFilters(query,type.equals("ACTIVITY"));List<JsonNode> values;
-            if(type.equals("ACTIVITY")) values=activities(query).stream().map(value -> (JsonNode)resourceSnapshot(value)).toList();
-            else values=store.list(type).stream().filter(value -> {
-                if(type.equals("TASK_TOMBSTONE")) return true;
-                if(!value.path(Set.of("WORK_SESSION","TASK").contains(type) ? "summary" : type.equals("TASK_SYNC_CURSOR") ? "mode" : "name").asText().toLowerCase(Locale.ROOT).contains(q)) return false;
-                if(query.containsKey("clientId") && !value.path("clientId").asText().equals(ContractInputs.pathId(query.getFirst("clientId")).toString())) return false;
-                if(query.containsKey("connectionId") && !value.path("connectionId").asText().equals(ContractInputs.pathId(query.getFirst("connectionId")).toString())) return false;
-                if(type.equals("TASK_SYNC_CURSOR") && query.containsKey("listId") && !value.path("listId").asText().equals(ContractInputs.pathId(query.getFirst("listId")).toString())) return false;
-                if(type.equals("TASK_SECTION") && query.containsKey("listId") && !value.path("taskListId").asText().equals(ContractInputs.pathId(query.getFirst("listId")).toString())) return false;
-                if(query.containsKey("labelId") && !labels(value.path("labelIds")).contains(new LabelId(ContractInputs.pathId(query.getFirst("labelId"))))) return false;
-                if(type.equals("WORK_SESSION") && query.containsKey("projectId") && !value.path("projectId").asText().equals(ContractInputs.pathId(query.getFirst("projectId")).toString())) return false;
-                if(type.equals("TASK")) {
-                    if(value.path("deleted").asBoolean())return false;
-                    if(query.containsKey("projectId") && !value.get("projectId").asText().equals(ContractInputs.pathId(query.getFirst("projectId")).toString())) return false;
-                    if(query.containsKey("parentTaskId") && !value.get("parentTaskId").asText().equals(ContractInputs.pathId(query.getFirst("parentTaskId")).toString())) return false;
-                    if(query.containsKey("unassigned")) {String flag=query.getFirst("unassigned");if(!Set.of("true","false").contains(flag)) throw ApiFailure.badRequest();if(flag.equals("true") && !value.get("projectId").isNull()) return false;}
-                }return true;
-            }).sorted(Comparator.comparing(value -> value.get("id").asText())).toList();
-            if(!origins.isEmpty())values=values.stream().map(value->{var source=origins.get(value.path("id").asText());if(source==null)return value;var enriched=((ObjectNode)value).deepCopy();enriched.set("sourceNote",source);return (JsonNode)enriched;}).toList();
+            String compact=query.getFirst("compact");
+            if(compact!=null&&!Set.of("true","false").contains(compact))throw ApiFailure.badRequest();
+            validateFilters(query,type.equals("ACTIVITY"));
             ObjectNode filters=object();query.forEach((name,entries) -> {
                 if(Set.of("limit","cursor").contains(name) || (name.equals("q") && q.isEmpty()) || (name.equals("unassigned") && entries.getFirst().equals("false"))) return;
                 String value=entries.getFirst();
                 if(name.endsWith("Id")) value=ContractInputs.pathId(value).toString();
+                if(name.equals("ids"))value=hash(String.join(",",taskIds(value).stream().map(UUID::toString).toList()));
                 if(name.equals("from") || name.equals("to")) value=ContractInputs.instant(value).toString();
                 filters.put(name,name.equals("q") ? q : value);
             });
-            return json(pages.page(type,values,canonical(filters),limit,query.getFirst("cursor")));
+            if(type.equals("ACTIVITY")) {
+                var values=activities(query).stream().map(value -> (JsonNode)resourceSnapshot(value)).toList();
+                return json(pages.page(type,values,canonical(filters),limit,query.getFirst("cursor")));
+            }
+            var result=pages.page(type,canonical(filters),limit,query.getFirst("cursor"),(after,count)->collectionPage(type,query,q,after,count));
+            if(noteSources&&query.getFirst("includeNoteSources").equals("true")) {
+                var items=(com.fasterxml.jackson.databind.node.ArrayNode)result.get("items");
+                var ids=new ArrayList<UUID>();items.forEach(item->ids.add(uuid(item.get("id"))));
+                var origins=new NoteTasks(store).origins(ids,"true".equals(compact));
+                for(int index=0;index<items.size();index++) {
+                    var item=items.get(index);var source=origins.get(item.path("id").asText());
+                    if(source!=null)items.set(index,((ObjectNode)item).deepCopy().set("sourceNote",source));
+                }
+            }
+            if("true".equals(compact)) {
+                var items=(com.fasterxml.jackson.databind.node.ArrayNode)result.get("items");
+                for(int index=0;index<items.size();index++)items.set(index,compactTask(items.get(index)));
+            }
+            return json(result);
         };
         if(type.equals("ACTIVITY"))return readActivities(work);
         if(type.equals("TASK")&&"true".equals(query.getFirst("includeNoteSources")))
             return store.authenticatedReadSnapshot(identity,()->new NoteTasks(store).originsReady(),()->work.get().response());
         return read(work);
+    }
+    /** The task browser needs assignments, planning and presentation, but loads documents on demand. */
+    private ObjectNode compactTask(JsonNode task){
+        var summary=object();
+        for(String field:List.of("id","ownerId","version","summary","status","projectId","parentTaskId","clientId",
+                "url","scheduledDate","start","due","urgent","sourceNote")) {
+            var value=task.get(field);
+            if(value!=null&&!value.isNull()&&(!field.equals("urgent")||value.asBoolean()))summary.set(field,value);
+        }
+        var references=task.path("externalReferences");
+        if(!references.isEmpty())summary.set("externalReferences",references);
+        if(task.path("recurrence").hasNonNull("series"))summary.set("recurrence",task.get("recurrence"));
+        return summary;
+    }
+    private List<JsonNode> collectionPage(String type,MultivaluedMap<String,String> query,String q,UUID after,int count) {
+        var conditions=new ArrayList<String>();var arguments=new ArrayList<Object>();
+        for(String name:List.of("clientId","projectId","parentTaskId","connectionId","listId"))if(query.containsKey(name)){
+            String field=type.equals("TASK_SECTION")&&name.equals("listId")?"taskListId":name;
+            conditions.add(store.resourceField(field)+"=?");arguments.add(ContractInputs.pathId(query.getFirst(name)).toString());
+        }
+        if(type.equals("TASK")){
+            conditions.add("COALESCE("+store.resourceField("deleted")+",'false')<>'true'");
+            if("true".equals(query.getFirst("unassigned")))conditions.add(store.resourceField("projectId")+" IS NULL");
+            if(query.containsKey("ids")){
+                var ids=taskIds(query.getFirst("ids"));
+                conditions.add("id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")");
+                arguments.addAll(ids);
+            }
+            if(query.containsKey("plannedFrom")||query.containsKey("plannedTo")){
+                LocalDate from=plannedDate(query.getFirst("plannedFrom")),to=plannedDate(query.getFirst("plannedTo"));
+                if(!to.isAfter(from))throw ApiFailure.validation();
+                String scheduled=store.resourceField("scheduledDate"),due=store.resourceField("due","date");
+                conditions.add("(("+scheduled+">=? AND "+scheduled+"<?) OR ("+due+">=? AND "+due+"<?))");
+                arguments.addAll(List.of(from.toString(),to.toString(),from.toString(),to.toString()));
+            }
+        }
+        boolean latest=false;
+        if(type.equals("WORK_SESSION")){
+            if(query.containsKey("from")||query.containsKey("to")){
+                Instant from=ContractInputs.instant(query.getFirst("from")),to=ContractInputs.instant(query.getFirst("to"));
+                if(!to.isAfter(from))throw ApiFailure.validation();
+                conditions.add(store.overlappingResources(true));arguments.addAll(store.overlapArguments(from,to));
+            }
+            if(query.containsKey("latestPerClient")){
+                String flag=query.getFirst("latestPerClient");if(!Set.of("true","false").contains(flag))throw ApiFailure.badRequest();latest=flag.equals("true");
+                if(latest&&(!q.isEmpty()||query.containsKey("labelId")))throw ApiFailure.badRequest();
+            }
+        }
+        if(query.containsKey("labelId")){
+            conditions.add("EXISTS (SELECT 1 FROM tk_relation link WHERE link.owner_id=tk_resource.owner_id AND link.from_type=tk_resource.entity_type AND link.from_id=tk_resource.id AND link.kind='label' AND link.to_type='LABEL' AND link.to_id=?)");
+            arguments.add(ContractInputs.pathId(query.getFirst("labelId")));
+        }
+        String condition=String.join(" AND ",conditions);
+        if(q.isEmpty()||type.equals("TASK_TOMBSTONE")){
+            if(type.equals("TASK")&&"true".equals(query.getFirst("compact"))&&Set.of("compact","includeNoteSources","limit","cursor","q").containsAll(query.keySet())){
+                // Decode each bounded page once instead of extracting deleted from every JSON payload in SQL.
+                var rows=store.collectionRows(type,after,count,"",List.of(),false);
+                var matches=new ArrayList<JsonNode>();
+                for(var row:rows)if(!row.path("deleted").asBoolean())matches.add(row);
+                if(rows.size()==count&&matches.size()<count){
+                    matches.addAll(store.collectionRows(type,uuid(rows.getLast().get("id")),count-matches.size(),condition,arguments,false));
+                }
+                return matches;
+            }
+            if(type.equals("TASK")&&query.containsKey("plannedFrom")&&Set.of("plannedFrom","plannedTo","includeNoteSources","compact","limit","cursor","q").containsAll(query.keySet())){
+                var planned=store.plannedTaskRows(query.getFirst("plannedFrom"),query.getFirst("plannedTo"),after,count);
+                if(planned!=null)return planned;
+            }
+            if(latest||query.containsKey("plannedFrom")||type.equals("WORK_SESSION")&&query.containsKey("from"))
+                return store.scopedCollectionRows(type,after,count,condition,arguments,latest);
+            return store.collectionRows(type,after,count,condition,arguments,latest);
+        }
+        // Retain Java's Unicode case folding and substring semantics for search.
+        // Sparse searches may scan several bounded batches, but only matching
+        // records through the next page are retained.
+        var matches=new ArrayList<JsonNode>();
+        String field=Set.of("WORK_SESSION","TASK").contains(type)?"summary":type.equals("TASK_SYNC_CURSOR")?"mode":"name";
+        while(matches.size()<count){
+            int batch=Math.max(count,128);
+            var rows=store.collectionRows(type,after,batch,condition,arguments,false);
+            for(var row:rows)if(row.path(field).asText().toLowerCase(Locale.ROOT).contains(q)){
+                matches.add(row);if(matches.size()==count)return matches;
+            }
+            if(rows.size()<batch)return matches;
+            after=uuid(rows.getLast().get("id"));
+        }
+        return matches;
+    }
+    private List<UUID> taskIds(String value){
+        String[] ids=value.split(",",-1);if(ids.length>50)throw ApiFailure.badRequest();
+        return Arrays.stream(ids).map(ContractInputs::pathId).distinct().sorted(Comparator.comparing(UUID::toString)).toList();
+    }
+    private LocalDate plannedDate(String value){
+        try{if(value==null||!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))throw ApiFailure.badRequest();return LocalDate.parse(value);}
+        catch(java.time.DateTimeException failure){throw ApiFailure.badRequest();}
     }
     private void validateFilters(MultivaluedMap<String,String> query){validateFilters(query,false);}
     private void validateFilters(MultivaluedMap<String,String> query,boolean history) {

@@ -74,6 +74,7 @@ test('native mobile swipes preserve taps, vertical scrolling and horizontal tabl
   try {
     session=await (await api('POST','/work-sessions',{clientId:client.id,summary:'Swipe must not edit',start:'2025-12-10T09:00:00Z',end:'2025-12-10T15:00:00Z'})).json();
     await signIn(page);const month=page.locator('#track-month');await month.fill('2025-12');
+    await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
     const cdp=await context.newCDPSession(page);
     async function nativeSwipe(locator,dx,dy=0) {
       await locator.scrollIntoViewIfNeeded();
@@ -87,11 +88,11 @@ test('native mobile swipes preserve taps, vertical scrolling and horizontal tabl
     }
     const entry=page.locator(`[data-track-date="2025-12-10"] [data-track-daily-client="${client.id}"]`);
     await nativeSwipe(entry,-100);await expect(month).toHaveValue('2026-01');await expect(page.locator('#editor')).not.toBeVisible();
-    await month.fill('2025-12');await entry.tap();await expect(page.locator('#editor')).toBeVisible();await expect(page.getByLabel('Summary',{exact:true})).toHaveValue(session.summary);await page.locator('#cancel').tap();
+    await month.fill('2025-12');await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');await entry.tap();await expect(page.locator('#editor')).toBeVisible();await expect(page.getByLabel('Summary',{exact:true})).toHaveValue(session.summary);await page.locator('#cancel').tap();
     await page.evaluate(()=>scrollTo(0,0));
     await nativeSwipe(page.locator('#track-calendar'),0,-160);
     await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);await expect(month).toHaveValue('2025-12');
-    await page.locator('[data-tab=calendar]').tap();await page.locator('#calendar-date').fill('2025-12-10');await expect(page.locator('.calendar-session').first()).toBeAttached();
+    await page.locator('[data-tab=calendar]').tap();await page.locator('#calendar-date').fill('2025-12-10');await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');await expect(page.locator('.calendar-session').first()).toBeAttached();
     const table=page.locator('.calendar-scroll'),before=await page.locator('#calendar-date').inputValue();
     await nativeSwipe(table,-140);
     await expect.poll(()=>table.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);await expect(page.locator('#calendar-date')).toHaveValue(before);
