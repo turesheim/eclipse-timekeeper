@@ -453,9 +453,17 @@ public class ServerStore {
     private final Map<CollectionScope,List<UUID>> scopedPages=Collections.synchronizedMap(new LinkedHashMap<>(64,0.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<CollectionScope,List<UUID>> eldest){return size()>64;}
     });
+    private long collectionRevision(String type){
+        // Plain note changes cannot affect either result. Note source changes
+        // can affect task membership, but never work-session membership.
+        String excluded=type.equals("WORK_SESSION")?"('PROFILE_NOTES','PROFILE_NOTE_SRC')":"('PROFILE_NOTES')";
+        try(var query=statement("SELECT sequence FROM tk_change WHERE owner_id=? AND entity_type NOT IN "+excluded+" ORDER BY sequence DESC FETCH FIRST 1 ROWS ONLY",owner());var rows=query.executeQuery()){
+            return rows.next()?rows.getLong(1):revision();
+        }catch(SQLException failure){throw databaseFailure(failure);}
+    }
     List<JsonNode> scopedCollectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient){
         if(!current().readOnly())return collectionRows(type,after,limit,condition,arguments,latestPerClient);
-        var key=new CollectionScope(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),revision(),type,after,
+        var key=new CollectionScope(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),collectionRevision(type),type,after,
                 limit,condition,List.copyOf(arguments),latestPerClient);
         var ids=scopedPages.get(key);
         if(ids!=null)return resourcesByIds(type,ids);
@@ -897,7 +905,7 @@ public class ServerStore {
             public Optional<WorkSession> find(WorkSessionId id) {return get("WORK_SESSION",id.value(),WorkSession.class);}
             public Optional<WorkSession> findOpenWorkSessionByOwner(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();
-                return collectionRows("WORK_SESSION",null,1,resourceField("end")+" IS NULL",List.of(),false).stream().map(value->(WorkSession)decode("WORK_SESSION",value)).findFirst();
+                return scopedCollectionRows("WORK_SESSION",null,1,resourceField("end")+" IS NULL",List.of(),false).stream().map(value->(WorkSession)decode("WORK_SESSION",value)).findFirst();
             }
             public List<WorkSession> findWorkSessions(OwnerId owner) {
                 check();if(!boundOwner.equals(owner.value())) throw ApiFailure.notFound();return all("WORK_SESSION",WorkSession.class);

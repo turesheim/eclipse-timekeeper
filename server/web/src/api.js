@@ -145,10 +145,10 @@ function decodeOwner(value) {
   } catch {throw new ApiError('UNAVAILABLE');}
 }
 export class Api {
-  #token;#csrf;#owner = null;#requests = new Set();#closed = false;#startupProfile = null;
+  #token;#csrf;#owner = null;#requests = new Set();#closed = false;#startupProfile = null;#sessionWindows = new Map();
   constructor(token = null, fetcher = (...args) => globalThis.fetch(...args), context = {}) {this.#token = token?.trim() ?? null;this.#csrf = context.csrf;this.#owner = context.ownerId ?? null;this.fetcher = fetcher;}
   get owner() {return this.#owner;}
-  close() {this.#closed = true;this.#token = '';this.#csrf = null;this.#startupProfile = null;for (const request of this.#requests) request.abort();}
+  close() {this.#closed = true;this.#token = '';this.#csrf = null;this.#startupProfile = null;this.#sessionWindows.clear();for (const request of this.#requests) request.abort();}
   async request(path, { method = 'GET', body, rawBody, etag, noneMatch, key, timeout = 15000, binary = false, emptyResponse = false, undo = false, signal, keepalive = false } = {}) {
     if (this.#closed) throw new ApiError('UNAUTHENTICATED', 401);
     if (rawBody !== undefined && (body !== undefined || !(rawBody instanceof Uint8Array || rawBody instanceof Blob))) throw new TypeError('Use one JSON or binary request body');
@@ -280,11 +280,17 @@ export class Api {
       const previous=retained.get(session.clientId);
       if(!previous||instantNanos(session.start)>instantNanos(previous.start)||session.start===previous.start&&session.id<previous.id)retained.set(session.clientId,session);
     }
+    const key=JSON.stringify(scope.sessions),cached=this.#sessionWindows.get(key);
+    const windowRead=scope.sessions?(revision!==null&&cached?.revision===revision?cached:this.page('/work-sessions',scope.sessions,options)):null;
     const [window,latest]=await Promise.all([
-      scope.sessions?this.page('/work-sessions',scope.sessions,options):null,
+      windowRead,
       retainedSessions?null:this.page('/work-sessions',{latestPerClient:true},options)
     ]);
     if(latest&&window&&window.revision!==latest.revision)throw new ApiError('BUSY');
+    if(window&&window.items.length<=500){
+      this.#sessionWindows.delete(key);this.#sessionWindows.set(key,window);
+      if(this.#sessionWindows.size>4)this.#sessionWindows.delete(this.#sessionWindows.keys().next().value);
+    }
     const items=[...new Map([...(window?.items??[]),...(latest?.items??retained.values())].map(value=>[value.id,value])).values()];
     return {items:items.sort((a,b)=>a.id.localeCompare(b.id)),revision:window?.revision??latest?.revision??revision};
   }

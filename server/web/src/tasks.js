@@ -112,12 +112,13 @@ export class TasksView {
     if(row)this.detailStatus.textContent=t('tasks.status.'+row.status);
     if(this.track.getAttribute('aria-label')!==label)iconButton(this.track,active?'stop':'start',label);
     for(const [key,entry]of this.rowElements){const row=this.rows.find(row=>row.key===key);entry.checkbox.disabled=!this.writable||!!this.bulk||row?.source!=='task'||this.pending.has(key);}
-    this.list.setAttribute('aria-busy',String(!!this.loading));if(this.loading){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
+    const busy=!!this.loading||this.visible&&this.data?.scope&&!this.data.scope.allTasks;
+    this.list.setAttribute('aria-busy',String(!!busy));if(busy){this.count.textContent=t('tasks.loading');this.empty.hidden=true;}
   }
   navigationState(open){this.sidebarActions.setExpanded('left',open);}
   update(data,connected,session,writable){
     if(this.session&&session!==this.session)this.reset();const changed=this.data?.revision!==data.revision||this.data?.profile.data.zoneId!==data.profile.data.zoneId;
-    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||this.catalogZone!==data.profile.data.zoneId))void this.load();
+    this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||!this.loading&&this.catalogZone!==data.profile.data.zoneId))void this.load();
   }
   show(){this.visible=true;this.paint();void this.load();this.timer??=setInterval(()=>{this.paint();void this.load();},30000);}
   hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;++this.detailGeneration;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}

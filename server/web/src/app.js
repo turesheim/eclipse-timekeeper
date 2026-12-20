@@ -170,7 +170,8 @@ function workspaceScope(zone) {
     // The raw stored deadline may be in another civil zone, up to two days
     // away. Today still applies its exact account-zone date predicate.
     planned={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
-    sessions=sessionWindow(date,addDays(date,1),zone);
+    const month=date.slice(0,7);
+    sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
   }else if(view==='track'){
     const month=track.month||dateInZone(Date.now(),zone).slice(0,7);
     sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
@@ -279,8 +280,8 @@ async function tab(name) {
   if (name === 'today') today.show();else today.hide();
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
+  if(name==='tasks')tasks.show();
   if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);await refreshPeriod();}
-  if(name==='tasks'&&session===api&&$('workspace').dataset.view===name)tasks.show();
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', async () => {
   const workspace = $('workspace'), returning = workspace.hidden;
