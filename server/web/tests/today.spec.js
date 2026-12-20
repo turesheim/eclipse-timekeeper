@@ -219,9 +219,10 @@ test('Today shows the selected journal, mini calendar, work sessions and importe
       await expect(await tooltipFor(sessionCard)).toContainText(new RegExp(client.name));await expect(await tooltipFor(eventCard)).toContainText(new RegExp(meetingTitle));
       await expect(eventCard.locator('.calendar-summary-time')).toBeVisible();
       await page.locator('[data-tab=track]').click();await page.getByLabel('Month',{exact:true}).fill('2025-05');
-      const calendarCard=page.locator(`[data-track-date="${date}"] [data-track-daily-client="${client.id}"]`);await expect(calendarCard).toBeAttached();
-      const calendarStyle=await cardStyle(calendarCard);expect(sessionStyle).toEqual(calendarStyle);expect(eventStyle).toEqual(calendarStyle);
-      await page.locator('[data-tab=today]').click();await expect(selectedJournal(page)).toHaveAttribute('data-date',date);
+      await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');
+      const calendarCard=page.locator(`[data-track-date="${date}"] [data-track-daily-client="${client.id}"]`);await expect(calendarCard).toBeVisible();
+      await expect.poll(()=>cardStyle(calendarCard)).toEqual(sessionStyle);expect(eventStyle).toEqual(sessionStyle);
+      await page.locator('[data-tab=today]').click();await expect(page.locator('#today-panel')).toBeVisible();await expect(page.locator('#workspace')).toHaveAttribute('aria-busy','false');await expect(selectedJournal(page)).toHaveAttribute('data-date',date);
     }
     for(const width of [1440,768]){
       await page.setViewportSize({width,height:1200});
