@@ -393,10 +393,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    { "$ref": "#/components/schemas/TaskPage" },
-                    { "$ref": "#/components/schemas/TaskListItemPage" }
-                  ]
+                  "$ref": "#/components/schemas/TaskCollectionPage"
                 }
               }
             },
@@ -23735,6 +23732,12 @@
           "status"
         ],
         "additionalProperties": false
+      },
+      "TaskCollectionPage": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/TaskPage" },
+          { "$ref": "#/components/schemas/TaskListItemPage" }
+        ]
       },
       "TaskListItemPage": {
         "type": "object",

@@ -1849,6 +1849,10 @@ class HttpAcceptance(unittest.TestCase):
             query = urlencode({k: reference[k] for k in ['providerId', 'repositoryId', 'externalId']})
             found, _ = self.call('GET', '/tasks/by-external-reference?' + query, owner=owner)
             self.assertEqual(linked['id'], found['id'])
+        compact, _ = self.call('GET', '/tasks?' + urlencode({'q': self.prefix, 'compact': 'true'}))
+        item = next(task for task in compact['items'] if task['id'] == self.task['id'])
+        self.assertEqual(self.task['summary'], item['summary'])
+        self.assertNotIn('body', item)
         before, _ = self.call('GET', '/tasks?' + urlencode({'q': self.prefix + ' rejected create'}))
         self.call('POST', '/tasks', body={'projectId': None, 'parentTaskId': None,
                   'summary': self.prefix + ' rejected create', 'url': None,
