@@ -249,7 +249,7 @@ export class Api {
     return {...snapshot,report:activity.data,workSessionReport:workSession?.data??null};
   }
   async workspaceTasks(scope, activities, active, revision, options, planned = null) {
-    if(!scope||scope.allTasks)return this.page('/tasks',{includeNoteSources:true},options);
+    if(!scope||scope.allTasks)return this.page('/tasks',{includeNoteSources:true,...(scope?.allTasks?{compact:true}:{})},options);
     const tasks=new Map(),requested=new Set();
     const receive=page=>{
       if(page.revision!==revision)throw new ApiError('BUSY');
@@ -271,7 +271,7 @@ export class Api {
     }
     return {items:[...tasks.values()].sort((a,b)=>a.id.localeCompare(b.id)),revision};
   }
-  async workspaceSessions(scope, options, retainedSessions = null) {
+  async workspaceSessions(scope, options, retainedSessions = null, revision = null) {
     if(!scope)return this.page('/work-sessions',{},options);
     // A change batch containing only task or note edits leaves the per-client
     // latest sessions valid. Keep that projection when navigating to a new window.
@@ -281,12 +281,12 @@ export class Api {
       if(!previous||instantNanos(session.start)>instantNanos(previous.start)||session.start===previous.start&&session.id<previous.id)retained.set(session.clientId,session);
     }
     const [window,latest]=await Promise.all([
-      this.page('/work-sessions',scope.sessions,options),
+      scope.sessions?this.page('/work-sessions',scope.sessions,options):null,
       retainedSessions?null:this.page('/work-sessions',{latestPerClient:true},options)
     ]);
-    if(latest&&window.revision!==latest.revision)throw new ApiError('BUSY');
-    const items=[...new Map([...window.items,...(latest?.items??retained.values())].map(value=>[value.id,value])).values()];
-    return {items:items.sort((a,b)=>a.id.localeCompare(b.id)),revision:window.revision};
+    if(latest&&window&&window.revision!==latest.revision)throw new ApiError('BUSY');
+    const items=[...new Map([...(window?.items??[]),...(latest?.items??retained.values())].map(value=>[value.id,value])).values()];
+    return {items:items.sort((a,b)=>a.id.localeCompare(b.id)),revision:window?.revision??latest?.revision??revision};
   }
   /** Reuse an owner-bound snapshot only through a fully understood change batch. */
   async refreshSnapshot(previous, range, {signal, scope:scopeForZone} = {}) {
@@ -307,17 +307,18 @@ export class Api {
       if(changes.items.some(item=>item.entityType!=='TASK'&&!notesOnly(item)))return null;
       const reloadTasks=taskScopeChanged||changes.items.some(item=>item.entityType==='TASK'||item.workspaceImpact==='NOTE_SOURCES');
       const revision=changes.nextSequence,session=previous.workSessionReport?.session;
+      const reloadReports=revision!==previous.revision;
       try {
         const [tasks,workSessions,activity,workSession]=await Promise.all([
           reloadTasks?this.workspaceTasks(scope,previous.activities,previous.active,revision,options):null,
-          sessionScopeChanged?this.workspaceSessions(scope,options,previous.workSessions):null,
-          this.activityReport(dates,previous.profile.data.zoneId,options),
-          session?this.request(`/work-sessions/${session.id}/report`,options):null
+          sessionScopeChanged?this.workspaceSessions(scope,options,previous.workSessions,revision):null,
+          reloadReports?this.activityReport(dates,previous.profile.data.zoneId,options):null,
+          reloadReports&&session?this.request(`/work-sessions/${session.id}/report`,options):null
         ]);
         // Every fresh projection must be at the head covered by the feed.
         // A concurrent commit can invalidate even a collection we planned to reuse.
-        if([activity.data,...(tasks?[tasks]:[]),...(workSessions?[workSessions]:[]),...(workSession?[workSession.data]:[])].some(value=>value.revision!==revision))continue;
-        return {...previous,scope,revision,tasks:tasks?.items??previous.tasks,workSessions:workSessions?.items??previous.workSessions,report:activity.data,workSessionReport:workSession?.data??null};
+        if([...(activity?[activity.data]:[]),...(tasks?[tasks]:[]),...(workSessions?[workSessions]:[]),...(workSession?[workSession.data]:[])].some(value=>value.revision!==revision))continue;
+        return {...previous,scope,revision,tasks:tasks?.items??previous.tasks,workSessions:workSessions?.items??previous.workSessions,report:activity?.data??previous.report,workSessionReport:reloadReports?workSession?.data??null:previous.workSessionReport};
       }catch(error){
         if(!['BUSY','CURSOR_EXPIRED'].includes(error.code)&&error.status!==404)throw error;
       }
@@ -339,7 +340,7 @@ export class Api {
           const dates = range(profile.data.zoneId),scope=scopeForZone?.(profile.data.zoneId)??null;
           const activitiesRead=this.page('/activities',{from:dates.from,to:dates.to},options),activeRead=this.request('/activities/active',options);
           const plannedRead=scope?.planned?this.page('/tasks',{...scope.planned,includeNoteSources:true},options):null;
-          const tasksRead=!scope||scope.allTasks?this.page('/tasks',{includeNoteSources:true},options):
+          const tasksRead=!scope||scope.allTasks?this.workspaceTasks(scope,[],null,null,options):
             Promise.all([activitiesRead,activeRead,plannedRead]).then(([activities,active,planned])=>this.workspaceTasks(scope,activities.items,active,activities.revision,options,planned));
           const [clients,projects,tasks,labels,workSessions,activeWorkSession,activities,active,report,focusAreas] = await Promise.all([
             this.page('/clients',{},options),this.page('/projects',{},options),tasksRead,this.page('/labels',{},options),

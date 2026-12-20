@@ -47,6 +47,13 @@ class CollectionPaginationTest {
         assertEquals(400,get("test-a","/tasks",Map.of("cursor",cursor,"q","Pagination fixture")).statusCode());
         assertEquals(expected.subList(0,3),ids(get("test-read","/tasks",Map.of("plannedFrom","2026-05-04","plannedTo","2026-05-05"))));
         assertTrue(ids(get("test-a","/tasks",Map.of("plannedFrom","2026-05-05","plannedTo","2026-05-06"))).isEmpty());
+        var compact=get("test-read","/tasks",Map.of("compact",true,"limit",500));
+        assertEquals(expected.subList(0,500),ids(compact));
+        assertFalse(compact.jsonPath().getMap("items[0]").containsKey("body"));
+        assertEquals("Pagination fixture 0",compact.jsonPath().getString("items[0].summary"));
+        assertEquals(expected.subList(500,525),ids(get("test-read","/tasks",Map.of("compact",true,"limit",500,"cursor",compact.jsonPath().getString("nextCursor")))));
+        assertEquals(400,get("test-a","/tasks",Map.of("compact",true,"cursor",cursor)).statusCode());
+        assertEquals(400,get("test-a","/tasks",Map.of("compact","invalid")).statusCode());
         var selected=List.of(expected.getFirst(),expected.getLast());String requested=String.join(",",selected);
         assertEquals(selected,ids(get("test-read","/tasks",Map.of("ids",requested))));
         assertTrue(ids(get("test-b","/tasks",Map.of("ids",requested))).isEmpty());
@@ -94,5 +101,10 @@ class CollectionPaginationTest {
         assertEquals(400,get("test-a","/work-sessions",Map.of("from",from)).statusCode());
         assertEquals(422,get("test-a","/work-sessions",Map.of("from",to,"to",from)).statusCode());
         assertEquals(running,get("test-a","/work-sessions/active",Map.of()).jsonPath().getString("id"));
+        var window=Map.of("from",from,"to",to);
+        assertEquals(found,ids(get("test-a","/work-sessions",window)));
+        assertEquals(found,ids(get("test-read","/work-sessions",window)));
+        String added=session(client,"2025-10-26T10:00:00Z","2025-10-26T11:00:00Z");
+        assertTrue(ids(get("test-a","/work-sessions",window)).contains(added));
     }
 }

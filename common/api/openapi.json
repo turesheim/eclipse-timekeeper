@@ -393,7 +393,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskPage"
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/TaskPage" },
+                    { "$ref": "#/components/schemas/TaskListItemPage" }
+                  ]
                 }
               }
             },
@@ -494,6 +497,12 @@
             "in": "query",
             "schema": { "type": "string", "format": "date" },
             "description": "Exclusive end of the stored civil-date window, strictly after plannedFrom."
+          },
+          {
+            "name": "compact",
+            "in": "query",
+            "schema": { "type": "boolean", "default": false },
+            "description": "Return a TaskListItemPage with list presentation, assignments and planning; omit task documents and other detail fields."
           }
         ]
       },
@@ -23584,6 +23593,156 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Task"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "revision"
+        ],
+        "additionalProperties": true
+      },
+      "TaskListItem": {
+        "type": "object",
+        "description": "Compact task list item. Optional fields with no value are omitted. Read the individual task for its complete document.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "ownerId": {
+            "$ref": "#/components/schemas/OwnerId"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TaskSummary"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentTaskId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clientId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional direct business client for a task without a project. Project tasks inherit their project client. Omitted on legacy writes to preserve the direct assignment."
+          },
+          "url": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Url"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduledDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Civil scheduled day without an implied time, deadline, or alert."
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "urgent": {
+            "type": "boolean"
+          },
+          "sourceNote": {
+            "$ref": "#/components/schemas/VaultEntry",
+            "readOnly": true,
+            "description": "Current source note, included only by listTasks with includeNoteSources=true. Absent when the task has no available source note."
+          },
+          "externalReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalReferenceSnapshot"
+            },
+            "uniqueItems": true
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/TaskRecurrence"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "version",
+          "summary",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "TaskListItemPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskListItem"
             }
           },
           "nextCursor": {

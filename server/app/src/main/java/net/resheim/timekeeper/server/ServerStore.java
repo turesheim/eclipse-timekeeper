@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Optional;
@@ -444,6 +446,22 @@ public class ServerStore {
     String overlappingResources(boolean includeRunning) {
         String start=resourceInstant("start"),end=resourceInstant("end");
         return start+" < ? AND ("+end+" > ?"+(includeRunning?" OR "+end+" IS NULL":"")+")";
+    }
+    private record CollectionScope(String owner,String secret,String generation,long revision,String type,UUID after,
+                                   int limit,String condition,List<Object> arguments,boolean latestPerClient) { }
+    // Only retain bounded page identities. Payloads are read from the current authenticated snapshot.
+    private final Map<CollectionScope,List<UUID>> scopedPages=Collections.synchronizedMap(new LinkedHashMap<>(64,0.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<CollectionScope,List<UUID>> eldest){return size()>64;}
+    });
+    List<JsonNode> scopedCollectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient){
+        if(!current().readOnly())return collectionRows(type,after,limit,condition,arguments,latestPerClient);
+        var key=new CollectionScope(owner(),HexFormat.of().formatHex(cursorSecret()),restoreGeneration(),revision(),type,after,
+                limit,condition,List.copyOf(arguments),latestPerClient);
+        var ids=scopedPages.get(key);
+        if(ids!=null)return resourcesByIds(type,ids);
+        var rows=collectionRows(type,after,limit,condition,arguments,latestPerClient);
+        scopedPages.put(key,rows.stream().map(row->uuid(row.get("id"))).toList());
+        return rows;
     }
     List<JsonNode> collectionRows(String type,UUID after,int limit,String condition,List<Object> arguments,boolean latestPerClient) {
         var params=new ArrayList<Object>();params.add(owner());params.add(type);params.addAll(arguments);

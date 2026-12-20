@@ -174,15 +174,17 @@ function workspaceScope(zone) {
   }else if(view==='track'){
     const month=track.month||dateInZone(Date.now(),zone).slice(0,7);
     sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
-  }else{
+  }else if(view==='calendar'){
     const week=weekRange($('week-date').value,zone);sessions={from:week.from,to:week.to};
+  }else{
+    sessions=snapshot?.profile.data.zoneId===zone?snapshot.scope?.sessions??null:null;
   }
+  if(view!=='today'&&view!=='tasks'&&snapshot?.profile.data.zoneId===zone)planned=snapshot.scope?.planned??null;
   return {sessions,planned,allTasks:view==='tasks'};
 }
 function refreshPeriod(){
   if(!snapshot||!api)return;
-  if(refreshing)return refresh().catch(()=>{});
-  if(JSON.stringify(snapshot.scope)!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId)))return refresh({selective:true}).catch(()=>{});
+  if(refreshing||JSON.stringify(snapshot.scope)!==JSON.stringify(workspaceScope(snapshot.profile.data.zoneId)))return refresh({selective:true,period:true}).catch(()=>{});
 }
 function selectWeek(date) {
   if (!date) return;
@@ -412,7 +414,7 @@ $('duration-format').addEventListener('change', () => {decimalHours = $('duratio
 $('collapse-activities').addEventListener('click', () => {activitiesCollapsed = true;collapsed.clear();if (snapshot) render();});
 $('expand-activities').addEventListener('click', () => {activitiesCollapsed = false;collapsed.clear();if (snapshot) render();});
 
-async function refresh({selective=false}={}) {
+async function refresh({selective=false,period=false}={}) {
   const session = api;
   if (!session) return;
   reportController?.abort();
@@ -420,7 +422,7 @@ async function refresh({selective=false}={}) {
     const reading=refreshing;
     // A late notification can refer to a revision that is already published.
     // Do not cancel a manual read unless a newer committed change is known.
-    if(selective&&!refreshIsSelective&&connected&&snapshot){
+    if(selective&&!period&&!refreshIsSelective&&connected&&snapshot){
       let changes;
       try{changes=await session.changes(snapshot.revision,{waitSeconds:0,limit:500});}
       catch(error){if(error.code!=='RESYNC_REQUIRED')throw error;selective=false;}
@@ -430,7 +432,7 @@ async function refresh({selective=false}={}) {
       if(!newer){await reading;return;}
     }
     reloadAgain = true;reloadFull ||= !selective;
-    if(!selective||!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
+    if(!selective||!period&&!refreshIsSelective&&connected&&snapshot)refreshController?.abort();
     await reading;return;
   }
   const pending = (async () => {
@@ -453,14 +455,15 @@ async function refresh({selective=false}={}) {
         throw error;
       } finally {if (refreshController === controller) refreshController = null;}
       if (session !== api) return;
-      if (date !== $('week-date').value || JSON.stringify(current.scope)!==JSON.stringify(workspaceScope(current.profile.data.zoneId))) {reloadAgain = true;reloadFull = true;current=null;}
+      if (date !== $('week-date').value || JSON.stringify(current.scope)!==JSON.stringify(workspaceScope(current.profile.data.zoneId))) reloadAgain = true;
       // Keep the completed candidate as the base for a queued notification.
       // The feed determines whether another collection read is necessary.
       if (reloadAgain) {selective=!reloadFull;continue;}
       if(current!==snapshot){
         window.timekeeperTypography?.receive(current.profile);
+        const previous=snapshot;
         acceptSnapshot(current);connected = true;
-        render();void refreshServerInfo(session);
+        render();if(!previous||previous.revision!==current.revision||!period)void refreshServerInfo(session);
       }
       setStatus(i18nText("ui.up_to_date"), 'ready');
     } while (reloadAgain && session === api);
@@ -473,7 +476,8 @@ async function refresh({selective=false}={}) {
   } finally {if (refreshing === pending) {refreshing = null;$('refresh').disabled = false;$('workspace').setAttribute('aria-busy', 'false');}}
 }
 function acceptSnapshot(current) {
-  snapshot = current;snapshotAt = performance.now();activeAsOf = instantNanos(current.report.generatedAt);
+  if(snapshot?.report!==current.report){snapshotAt = performance.now();activeAsOf = instantNanos(current.report.generatedAt);}
+  snapshot = current;
   if(openingAccount&&localeForPreference(current.profile.data.locale)===getLocale()){
     const date=dateInZone(Date.now(),current.profile.data.zoneId);
     if(current.dates.first===weekRange(date,current.profile.data.zoneId).first){

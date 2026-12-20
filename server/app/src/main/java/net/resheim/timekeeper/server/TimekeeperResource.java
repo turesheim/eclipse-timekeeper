@@ -527,7 +527,7 @@ public class TimekeeperResource {
     @GET @Path("/{collection}") public Response list(@PathParam("collection") String collection) {
         String type=ContractInputs.type(collection);var query=uri.getQueryParameters();
         if(type.equals("ACTIVITY")) ContractInputs.queries(query,"from","to","taskId","projectId","labelId","limit","cursor");
-        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","ids","plannedFrom","plannedTo","limit","cursor");
+        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","compact","ids","plannedFrom","plannedTo","limit","cursor");
         else if(type.equals("WORK_SESSION")) ContractInputs.queries(query,"q","clientId","projectId","labelId","from","to","latestPerClient","limit","cursor");
         else if(type.equals("PROJECT")) ContractInputs.queries(query,"q","clientId","limit","cursor");
         else if(type.equals("TASK_LIST")) ContractInputs.queries(query,"q","connectionId","limit","cursor");
@@ -539,6 +539,8 @@ public class TimekeeperResource {
         Supplier<ApiReplies> work=() -> {
             boolean noteSources=type.equals("TASK")&&query.containsKey("includeNoteSources");
             if(noteSources&&!Set.of("true","false").contains(query.getFirst("includeNoteSources")))throw ApiFailure.badRequest();
+            String compact=query.getFirst("compact");
+            if(compact!=null&&!Set.of("true","false").contains(compact))throw ApiFailure.badRequest();
             validateFilters(query,type.equals("ACTIVITY"));
             ObjectNode filters=object();query.forEach((name,entries) -> {
                 if(Set.of("limit","cursor").contains(name) || (name.equals("q") && q.isEmpty()) || (name.equals("unassigned") && entries.getFirst().equals("false"))) return;
@@ -562,12 +564,29 @@ public class TimekeeperResource {
                     if(source!=null)items.set(index,((ObjectNode)item).deepCopy().set("sourceNote",source));
                 }
             }
+            if("true".equals(compact)) {
+                var items=(com.fasterxml.jackson.databind.node.ArrayNode)result.get("items");
+                for(int index=0;index<items.size();index++)items.set(index,compactTask(items.get(index)));
+            }
             return json(result);
         };
         if(type.equals("ACTIVITY"))return readActivities(work);
         if(type.equals("TASK")&&"true".equals(query.getFirst("includeNoteSources")))
             return store.authenticatedReadSnapshot(identity,()->new NoteTasks(store).originsReady(),()->work.get().response());
         return read(work);
+    }
+    /** The task browser needs assignments, planning and presentation, but loads documents on demand. */
+    private ObjectNode compactTask(JsonNode task){
+        var summary=object();
+        for(String field:List.of("id","ownerId","version","summary","status","projectId","parentTaskId","clientId",
+                "url","scheduledDate","start","due","urgent","sourceNote")) {
+            var value=task.get(field);
+            if(value!=null&&!value.isNull()&&(!field.equals("urgent")||value.asBoolean()))summary.set(field,value);
+        }
+        var references=task.path("externalReferences");
+        if(!references.isEmpty())summary.set("externalReferences",references);
+        if(task.path("recurrence").hasNonNull("series"))summary.set("recurrence",task.get("recurrence"));
+        return summary;
     }
     private List<JsonNode> collectionPage(String type,MultivaluedMap<String,String> query,String q,UUID after,int count) {
         var conditions=new ArrayList<String>();var arguments=new ArrayList<Object>();
@@ -608,7 +627,11 @@ public class TimekeeperResource {
             arguments.add(ContractInputs.pathId(query.getFirst("labelId")));
         }
         String condition=String.join(" AND ",conditions);
-        if(q.isEmpty()||type.equals("TASK_TOMBSTONE"))return store.collectionRows(type,after,count,condition,arguments,latest);
+        if(q.isEmpty()||type.equals("TASK_TOMBSTONE")){
+            if(latest||query.containsKey("plannedFrom")||type.equals("WORK_SESSION")&&query.containsKey("from"))
+                return store.scopedCollectionRows(type,after,count,condition,arguments,latest);
+            return store.collectionRows(type,after,count,condition,arguments,latest);
+        }
         // Retain Java's Unicode case folding and substring semantics for search.
         // Sparse searches may scan several bounded batches, but only matching
         // records through the next page are retained.

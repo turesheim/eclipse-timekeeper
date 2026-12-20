@@ -120,7 +120,7 @@ export class TasksView {
     this.data=data;this.session=session;this.connected=connected;this.writable=connected&&writable;this.controls();if(this.visible||this.detail.open)this.paint();if(this.visible&&(changed||this.catalogZone!==data.profile.data.zoneId))void this.load();
   }
   show(){this.visible=true;this.paint();void this.load();this.timer??=setInterval(()=>{this.paint();void this.load();},30000);}
-  hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}
+  hide(){this.visible=false;clearInterval(this.timer);this.timer=null;this.controller?.abort();this.controller=null;this.loading=false;this.reloadRequested=false;++this.generation;++this.detailGeneration;this.detailOrigin=null;this.detail.close();this.closeTaskActions();this.bulkDialog.close();if(this.narrow.matches)this.navigationState(false);this.controls();}
   reset(){this.hide();this.bulk=null;this.bulkTargets=null;this.sidebarActions.reset();this.data=null;this.session=null;this.writable=false;this.sourceTasks=[];this.catalogZone=null;this.rows=[];this.selection={kind:'smart',value:'all'};this.hideCompleted.checked=true;this.pending.clear();this.filterButtons.clear();this.rowElements.clear();this.clientBranches.clear();for(const {folder,group} of Object.values(this.folders)){folder.open=true;group.replaceChildren();}this.list.replaceChildren();this.detailBody.replaceChildren();this.detailTitle.textContent='';this.detailKey=null;this.error.hidden=this.warning.hidden=true;this.count.textContent='';this.listTitle.textContent=t('tasks.all');this.error.textContent='';this.visibleLimit=50;this.more.hidden=true;this.controls();}
   async load(){
     if(!this.visible||!this.session||!this.root.offsetParent)return;if(this.loading){this.reloadRequested=true;return;}const session=this.session,current=++this.generation,zone=this.data.profile.data.zoneId;this.controller=new AbortController();const signal=this.controller.signal;this.loading=true;this.controls();
@@ -249,8 +249,19 @@ export class TasksView {
   clearDetailImages(){for(const image of this.detailImages)image.destroy();this.detailImages=[];}
   openTask(id,origin){if(!this.session||!this.data)return;this.paint();return this.open('task:'+id,origin);}
   async open(key,origin=this.rowElements.get(key)?.button){
-    const row=this.rows.find(value=>value.key===key);if(!row)return;
-    const session=this.session,current=++this.detailGeneration;this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
+    let row=this.rows.find(value=>value.key===key);if(!row)return;
+    const session=this.session,current=++this.detailGeneration;
+    if(row.source==='task'&&!Object.hasOwn(row.record,'body')){
+      try{
+        const reply=await session.request('/tasks/'+row.id);
+        if(session!==this.session||current!==this.detailGeneration)return;
+        row=taskRows({...this.data,tasks:[{...reply.data,sourceNote:row.record.sourceNote}]})[0];
+      }catch(error){
+        if(session===this.session&&current===this.detailGeneration){this.error.textContent=error.message;this.error.hidden=false;this.errorSource='detail';if(error.status===401)this.callbacks.onUnauthorized?.(error);}
+        return;
+      }
+    }
+    this.clearDetailImages();this.detailOrigin=origin;this.detailKey=key;this.detailTitle.replaceChildren(renderMarkdown(row.title,{inline:true,links:false}));this.detailBody.replaceChildren();this.detailError.hidden=true;this.detailCompletion.checked=['COMPLETED','CANCELLED'].includes(row.status);
     const resources=vaultEditorResources(()=>session===this.session&&current===this.detailGeneration?session:null,()=>row.record.sourceNote?.path||'task.md');
     const image=(reference,alt)=>{if(!resources.allowsAsset(reference))return node('span',alt);const preview=resources.image(reference,alt);this.detailImages.push(preview);return preview.dom;};
     const fields=node('dl',undefined,'task-metadata'),add=(label,text,marker)=>{

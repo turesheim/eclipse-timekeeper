@@ -162,6 +162,8 @@ class NoteTasksTest {
         var plain=given().header("Authorization","Bearer test-a").queryParam("q",title).get("/api/v1/tasks");assertEquals(200,plain.statusCode());String task=plain.jsonPath().getString("items[0].id");assertNull(plain.jsonPath().get("items[0].sourceNote"));
         String tag=given().header("Authorization","Bearer test-a").get("/api/v1/tasks/"+task).header("ETag");
         var projected=given().header("Authorization","Bearer test-read").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks");assertEquals(200,projected.statusCode());assertEquals(entry,projected.jsonPath().getString("items[0].sourceNote.id"));assertEquals("MARKDOWN",projected.jsonPath().getString("items[0].sourceNote.kind"));
+        var compact=given().header("Authorization","Bearer test-read").queryParam("q",title).queryParam("includeNoteSources",true).queryParam("compact",true).get("/api/v1/tasks");
+        assertEquals(200,compact.statusCode());assertEquals(entry,compact.jsonPath().getString("items[0].sourceNote.id"));assertFalse(compact.jsonPath().getMap("items[0]").containsKey("body"));
         assertEquals(tag,given().header("Authorization","Bearer test-a").get("/api/v1/tasks/"+task).header("ETag"));
         assertTrue(given().header("Authorization","Bearer test-b").queryParam("q",title).queryParam("includeNoteSources",true).get("/api/v1/tasks").jsonPath().getList("items").isEmpty());
         assertEquals(400,given().header("Authorization","Bearer test-a").queryParam("includeNoteSources","maybe").get("/api/v1/tasks").statusCode());
