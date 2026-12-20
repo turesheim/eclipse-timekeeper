@@ -27,3 +27,10 @@ export function notesEntryVisible(entry,{hideJournalFolder=false,journalFolder='
   const path=fold(entry.path),folder=fold(journalFolder);
   return path!==folder&&!path.startsWith(folder+'/');
 }
+
+/** PDF embeds use the attachment filename, including a Markdown page fragment. */
+export function pdfReference(reference){
+  if(typeof reference!=='string')return false;
+  const path=reference.split('#')[0];if(/\.pdf$/i.test(path))return true;
+  try{return /\.pdf$/i.test(decodeURIComponent(path));}catch{return false;}
+}

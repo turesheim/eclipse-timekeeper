@@ -5,6 +5,7 @@ const manifest=JSON.parse(await readFile(new URL('package.json',root)));
 const components=[
   {id:'@fontsource-variable/inter',name:'Inter',homepage:'https://rsms.me/inter/',license:'OFL-1.1',directory:'fonts',licenseFile:'inter-LICENSE'},
   {id:'@fontsource-variable/source-serif-4',name:'Source Serif 4',homepage:'https://adobe-fonts.github.io/source-serif/',license:'OFL-1.1',directory:'fonts',licenseFile:'source-serif-4-LICENSE',copyright:'Google Inc.'},
+  {id:'pdfjs-dist',name:'PDF.js',homepage:'https://mozilla.github.io/pdf.js/',license:'Apache-2.0',directory:'pdfjs',copyright:'Copyright 2024 Mozilla Foundation',notices:'/web/assets/pdfjs/THIRD-PARTY-LICENSES.txt'},
   {id:'@plantuml/core',name:'PlantUML',homepage:'https://plantuml.com/',license:'MIT',directory:'plantuml',copyright:'Copyright 2009–2024, Arnaud Roques'},
   {id:'gemoji',name:'gemoji',homepage:'https://github.com/wooorm/gemoji',license:'MIT',directory:'emoji'},
   {id:'highlight.js',name:'highlight.js',homepage:'https://highlightjs.org/',license:'BSD-3-Clause',directory:'milkdown',licenseFile:'HIGHLIGHT-LICENSE',notices:'/web/assets/milkdown/THIRD-PARTY-LICENSES.txt'},

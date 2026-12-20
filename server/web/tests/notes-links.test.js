@@ -3,7 +3,7 @@ import {parseNotesMetadata,readNotesMetadata,importedFileDates} from '../src/not
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {relativeNotePath,rasterType,notesEntryVisible} from '../src/notes-links.js';
+import {relativeNotePath,rasterType,notesEntryVisible,pdfReference} from '../src/notes-links.js';
 import {needsSource} from '../src/markdown-document.js';
 import {vaultEditorResources} from '../src/vault-editor-resources.js';
 
@@ -219,4 +219,9 @@ test('banner search finds nested images beyond the first page of matching attach
   assert.deepEqual(await paths(' cafe\u0301/cov '),['Project/Café/Cover.PNG']);
   assert.deepEqual(await paths('missing'),[]);
   assert.equal((await resources.complete('Project',{assetsOnly:true})).length,30);
+});
+
+test('PDF embeds recognize filenames and optional page fragments',()=>{
+  for(const path of ['report.pdf','Report.PDF#page=2','../Files/report%20name.pdf','file%2Epdf#page=1','50% complete.pdf'])assert.equal(pdfReference(path),true,path);
+  for(const path of ['report.pdf.md','report.png','report.pdf?token=1','bad%zz',''])assert.equal(pdfReference(path),false,path);
 });
