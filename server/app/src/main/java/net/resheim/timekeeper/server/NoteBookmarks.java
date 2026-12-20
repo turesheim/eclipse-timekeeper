@@ -22,7 +22,8 @@ final class NoteBookmarks {
         if(stored!=null&&(!stored.path("sourceType").asText().equals(ref.type())||!stored.path("sourceKey").asText().equals(ref.key())||!stored.path("bookmarked").isBoolean()||stored.path("version").asLong()<1))throw new ApiFailure(503,"UNAVAILABLE");
         return object().put("sourceType",ref.type()).put("sourceKey",ref.key()).put("bookmarked",stored!=null&&stored.path("bookmarked").asBoolean()).put("version",stored==null?0:stored.path("version").asLong());
     }
-    String tag(VaultSources.Ref ref){var value=object().put("restore",store.restoreGeneration());value.set("bookmark",get(ref));return etag(value);}
+    String tag(VaultSources.Ref ref){return tag(get(ref));}
+    private String tag(ObjectNode bookmark){var value=object().put("restore",store.restoreGeneration());value.set("bookmark",bookmark);return etag(value);}
     ObjectNode save(VaultSources.Ref ref,String match,boolean bookmarked){
         VaultCollection.match(tag(ref),match);var previous=get(ref);if(previous.path("bookmarked").asBoolean()==bookmarked)return previous;
         long version=previous.path("version").asLong();if(version>=9007199254740991L)throw ApiFailure.conflict();
@@ -37,7 +38,7 @@ final class NoteBookmarks {
     }
     ObjectNode annotate(ObjectNode entry){
         var result=entry.deepCopy();if(!Set.of("MARKDOWN","DAY","WEEK","EVENT").contains(entry.path("kind").asText()))return result.put("bookmarked",false);
-        var ref=VaultSources.fromEntry(entry);var value=get(ref);return result.put("bookmarked",value.path("bookmarked").asBoolean()).put("bookmarkEtag",tag(ref));
+        var ref=VaultSources.fromEntry(entry);var value=get(ref);return result.put("bookmarked",value.path("bookmarked").asBoolean()).put("bookmarkEtag",tag(value));
     }
     Set<LocalDate> days(LocalDate first,LocalDate last){
         var result=new TreeSet<LocalDate>();for(var value:store.list(TYPES.get(DayNotes.TYPE),DayNotes.id(first),DayNotes.id(last)))if(value.path("bookmarked").asBoolean())result.add(DayNotes.date(value.path("sourceKey").asText()));return result;

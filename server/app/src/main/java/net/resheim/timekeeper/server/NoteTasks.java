@@ -153,25 +153,24 @@ final class NoteTasks {
     ObjectNode origin(UUID task){
         var link=store.find(LINK,task).orElseThrow(ApiFailure::notFound);
         var vault=new VaultCollection(store,store.vaultLimits());vault.initialize();
-        return origin(vault,uuid(link.path("documentId")));
+        return origin(vault,uuid(link.path("documentId")),false);
     }
-    private ObjectNode origin(VaultCollection vault,UUID documentId){
+    private ObjectNode origin(VaultCollection vault,UUID documentId,boolean compact){
         var document=store.find(DOCUMENT,documentId).orElseThrow(ApiFailure::notFound);var ref=reference(document);
         var entry=new VaultIndex(store).referenced(ref.type(),ref.id());
-        if(entry==null||entry.path("deleted").asBoolean())throw ApiFailure.notFound();return vault.metadata(vault.get(VaultCollection.id(entry)));
+        if(entry==null||entry.path("deleted").asBoolean())throw ApiFailure.notFound();return vault.taskSourceMetadata(entry,compact);
     }
     /** Optional list projection; resolve each owned source once without changing task validators. */
     boolean originsReady(){
         return !store.hasResources(LINK)||new VaultState(store,store.vaultLimits()).catalogReady();
     }
     Map<String,ObjectNode> origins(){
-        return originsForLinks(store.list(LINK));
+        return originsForLinks(store.list(LINK),false);
     }
-    Map<String,ObjectNode> origins(List<UUID> tasks){
-        var links=store.resourcesByIds(LINK,tasks);
-        return originsForLinks(links);
+    Map<String,ObjectNode> origins(List<UUID> tasks,boolean compact){
+        return originsForLinks(store.resourcesByIds(LINK,tasks),compact);
     }
-    private Map<String,ObjectNode> originsForLinks(List<JsonNode> links){
+    private Map<String,ObjectNode> originsForLinks(List<JsonNode> links,boolean compact){
         if(links.isEmpty())return Map.of();
         var vault=new VaultCollection(store,store.vaultLimits());vault.initialize();
         var documents=new HashMap<String,ObjectNode>();var result=new HashMap<String,ObjectNode>();var missing=new HashSet<String>();
@@ -179,7 +178,7 @@ final class NoteTasks {
             String document=link.path("documentId").asText();if(missing.contains(document))continue;
             var entry=documents.get(document);
             if(entry==null){
-                try{entry=origin(vault,UUID.fromString(document));documents.put(document,entry);}
+                try{entry=origin(vault,UUID.fromString(document),compact);documents.put(document,entry);}
                 catch(ApiFailure error){if(error.status!=404&&!(error.status==403&&error.code.equals("VAULT_CONFIG_DISABLED")))throw error;missing.add(document);continue;}
             }
             result.put(link.path("id").asText(),entry);

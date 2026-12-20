@@ -145,10 +145,10 @@ function decodeOwner(value) {
   } catch {throw new ApiError('UNAVAILABLE');}
 }
 export class Api {
-  #token;#csrf;#owner = null;#requests = new Set();#closed = false;#startupProfile = null;#sessionWindows = new Map();
+  #token;#csrf;#owner = null;#requests = new Set();#closed = false;#startupProfile = null;#sessionWindows = new Map();#taskCatalog = null;
   constructor(token = null, fetcher = (...args) => globalThis.fetch(...args), context = {}) {this.#token = token?.trim() ?? null;this.#csrf = context.csrf;this.#owner = context.ownerId ?? null;this.fetcher = fetcher;}
   get owner() {return this.#owner;}
-  close() {this.#closed = true;this.#token = '';this.#csrf = null;this.#startupProfile = null;this.#sessionWindows.clear();for (const request of this.#requests) request.abort();}
+  close() {this.#closed = true;this.#token = '';this.#csrf = null;this.#startupProfile = null;this.#sessionWindows.clear();this.#taskCatalog=null;for (const request of this.#requests) request.abort();}
   async request(path, { method = 'GET', body, rawBody, etag, noneMatch, key, timeout = 15000, binary = false, emptyResponse = false, undo = false, signal, keepalive = false } = {}) {
     if (this.#closed) throw new ApiError('UNAUTHENTICATED', 401);
     if (rawBody !== undefined && (body !== undefined || !(rawBody instanceof Uint8Array || rawBody instanceof Blob))) throw new TypeError('Use one JSON or binary request body');
@@ -249,7 +249,13 @@ export class Api {
     return {...snapshot,report:activity.data,workSessionReport:workSession?.data??null};
   }
   async workspaceTasks(scope, activities, active, revision, options, planned = null) {
-    if(!scope||scope.allTasks)return this.page('/tasks',{includeNoteSources:true,...(scope?.allTasks?{compact:true}:{})},options);
+    if(!scope)return this.page('/tasks',{includeNoteSources:true},options);
+    if(scope.allTasks){
+      if(revision!==null&&revision===this.#taskCatalog?.revision)return this.#taskCatalog;
+      const catalog=await this.page('/tasks',{includeNoteSources:true,compact:true},options);
+      this.#taskCatalog=catalog.items.length<=1000?catalog:null;
+      return catalog;
+    }
     const tasks=new Map(),requested=new Set();
     const receive=page=>{
       if(page.revision!==revision)throw new ApiError('BUSY');

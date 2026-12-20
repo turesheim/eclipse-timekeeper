@@ -558,7 +558,7 @@ public class TimekeeperResource {
             if(noteSources&&query.getFirst("includeNoteSources").equals("true")) {
                 var items=(com.fasterxml.jackson.databind.node.ArrayNode)result.get("items");
                 var ids=new ArrayList<UUID>();items.forEach(item->ids.add(uuid(item.get("id"))));
-                var origins=new NoteTasks(store).origins(ids);
+                var origins=new NoteTasks(store).origins(ids,"true".equals(compact));
                 for(int index=0;index<items.size();index++) {
                     var item=items.get(index);var source=origins.get(item.path("id").asText());
                     if(source!=null)items.set(index,((ObjectNode)item).deepCopy().set("sourceNote",source));
@@ -628,6 +628,16 @@ public class TimekeeperResource {
         }
         String condition=String.join(" AND ",conditions);
         if(q.isEmpty()||type.equals("TASK_TOMBSTONE")){
+            if(type.equals("TASK")&&"true".equals(query.getFirst("compact"))&&Set.of("compact","includeNoteSources","limit","cursor","q").containsAll(query.keySet())){
+                // Decode each bounded page once instead of extracting deleted from every JSON payload in SQL.
+                var rows=store.collectionRows(type,after,count,"",List.of(),false);
+                var matches=new ArrayList<JsonNode>();
+                for(var row:rows)if(!row.path("deleted").asBoolean())matches.add(row);
+                if(rows.size()==count&&matches.size()<count){
+                    matches.addAll(store.collectionRows(type,uuid(rows.getLast().get("id")),count-matches.size(),condition,arguments,false));
+                }
+                return matches;
+            }
             if(type.equals("TASK")&&query.containsKey("plannedFrom")&&Set.of("plannedFrom","plannedTo","includeNoteSources","compact","limit","cursor","q").containsAll(query.keySet())){
                 var planned=store.plannedTaskRows(query.getFirst("plannedFrom"),query.getFirst("plannedTo"),after,count);
                 if(planned!=null)return planned;

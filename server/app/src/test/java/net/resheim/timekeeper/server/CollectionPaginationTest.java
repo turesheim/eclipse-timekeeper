@@ -77,6 +77,13 @@ class CollectionPaginationTest {
                 .body(object().put("summary","New planned task").putNull("projectId").putNull("parentTaskId").putNull("url").put("scheduledDate","2026-05-05").toString()).post("/api/v1/tasks");
         assertEquals(201,newTask.statusCode(),newTask.asString());
         assertEquals(List.of(newTask.jsonPath().getString("id")),ids(get("test-read","/tasks",Map.of("plannedFrom","2026-05-05","plannedTo","2026-05-06"))));
+        store.transaction("a",()->{
+            var task=store.service().task(new TaskId(UUID.fromString(expected.getFirst()))).orElseThrow();
+            store.save("TASK",task.withDeleted(true));store.change("TASK","UPDATED",expected.getFirst());return null;
+        });
+        var compactAfterDeletion=get("test-read","/tasks",Map.of("compact",true,"limit",2));
+        assertEquals(expected.subList(1,3),ids(compactAfterDeletion));
+        assertEquals(expected.subList(3,5),ids(get("test-read","/tasks",Map.of("compact",true,"limit",2,"cursor",compactAfterDeletion.jsonPath().getString("nextCursor")))));
     }
     private static String session(String client,String start,String end){
         var input=object().put("summary","Window fixture").put("clientId",client).put("start",start);
