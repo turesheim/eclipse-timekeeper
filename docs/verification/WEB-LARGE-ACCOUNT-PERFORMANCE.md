@@ -42,7 +42,7 @@ existing list-wide filters, ordering and counts.
 
 ### Collection responses
 
-Request duration columns sum individual Resource Timing durations; parallel
+Request duration columns sum individual Resource Timing durations. Parallel
 requests can overlap within the elapsed phase time.
 
 | Phase and collection | Before requests | After requests | Before bytes | After bytes | Before request ms | After request ms |
@@ -66,7 +66,7 @@ activity and session report reads and transferred approximately 6.5 kB total.
 Collection pagination uses the existing owner/type/UUID primary key, selecting
 at most one extra matching row to determine cursor continuation. Search retains
 Unicode substring semantics using bounded batches. Task origins are resolved
-only for returned task IDs; documents shared within a page are resolved once.
+only for returned task IDs. Documents shared within a page are resolved once.
 The pagination regression fixture holds 525 tasks across two pages, verifies
 UUID ordering, read-only and foreign-account behavior, filter binding and
 revision expiration, and marks a distant row with a sentinel to prove the
