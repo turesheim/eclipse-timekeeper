@@ -54,18 +54,10 @@ final class JournalMarkdown {
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}
         catch(CharacterCodingException failure){throw invalid("INVALID_UTF8");}
         String label="",body=source;boolean frontmatter=false;var properties=new LinkedHashMap<String,Object>();
-        int first=source.startsWith("\ufeff")?1:0;
-        int openingEnd=lineEnd(source,first);
-        if(line(source,first,openingEnd).equals("---")&&openingEnd<source.length()){
+        var header=header(source);
+        if(header!=null){
             frontmatter=true;
-            int yamlStart=openingEnd+1,closing=-1,bodyStart=-1;
-            for(int start=yamlStart;start<=source.length();){
-                int end=lineEnd(source,start);String delimiter=line(source,start,end);
-                if(delimiter.equals("---")||delimiter.equals("...")){closing=start;bodyStart=end<source.length()?end+1:end;break;}
-                if(end==source.length())break;
-                start=end+1;
-            }
-            if(closing<0)throw invalid("INVALID_FRONTMATTER");
+            int yamlStart=header.yamlStart(),closing=header.closing(),bodyStart=header.bodyStart();
             if(source.substring(0,bodyStart).getBytes(StandardCharsets.UTF_8).length>maximumFrontmatter)throw invalid("FRONTMATTER_TOO_LARGE");
             var options=new LoaderOptions();options.setAllowDuplicateKeys(false);options.setWarnOnDuplicateKeys(false);
             options.setMaxAliasesForCollections(0);options.setAllowRecursiveKeys(false);options.setNestingDepthLimit(16);
@@ -126,6 +118,24 @@ final class JournalMarkdown {
         String separator=prefix>0&&original[prefix-1]!='\n'&&!body.isEmpty()?(new String(original,StandardCharsets.UTF_8).contains("\r\n")?"\r\n":"\n"):"";
         byte[] suffix=(separator+body).getBytes(StandardCharsets.UTF_8),result=java.util.Arrays.copyOf(original,prefix+suffix.length);System.arraycopy(suffix,0,result,prefix,suffix.length);
         if(!fragment(result,maximumFrontmatter).body().equals(body))throw invalid("INVALID_EXPORT");return result;
+    }
+    // The device projection only needs the boundary, never the YAML contents.
+    record Header(int yamlStart,int closing,int bodyStart){}
+    static Header header(String source){
+        int first=source.startsWith("\ufeff")?1:0;
+        int openingEnd=lineEnd(source,first);
+        if(line(source,first,openingEnd).equals("---")&&openingEnd<source.length()){
+            int yamlStart=openingEnd+1,closing=-1,bodyStart=-1;
+            for(int start=yamlStart;start<=source.length();){
+                int end=lineEnd(source,start);String delimiter=line(source,start,end);
+                if(delimiter.equals("---")||delimiter.equals("...")){closing=start;bodyStart=end<source.length()?end+1:end;break;}
+                if(end==source.length())break;
+                start=end+1;
+            }
+            if(closing<0)throw invalid("INVALID_FRONTMATTER");
+            return new Header(yamlStart,closing,bodyStart);
+        }
+        return null;
     }
     private static int lineEnd(String text,int start){int end=text.indexOf('\n',start);return end<0?text.length():end;}
     private static String line(String text,int start,int end){return text.substring(start,end>start&&text.charAt(end-1)=='\r'?end-1:end);}

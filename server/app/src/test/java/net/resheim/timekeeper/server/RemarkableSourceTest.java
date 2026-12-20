@@ -1,0 +1,83 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static net.resheim.timekeeper.server.RemarkableSource.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+class RemarkableSourceTest {
+    private final Identity note = new Identity("alice", UUID.randomUUID(), UUID.randomUUID());
+    private final UUID page = UUID.randomUUID();
+    private final UUID author = UUID.randomUUID();
+
+    private List<Anchor> anchors(int count) {
+        return IntStream.range(0, count).mapToObj(i -> new Anchor(page, author, i)).toList();
+    }
+
+    @Test void editsOnlyTheSecondIdenticalLineAfterReload() throws Exception {
+        String prefix = "\ufeff---\r\nprivate: !opaque value\n...\r\n# Blåbær 🫐  \r\n\n"
+                + "- [ ] Les [[Øya]]\r\n==tekst== and \\*\n";
+        String suffix = "\r\n```python\nprint('æøå')\n```\r\n";
+        byte[] bytes = (prefix + "- [ ] Les [[Øya]]" + suffix).getBytes(UTF_8);
+        var initial = bind(note, bytes, anchors(9));
+        var mapper = JsonValues.MAPPER;
+        byte[] state = mapper.writeValueAsBytes(initial);
+        assertFalse(new String(state, UTF_8).contains("private"));
+        var restored = mapper.readValue(state, Baseline.class);
+        var lines = new ArrayList<>(project(note, bytes, restored));
+        assertEquals("# Blåbær 🫐  ", lines.getFirst().text());
+        assertEquals("", lines.getLast().text());
+        assertTrue(patch(note, bytes, restored, lines).isEmpty());
+        assertEquals(lines.get(2).text(), lines.get(4).text());
+        lines.set(4, new Line(lines.get(4).anchor(), "- [x] Lest 🫐"));
+        assertArrayEquals((prefix + "- [x] Lest 🫐" + suffix).getBytes(UTF_8),
+                patch(note, bytes, restored, lines).orElseThrow());
+        assertFalse(lines.toString().contains("Lest"));
+    }
+
+    @Test void rejectsStaleOrForeignMappingsAndUnsupportedVersions() {
+        byte[] source = "private".getBytes(UTF_8);
+        var baseline = bind(note, source, anchors(1));
+        for (var foreign : List.of(new Identity("bob", note.entry(), note.notebook()),
+                new Identity(note.owner(), UUID.randomUUID(), note.notebook()),
+                new Identity(note.owner(), note.entry(), UUID.randomUUID())))
+            assertThrows(Conflict.class, () -> project(foreign, source, baseline));
+        assertThrows(Conflict.class, () -> project(note, "changed".getBytes(UTF_8), baseline));
+        assertThrows(Conflict.class, () -> project(note, source,
+                new Baseline(2, note, baseline.digest(), baseline.spans())));
+        var bad = new Span(anchors(1).getFirst(), 0, 3);
+        assertThrows(Conflict.class, () -> project(note, source,
+                new Baseline(1, note, baseline.digest(), List.of(bad))));
+    }
+
+    @Test void refusesReordersSplitsJoinsDuplicateIdsAndMalformedText() {
+        byte[] source = "same\nsame".getBytes(UTF_8);
+        var keys = anchors(2);
+        var baseline = bind(note, source, keys);
+        var lines = project(note, source, baseline);
+        assertThrows(Conflict.class, () -> bind(note, source, List.of(keys.getFirst(), keys.getFirst())));
+        assertThrows(Conflict.class, () -> patch(note, source, baseline, lines.reversed()));
+        assertThrows(Conflict.class, () -> patch(note, source, baseline, lines.subList(0, 1)));
+        for (String value : List.of("split\nline", "\r", "\0", "\ud800", "---", "\ufeffnew")) {
+            var edit = List.of(new Line(keys.getFirst(), value), lines.getLast());
+            assertThrows(Conflict.class, () -> patch(note, source, baseline, edit));
+        }
+        assertThrows(Conflict.class, () -> bind(note, new byte[]{(byte) 0xff}, anchors(1)));
+        assertThrows(Conflict.class, () -> bind(note, "---\nsecret".getBytes(UTF_8), anchors(1)));
+    }
+
+    @Test void supportsEmptyAndLongLinesWithoutTreatingVisualWrapsAsBreaks() {
+        String text = "😀æ".repeat(30000);
+        byte[] source = ("\ufeff\n" + text).getBytes(UTF_8);
+        var keys = anchors(2);
+        var baseline = bind(note, source, keys);
+        assertEquals(text, project(note, source, baseline).getLast().text());
+        var edited = List.of(new Line(keys.getFirst(), "ny"), new Line(keys.getLast(), ""));
+        assertArrayEquals("\ufeffny\n".getBytes(UTF_8), patch(note, source, baseline, edited).orElseThrow());
+    }
+}
