@@ -233,7 +233,7 @@ public final class CloudProbe {
         var cloud = connect(client, device);
         var base = RemarkableLibrary.open(cloud);
         var change = target(base, DOC, note.entry());
-        var source = new String(before, UTF_8).replace("Siste avsnitt.", "Fjerde avsnitt.").getBytes(UTF_8);
+        var source = new String(before, UTF_8).replace("Tredje avsnitt.", "Siste avsnitt.").getBytes(UTF_8);
         var map = RemarkableText.read(book).bind(note, before);
         var edited = RemarkableTextEdit.propose(book, note, before, map, source, change.operation()).orElseThrow();
         var plan = notebook(base, change, edited).orElseThrow();
@@ -411,12 +411,12 @@ public final class CloudProbe {
             check(accepted.equals(current.root().hash()), "Unconfirmed operation after restart");
             var one = verify(current, other, "java-1");
             var changed = RemarkableText.read(one).patch(identity, original, base).orElseThrow();
-            check(new String(changed, UTF_8).contains("Andre avsnitt.") && ink.equals(preview(one)), "First edit");
+            check(new String(changed, UTF_8).contains("Midtre avsnitt.") && ink.equals(preview(one)), "First edit");
             var next = RemarkableText.read(one).bind(identity, changed);
             check(first.publish(first.candidate("java-2", other), current.root().generation()) == 200, "Second publication");
             var two = verify(RemarkableLibrary.open(cloud), other, "java-2");
             var finalText = RemarkableText.read(two).patch(identity, changed, next).orElseThrow();
-            check(new String(finalText, UTF_8).contains("Siste avsnitt.") && ink.equals(preview(two)), "Second edit");
+            check(new String(finalText, UTF_8).contains("Tredje avsnitt.") && ink.equals(preview(two)), "Second edit");
             for (var client : new Local[]{first, second})
                 check(client.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())), "Unselected download");
             System.out.println("PASS session renewal after server restart, readback, two edits, stable ink and unrelated entry");
