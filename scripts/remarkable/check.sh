@@ -40,6 +40,12 @@ for dir in "$work/first" "$work/second"; do
         exit 1
     fi
     grep -Fq '1 changed type 7 record(s), -7 bytes' "$work/style"
+    python -B run_probe.py "$dir/style.zip"
+    if python -B run_probe.py "$dir/run.zip" 2>"$work/run"; then
+        echo "Missed lossy text item rewrite" >&2
+        exit 1
+    fi
+    grep -Fq 'BLOCKED: text run bytes changed without edits' "$work/run"
     java -cp "$work" ArchiveComparison "$dir/original.rmdoc" "$dir/java-1.rmdoc"
     java -cp "$work" ArchiveComparison "$dir/java-1.rmdoc" "$dir/java-2.rmdoc"
     for change in $changes; do

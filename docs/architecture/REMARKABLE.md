@@ -150,6 +150,33 @@ an identical scene rewrite. The PNG check verifies the referenced member
 and signature, without decoding pixels. Both fixture modes exercise a
 synthetic style with seven extra bytes. Image mode also checks a missing PNG.
 
+## Preserving opaque styles on 2026-12-21
+
+On the same Paper Pro export, the [run probe](../../scripts/remarkable/run_probe.py)
+changed one word twice in memory. It used the experimental reader and
+serialized only the nested list of text items. The original style list,
+including the unsupported style codes and the seven extra bytes, stayed
+opaque. The full rewrite in the previous experiment still fails.
+
+```sh
+PYTHONPATH="$work/images.zip/rmscene-$revision/src" "$work/env/bin/python" -B \
+    scripts/remarkable/run_probe.py "$HOME/reMarkable Sample.rmdoc"
+```
+
+The probe first required the unedited runs to reproduce the entire page.
+After each edit it checked the decoded text, ordered character IDs, formatting
+markers and deletion records. Replacing the edited list with the original
+list restored the entire page byte for byte. Both edits passed. The archive
+digest was unchanged. Both fixture modes also passed with extended paragraph
+styles and rejected a synthetic extension inside a text item that the writer
+would have dropped.
+
+This test selects a word within a single run on a single page and uses
+synthetic counters. It writes no files. It cannot establish valid author
+counter allocation across devices, whether the retained style data depends
+on a deleted character, or how the tablet would reflow the text and ink.
+Automatic publication remains blocked.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on

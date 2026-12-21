@@ -69,9 +69,24 @@ def extended_style(page):
     return page.replace(root, updated, 1)
 
 
+def extended_run(page):
+    """Append opaque bytes inside the fixture's single text item, outside its string."""
+    root, = (record for record in records(page) if record[7] == 7)
+    if root[26:28] != b"\x01\x0c":
+        raise ValueError("Expected one text item")
+    extra = b"unknown"
+    end = 32 + unpack_from("<I", root, 28)[0]
+    updated = bytearray(root)
+    for offset in (0, 12, 17, 22, 28):
+        length, = unpack_from("<I", root, offset)
+        updated[offset:offset + 4] = pack("<I", length + len(extra))
+    updated[end:end] = extra
+    return page.replace(root, updated, 1)
+
+
 def negative_archives(directory):
     with ZipFile(directory / "original.rmdoc") as source:
-        changes = ["ink", "asset", "identity", "style"]
+        changes = ["ink", "asset", "identity", "style", "run"]
         if (directory / "foto.png").exists():
             changes.extend(["missing", "binary", "moved"])
         for change in changes:
@@ -85,6 +100,8 @@ def negative_archives(directory):
                             ink, = (b for b in blocks if isinstance(b, rm.SceneLineItemBlock))
                             ink.item.value.points[0].x += 10
                             data = encode(blocks)
+                        elif change == "run":
+                            data = extended_run(data)
                         elif change == "style":
                             data = extended_style(data)
                         elif change == "moved":
