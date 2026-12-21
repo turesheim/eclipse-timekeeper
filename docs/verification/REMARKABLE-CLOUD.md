@@ -1,0 +1,48 @@
+# reMarkable cloud verification on 21 December 2026
+
+For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
+[#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
+[#833](https://github.com/turesheim/eclipse-timekeeper/issues/833).
+No combination is approved for automatic publication.
+
+## Isolated service
+
+Follow the [rig instructions](../development/REMARKABLE-RIG.md). The
+test environment was Ubuntu 26.04.1 x86-64, bubblewrap 0.11.1, Python
+3.13.18, JDK 21, rmfakecloud v0.0.34 and Dagsverk 75d33195
+(distribution SHA-256 `17b0fdef58eb748633431fc45f25dcccc35727ffb61897bfcb2eaac5fa14c810`).
+The full mixed scenario used the pinned experimental image reader
+814a313c. The two-client experiment also passed with rmscene 0.8.0 alone.
+
+| Exercise | Observed result |
+| --- | --- |
+| Fresh home and clean fixture venv | The digest-checked download started without external account details. First login created the synthetic user. Seeding verified all generated notebook members. |
+| Repeat provision and restart | Setup kept the library and secrets. A new client process used the saved device to renew its session. A second seed was refused. The selected document still yielded text, ink and two image placements. |
+| Persistent user service | The private HTTP socket served health and the console. After a systemd user-service restart the same synthetic device read the mixed fixture. No host TCP listener was required. |
+| Disposable pair and replay | Two distinct `browser-chrome` registrations correlated to one synthetic cloud account. Reusing a code failed. The empty schema 3 root lacked a hash. The production reader refused to infer a usable index from it. |
+| Stale update and uncertain receipt | A fixture publisher discarded its successful response. A second publisher using the old generation received HTTP 412. A Dagsverk download pinned to the old index stopped. After restart, the first candidate hash and every selected member matched. |
+| Second edit | The packaged reader mapped two successive native text edits. Rendered ink and image bytes stayed stable and the unrelated folder retained its root reference. The reader never requested that folder's members. |
+
+These checks use the packaged Java protocol and document classes with a
+local test exchange. The fixture publisher is separate from Dagsverk's
+read path. The simulated loss discards the response at the caller.
+The probe's private test token file does not exercise the server's
+encrypted account storage. No measured result here verifies cloud TLS,
+replica failover, real offline tablet merges, firmware acceptance or
+subscription requirements.
+
+## Provider attempt
+
+A disposable account without a linked tablet was tried with packaged
+Dagsverk 5253e992 using the one-time code flow. The account panel reported
+an unavailable connection. The Dagsverk request returned 503 and no
+usable credential was saved. The provider's account page asked for
+the account shown in the tablet settings. No live library was read or
+changed. This does not identify a provider HTTP status, prove a subscription
+requirement or establish that a client description was rejected.
+
+No second linked test account was available. Fresh live pairing,
+credential reuse, revocation and re-pairing, schema and concurrency
+behavior and tablet editability after publication remain open. The
+[Paper Pro 3.30.0.115 export comparison](../architecture/REMARKABLE.md)
+is separate offline evidence. Neither private export entered this rig.
