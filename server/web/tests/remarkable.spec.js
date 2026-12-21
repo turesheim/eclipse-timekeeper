@@ -47,10 +47,13 @@ async function open(page) {
   return card;
 }
 
-// Only the connection API is simulated. No provider endpoints or real credentials are used.
-async function fixture(page, paired = false) {
+const progress = {phase:'NOT_SELECTED', queued:0, review:0, blocked:0, canRequest:false,
+  lastSuccess:null, problem:null, retryAt:null, issues:[]};
+
+// Only the reMarkable APIs are simulated. No provider endpoints or real credentials are used.
+async function fixture(page, paired = false, automaticWrites = false) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
-  const state = {available:true, paired, reconnect:false, busy:false, automaticWrites:false,
+  const state = {available:true, paired, reconnect:false, busy:false, automaticWrites,
     lastCheck:null, itemCount:null, schemaVersion:null, problem:null};
   const calls = [];
   await page.route('**/api/v1/remarkable**', async route => {
@@ -59,7 +62,7 @@ async function fixture(page, paired = false) {
       'Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(owner).toString('base64url'),
       ETag:'"pair-' + calls.length + '"'
     }});
-    if (method === 'GET') return reply(state);
+    if (method === 'GET') return reply(url.pathname.endsWith('/sync') ? progress : state);
     expect(request.headers()['if-match']).toBe('"pair-' + calls.length + '"');
     expect(url.search).toBe('');
     calls.push(method + ' ' + url.pathname);
@@ -173,7 +176,7 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
   expect(calls).toEqual([]);
 });
 
-async function selectionFixture(page, {entry, failure} = {}) {
+async function selectionFixture(page, {entry, failure, automaticWrites = false} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
@@ -206,7 +209,7 @@ async function selectionFixture(page, {entry, failure} = {}) {
     const second = params.get('offset') === '3';
     const items = focus ? [grouped] : !inside ? [team] : second
       ? [{id:randomUUID(), name:'Budget.md',kind:'MARKDOWN'}] : [child,grouped,privateFile];
-    return reply({...rules, automaticWrites:false, ancestors:inside ? [describe(team,false)] : [],
+    return reply({...rules, automaticWrites, ancestors:inside ? [describe(team,false)] : [],
       items:items.map(item => describe(item,inherited)), ...(inside && !focus && !second ? {nextOffset:3} : {})});
   });
   return {writes,team,grouped,privateFile};
@@ -324,4 +327,123 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect(writes).toEqual([{included:[team.id], excluded:[id], paused:false}]);
   const read = await request.get('/api/v1/notes/entries/' + id,{headers});
   expect((await read.json()).path).toBe(name);
+});
+
+async function progressFixture(page, {failure, retry, paused} = {}) {
+  const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
+  const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
+  const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
+  const last = {...first,name:'Drafts',folder:true,entryId:randomUUID(),reason:'LOCAL_DELETED',comparison:false};
+  const changes = [];
+  let version = 1;
+  const tag = () => '"pass-' + version + '"';
+  let state = {...progress, phase:'ATTENTION', queued:2, review:3, canRequest:true,
+    lastSuccess:'2026-12-20T09:42:00Z', issues:[first,second], nextOffset:2};
+  if (paused) state = {...progress, phase:'PAUSED'};
+  if (retry) state = {...progress, phase:'RETRYING', problem:'RATE_LIMITED', retryAt:'2026-12-20T10:30:00Z'};
+  await page.route('**/api/v1/remarkable/sync**', async route => {
+    const request = route.request(), params = new URL(request.url()).searchParams;
+    const reply = (json, status = 200) => route.fulfill({status,json,headers:{
+      'Cache-Control':'no-store', 'X-Timekeeper-Owner':Buffer.from(owner).toString('base64url'), ETag:tag()
+    }});
+    if (request.method() === 'POST') {
+      expect(request.headers()['if-match']).toBe(tag());
+      changes.push(request.method());
+      version++;
+      state = {...progress, phase:'SYNCING'};
+      if (failure === 'lost') return route.abort();
+      if (failure === 'stale') return reply({code:'STALE_VERSION'},412);
+      return reply(state);
+    }
+    if (params.has('offset')) {
+      expect(request.headers()['if-match']).toBe(tag());
+      expect(params.get('offset')).toBe('2');
+      return reply({...state, issues:[last], nextOffset:undefined});
+    }
+    return reply(state);
+  });
+  return {changes, first, complete() {state = {...progress,phase:'UP_TO_DATE',canRequest:true};version++;}};
+}
+
+test('cloud progress, review pagination and a keyboard Sync now request use the current status', async ({page,request}) => {
+  await page.setViewportSize({width:1440,height:1000});
+  await login(page,request);
+  await fixture(page,true,true);
+  const {changes,first,complete} = await progressFixture(page);
+  const card = (await open(page)).locator('.remarkable-progress');
+  await expect(card).toContainText('2 queued · 3 to review');
+  await expect(card).toContainText('Last successful sync with the cloud');
+  await expect(card.getByRole('link',{name:'Review selection for Workshop'})).toHaveAttribute('href',
+    '#account/remarkable/selection/' + first.entryId);
+  await card.getByRole('button',{name:'Show more items'}).press('Enter');
+  await expect(card.getByRole('listitem').last()).toBeFocused();
+  await expect(card).toContainText('Restore it there');
+  await expect(card).toContainText('handwriting or images');
+  await expect(card).not.toContainText(first.entryId);
+  await expect(card).not.toContainText('OVERLAP');
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  await captureScreenshot(page,{path:'test-results/remarkable-progress.png',fullPage:true});
+  expect(changes).toEqual([]);
+  const sync = card.getByRole('button',{name:'Sync now'});
+  await sync.press('Enter');
+  await expect(card).toContainText('Synchronizing');
+  await expect(sync).toBeDisabled();
+  complete();
+  await card.getByRole('button',{name:'Refresh status'}).click();
+  await expect(card).toContainText('Up to date in the cloud');
+  await expect(card.getByRole('listitem')).toHaveCount(0);
+  await expect(sync).toBeEnabled();
+  expect(changes).toEqual(['POST']);
+});
+
+for (const failure of ['lost','stale']) test('refresh after ' + failure + ' sync response never repeats a request',
+  async ({page,request}) => {
+    await login(page,request);
+    await fixture(page,true,true);
+    const {changes} = await progressFixture(page,{failure});
+    const card = (await open(page)).locator('.remarkable-progress');
+    await card.getByRole('button',{name:'Sync now'}).click();
+    await expect(card.getByRole('alert')).toContainText(failure === 'lost' ? 'could not be confirmed' : 'status changed');
+    await expect(card).toContainText('Synchronizing');
+    await expect(card.getByRole('button',{name:'Sync now'})).toBeDisabled();
+    expect(changes).toEqual(['POST']);
+  });
+
+test('read-only Norwegian progress explains a provider delay on a narrow Desktop', async ({page,request}) => {
+  await login(page,request,{language:'nb-NO',readOnly:true});
+  await setTheme(page,'timekeeper-dark');
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page,true,true);
+  const {changes} = await progressFixture(page,{retry:true});
+  const card = (await open(page)).locator('.remarkable-progress');
+  await expect(card).toContainText('reMarkable har bedt oss vente');
+  await expect(card.getByRole('button',{name:'Synkroniser nå'})).toHaveCount(0);
+  await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  await captureScreenshot(page,{path:'test-results/remarkable-progress-narrow.png',fullPage:true});
+  expect(changes).toEqual([]);
+});
+
+test('paused selection and an unsaved Notes choice cannot start a pass', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true,true);
+  const paused = await progressFixture(page,{paused:true});
+  const account = await open(page);
+  await expect(account.locator('.remarkable-progress')).toContainText('Sync paused');
+  await expect(account.getByRole('button',{name:'Sync now'})).toBeDisabled();
+  const {first,changes} = await progressFixture(page);
+  await selectionFixture(page,{entry:{id:first.entryId,name:first.name,kind:'MARKDOWN'},automaticWrites:true});
+  await page.evaluate(id => {location.hash = '#account/remarkable/selection/' + id;},first.entryId);
+  const card = page.locator('.remarkable-selection');
+  const sync = card.getByRole('button',{name:'Sync now'});
+  await expect(sync).toBeEnabled();
+  await card.getByLabel('Include Workshop').uncheck();
+  await expect(sync).toBeDisabled();
+  await card.getByLabel('Include Workshop').check();
+  await sync.click();
+  await expect(card.locator('.remarkable-progress')).toContainText('Synchronizing');
+  expect(changes).toEqual(['POST']);
+  expect(paused.changes).toEqual([]);
 });

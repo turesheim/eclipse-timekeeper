@@ -531,6 +531,25 @@ button.calendar-summary-card:disabled { opacity: .65; }
   padding: 1rem;
 }
 .remarkable-limit .icon { color: var(--accent); margin-top: .25rem; }
+.remarkable-progress {
+  border-block: 1px solid var(--line);
+  margin-top: 1.25rem;
+  overflow-wrap: anywhere;
+  padding: 1.25rem 0;
+}
+.remarkable-progress h3 .icon { margin-inline-end: .25rem; }
+.remarkable-problem {
+  align-items: start;
+  display: grid;
+  gap: .5rem .75rem;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  margin-top: 1rem;
+}
+.remarkable-problem > .icon { color: var(--bs-secondary-color); margin-top: .2rem; }
+@media (max-width: 36rem) {
+  .remarkable-problem { grid-template-columns: 1rem minmax(0, 1fr); }
+  .remarkable-problem > a { grid-column: 2; justify-self: start; }
+}
 .remarkable-pair { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
 .remarkable-pair summary + p { margin-top: .75rem; }
 .remarkable-code { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: .5rem; }
