@@ -68,6 +68,23 @@ final class RemarkablePublication {
 
     Receipt receipt() { return receipt; }
 
+    record Fingerprint(String revision, String manifest) {
+        @Override public String toString() { return "Fingerprint[]"; }
+    }
+
+    /** Bind retained bytes to both the schema 3 address and the full set of member names and sizes. */
+    static Fingerprint fingerprint(RemarkableNotebook notebook) {
+        var files = new TreeMap<String, Entry>();
+        for (var name : notebook.memberNames()) {
+            var data = notebook.member(name);
+            var bytes = new byte[data.remaining()];
+            data.get(bytes);
+            files.put(name, new Entry(JournalMarkdown.hash(bytes), 0, name, 0, bytes.length));
+        }
+        var manifest = index(notebook.document().toString(), files, 2 * MIB);
+        return new Fingerprint(manifest.hash, JournalMarkdown.hash(manifest.data));
+    }
+
     private static void checkTarget(RemarkableLibrary base, Target target) {
         base.publisher();
         if (!base.account().equals(target.account)) throw new Failure(Problem.UNSAFE);

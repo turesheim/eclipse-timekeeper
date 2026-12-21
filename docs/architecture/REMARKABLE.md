@@ -380,6 +380,40 @@ sequence on synthetic documents.
    Another document can change in the meantime. A missing, different or
    inconclusive result cannot advance the accepted baseline.
 
+## Common copies and worker recovery
+
+The worker primitives are exercised against a simulated service. They
+do not enable automatic writes. A mapping belongs to the Dagsverk
+owner, verified cloud account, vault collection and stable entry ID.
+The worker allocates a remote UUID before attempting creation. A title
+or path match never establishes identity.
+
+The current vault version records changes in the same transaction as
+canonical content and namespace updates. A worker compares individual
+entry validators to coalesce unsent edits. A private work row holds
+a five-minute lease. Rechecking the lease, current selection, account
+state, connection generation and restore generation fences old workers.
+Cloud requests and native conversion run outside the owner transaction.
+
+Before the conditional root request, retain the proposed notebook, exact
+Markdown, versioned source map, entry validator and receipt. Recovery
+checks the actual remote manifest and members, even after a new worker
+takes over. Only the **sent** version becomes the common copy. A newer
+local edit stays pending. Explicit rejection releases the proposal.
+An inconclusive outcome retains it and prevents another creation.
+
+Common copies and unconfirmed proposals remain independent of note
+revision cleanup. They count toward attachment bytes and the owner's
+Notes quota. Replacing a copy and applying inbound Markdown through
+the normal vault writer are atomic. Quota failure rolls back both.
+Portable export of these records is a separate delivery requirement.
+
+The three-way comparison uses native line identities and byte ranges.
+Independent paragraph edits can combine. An overlap, reordered page,
+ambiguous change of structure or proposed text reflow on an annotated
+page requires review. The comparison never interprets a failed download
+as a deletion. A missing or deleted document does not remove its peer.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

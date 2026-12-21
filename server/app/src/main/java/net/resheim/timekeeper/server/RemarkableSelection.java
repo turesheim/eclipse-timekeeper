@@ -83,6 +83,16 @@ final class RemarkableSelection {
                 .put("snapshot", snapshot).put("assets", assets.value()));
     }
 
+    String collection() { return collection; }
+
+    /** A worker also checks the particular entry. An unrelated note save must not expire every lease. */
+    String fence() {
+        return etag(object().put("owner", store.owner()).put("connection", binding.generation())
+                .put("restore", store.restoreGeneration()).put("scope", etag(state)).put("assets", assets.value()));
+    }
+
+    boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
+
     private boolean eligible(JsonNode entry) {
         if (entry == null || entry.path("deleted").asBoolean() || !KINDS.contains(entry.path("kind").asText()))
             return false;
