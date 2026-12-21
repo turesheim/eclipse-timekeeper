@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +21,8 @@ final class RemarkableScene {
     private static final byte[] HEADER = "reMarkable .lines file, version=6          "
             .getBytes(StandardCharsets.US_ASCII);
 
+    static final Item END = new Item(0, 0);
+    static final UUID SYSTEM_AUTHOR = new UUID(0, 0);
     record Item(int author, long counter) {}
     record Vertex(float x, float y, float u, float v) {}
     record Placement(Item item, UUID asset, String member, List<Vertex> vertices) {
@@ -197,5 +201,75 @@ final class RemarkableScene {
             if (next < 128) return value;
         }
         throw new IOException("Unsupported variable-length integer");
+    }
+
+    static void readAuthors(ByteBuffer body, Map<Integer, UUID> authors) throws IOException {
+        int size = count(body);
+        require(size > 0 && size <= 255);
+        for (int i = 0; i < size; i++) {
+            var entry = nested(body, 0x0c);
+            require(count(entry) == 16);
+            var author = uuid(entry);
+            int index = Short.toUnsignedInt(entry.getShort());
+            require(index > 0 && index <= 255 && !entry.hasRemaining());
+            require(!author.equals(SYSTEM_AUTHOR) && !authors.containsValue(author));
+            require(authors.putIfAbsent(index, author) == null);
+        }
+        require(!body.hasRemaining());
+    }
+
+    static final class Run<T> {
+        final Item first, last, left, right;
+        final T value;
+        final List<Run<T>> following = new ArrayList<>();
+        int incoming;
+
+        Run(Item first, Item last, Item left, Item right, T value) {
+            this.first = first;
+            this.last = last;
+            this.left = left;
+            this.right = right;
+            this.value = value;
+        }
+
+        private void before(Run<T> later) {
+            following.add(later);
+            later.incoming++;
+        }
+    }
+
+    // Each run reserves a contiguous range of scalar IDs. Only accept links to run boundaries.
+    // A dangling link, cycle or multiple valid next items requires review, never a guessed order.
+    static <T> List<Run<T>> order(List<Run<T>> runs) throws IOException {
+        runs.sort(Comparator.comparingInt((Run<T> r) -> r.first.author()).thenComparingLong(r -> r.first.counter()));
+        var starts = new HashMap<Item, Run<T>>();
+        var ends = new HashMap<Item, Run<T>>();
+        Item previous = END;
+        for (Run<T> run : runs) {
+            require(previous.author() != run.first.author() || previous.counter() < run.first.counter());
+            previous = run.last;
+            starts.put(run.first, run);
+            ends.put(run.last, run);
+        }
+        for (Run<T> run : runs) {
+            if (!END.equals(run.left)) {
+                require(ends.containsKey(run.left));
+                ends.get(run.left).before(run);
+            }
+            if (!END.equals(run.right)) {
+                require(starts.containsKey(run.right));
+                run.before(starts.get(run.right));
+            }
+        }
+        var ready = new ArrayDeque<Run<T>>();
+        for (Run<T> run : runs) if (run.incoming == 0) ready.add(run);
+        var result = new ArrayList<Run<T>>();
+        while (result.size() < runs.size()) {
+            require(ready.size() == 1);
+            var next = ready.remove();
+            result.add(next);
+            for (Run<T> later : next.following) if (--later.incoming == 0) ready.add(later);
+        }
+        return result;
     }
 }
