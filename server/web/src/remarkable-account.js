@@ -1,0 +1,157 @@
+import {button, field, link, node, section} from './account-ui.js';
+import {dateTimeFormat, numberFormat} from './formatters.js';
+import {getLocale, t} from './i18n.js';
+import {icon} from './icons.js';
+
+const route = '/remarkable';
+const pairingPage = 'https://my.remarkable.com/device/desktop/connect';
+const failures = {
+  INVALID_CODE: 'remarkable.invalid', RECONNECT: 'remarkable.expired', STALE: 'remarkable.stale',
+  RATE_LIMITED: 'remarkable.limited', INCOMPLETE: 'remarkable.incomplete', UNSUPPORTED: 'remarkable.unsupported',
+  UNCERTAIN: 'remarkable.uncertain', UNAVAILABLE: 'remarkable.unavailable', BUSY: 'remarkable.busy',
+  DISABLED: 'remarkable.disabled', NOT_PAIRED: 'remarkable.not_paired'
+};
+
+export async function renderRemarkable(view) {
+  const card = section(view, t('remarkable.title'));
+  card.classList.add('remarkable-connection');
+  const header = card.querySelector('h2');
+  const status = node('span', t('remarkable.loading'), 'remarkable-status');
+  status.setAttribute('role', 'status');
+  header.append(status);
+  const content = node('div');
+  card.append(content);
+  let current, code, pairing, timeZone;
+  const clear = () => {
+    if (code) code.value = '';
+    if (pairing) view.clean(pairing);
+  };
+  view.cleanup.add(clear);
+
+  async function change(action, body) {
+    const method = action === 'disconnect' ? 'DELETE' : 'POST';
+    const target = action === 'disconnect' ? route : route + '/' + action;
+    const pending = {pair: 'remarkable.pairing', check: 'remarkable.checking', disconnect: 'remarkable.disconnecting'};
+    status.textContent = t(pending[action]);
+    try {
+      const result = await view.session.request(target, {method, body, etag: current.etag, timeout: 210000});
+      if (!view.valid()) return;
+      const done = {pair: 'remarkable.paired', check: 'remarkable.checked', disconnect: 'remarkable.disconnected'};
+      show(result, t(done[action]));
+    } catch (error) {
+      if (!view.valid()) return;
+      if ([401, 403].includes(error.status)) throw error;
+      // A rejected code or a competing action can also advance the ETag. Only repeat the status GET.
+      const problem = error.status === 412 ? 'STALE' : error.code?.replace(/^REMARKABLE_/, '');
+      const message = failures[problem] || (error.uncertain ? 'remarkable.uncertain' : 'remarkable.unavailable');
+      const result = await view.session.request(route);
+      if (view.valid()) show(result, t(message), true);
+    }
+  }
+
+  function pairingForm(replace) {
+    const container = replace ? node('details') : node('div');
+    container.className = 'remarkable-pair';
+    if (replace) container.append(node('summary', t('remarkable.pair_again'), 'fw-semibold'));
+    else container.append(node('h3', t('remarkable.connect'), 'h5'));
+    const start = link(t('remarkable.get_code'), pairingPage, 'd-inline-flex gap-2 align-items-center');
+    start.target = '_blank';
+    start.rel = 'noopener noreferrer';
+    start.append(icon('box-arrow-up-right'));
+    const instructions = node('p', t('remarkable.instructions'));
+    instructions.append(' ', start);
+    pairing = node('form');
+    const row = node('div', undefined, 'remarkable-code');
+    code = field(row, t('remarkable.code'), '', {type:'password', autocomplete:'one-time-code', maxLength:8});
+    code.minLength = 8;
+    code.pattern = '[A-Za-z0-9]{8}';
+    code.autocapitalize = 'none';
+    code.spellcheck = false;
+    const submit = node('button', t('remarkable.pair'), 'btn btn-primary');
+    submit.type = 'submit';
+    row.append(submit);
+    const hint = node('p', t('remarkable.identity'), 'hint mb-0');
+    hint.id = 'remarkable-client';
+    code.setAttribute('aria-describedby', hint.id);
+    pairing.append(row, hint);
+    pairing.addEventListener('input', () => code.value ? view.dirty.add(pairing) : view.clean(pairing));
+    pairing.addEventListener('submit', event => {
+      event.preventDefault();
+      void view.run(async () => {
+        const value = code.value;
+        clear();
+        await change('pair', {code:value});
+      }, {submit, write:true});
+    });
+    container.append(instructions, pairing);
+    content.append(container);
+  }
+
+  function show(result, message, failed = false) {
+    clear();
+    code = pairing = null;
+    current = result;
+    const state = result.data;
+    content.replaceChildren();
+    const label = state.busy ? 'remarkable.busy' : !state.available ? 'remarkable.off'
+      : state.reconnect ? 'remarkable.reconnect' : state.paired ? 'remarkable.connected' : 'remarkable.not_paired';
+    status.textContent = t(label);
+    status.classList.toggle('connected', state.available && state.paired && !state.reconnect && !state.busy);
+    if (!message && state.problem) {
+      message = t(failures[state.problem] || 'remarkable.unavailable');
+      failed = true;
+    }
+    if (message) {
+      const notice = node('p', message, 'alert ' + (failed ? 'alert-warning' : 'alert-success'));
+      notice.setAttribute('role', failed ? 'alert' : 'status');
+      notice.tabIndex = -1;
+      content.append(notice);
+      notice.focus();
+    }
+    content.append(node('p', t('remarkable.scope')));
+    const limit = node('div', undefined, 'remarkable-limit');
+    limit.append(icon('shield-check'), node('p', t('remarkable.limits'), 'mb-0'));
+    content.append(limit);
+    if (!state.available) content.append(node('p', t('remarkable.disabled'), 'mt-3 mb-0'));
+    if (state.paired && state.lastCheck) {
+      const when = dateTimeFormat(getLocale(), {timeZone,dateStyle:'medium',timeStyle:'short'}).format(new Date(state.lastCheck));
+      const total = numberFormat(getLocale()).format(state.itemCount);
+      content.append(node('p', t('remarkable.last', {when, total}), 'mt-3 mb-0'));
+    }
+    if (!view.canWrite) return;
+    const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
+    if (state.busy) {
+      const reload = button(t('remarkable.refresh'), () => void view.run(async () => {
+        const updated = await view.session.request(route);
+        if (view.valid()) show(updated);
+      }, {submit:reload}));
+      actions.append(reload);
+    } else if (state.available && state.paired && !state.reconnect) {
+      const check = button(t('remarkable.check'), () => {
+        if (!view.dirty.size) void view.run(() => change('check'), {write:true,submit:check});
+        else code?.focus();
+      }, 'btn btn-primary');
+      actions.append(check);
+    }
+    if (state.paired || state.busy) {
+      const disconnect = button(t('remarkable.disconnect'), () => {
+        if (!view.busy && window.confirm(t('remarkable.confirm'))) {
+          clear();
+          void view.run(() => change('disconnect'), {write:true,submit:disconnect});
+        }
+      }, 'btn btn-outline-danger');
+      actions.append(disconnect);
+      content.append(actions, node('p', t('remarkable.revocation'), 'hint mt-2 mb-0'));
+    }
+    if (state.available && !state.busy) pairingForm(state.paired && !state.reconnect);
+  }
+
+  try {
+    const [result, profile] = await Promise.all([view.session.request(route), view.session.request('/me')]);
+    timeZone = profile.data.zoneId;
+    if (view.valid()) show(result);
+  } catch (error) {
+    if (view.valid()) status.textContent = t('remarkable.unavailable');
+    throw error;
+  }
+}

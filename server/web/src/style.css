@@ -506,6 +506,36 @@ button.calendar-summary-card:disabled { opacity: .65; }
 .account-card { padding: 1.5rem; margin-bottom: 1rem; }
 .account-card > .btn { align-self: start; margin-block: .5rem 1rem; }
 .account-card form { max-width: 40rem; }
+.remarkable-connection h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-bottom: 1rem;
+}
+.remarkable-connection > div { max-width: 44rem; }
+.remarkable-status {
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--bs-body-color);
+  font-size: var(--font-hint);
+  padding: .35rem .75rem;
+}
+.remarkable-status.connected { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
+.remarkable-limit {
+  background: var(--bs-tertiary-bg);
+  border-radius: var(--bs-border-radius);
+  display: flex;
+  gap: .75rem;
+  padding: 1rem;
+}
+.remarkable-limit .icon { color: var(--accent); margin-top: .25rem; }
+.remarkable-pair { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
+.remarkable-pair summary + p { margin-top: .75rem; }
+.remarkable-code { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: .5rem; }
+.remarkable-code .account-field { flex: 0 1 16rem; min-width: 0; margin: 0; }
+.remarkable-code input { letter-spacing: .2em; }
 .account-field { margin-bottom: .75rem; }
 .account-field.check { justify-content: flex-start; }
 .account-field.check label { margin: 0; }
