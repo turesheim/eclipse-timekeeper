@@ -414,6 +414,28 @@ ambiguous change of structure or proposed text reflow on an annotated
 page requires review. The comparison never interprets a failed download
 as a deletion. A missing or deleted document does not remove its peer.
 
+### A bounded pass in the test service
+
+The pass starts with an owner snapshot and a fresh cloud root. It
+visits included entries once in parent-first order, skipping excluded
+subtrees unless a deeper explicit rule selects a descendant. A private
+mapping for the vault root owns the dedicated Dagsverk folder. Only
+confirmed parent IDs can receive children. An individually selected
+entry with an unselected parent goes directly under Dagsverk.
+
+A pass starts at most 50 operations and stops starting more after two
+minutes. Unchanged mappings require no claims or new copies. A pending
+root request is reconciled before considering new work. Text conflicts
+retain the local source at detection, the complete remote archive and
+the preceding common copy. Other documents can still progress. A missing
+remote entry, deletion flag or move outside the known mapping holds the
+affected document for review. No document deletion is propagated.
+
+The H2 and PostgreSQL scenarios exercise hierarchy, pause, future
+descendants, simultaneous independent edits, overlapping edits, lost
+response recovery, a blocked empty source, a second unaffected note and
+an idle pass. The production exchange cannot start this pass.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

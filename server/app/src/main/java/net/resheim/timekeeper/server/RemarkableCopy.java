@@ -30,17 +30,29 @@ final class RemarkableCopy {
     static RemarkableCopy prepare(Identity identity, byte[] source, RemarkableNotebook notebook) throws IOException {
         if (source.length > RemarkableTextEdit.MAX_SOURCE_BYTES) throw new IOException("Source too large");
         var baseline = RemarkableText.read(notebook).bind(identity, source);
+        var record = payload(identity, source, notebook, MAPPER.writeValueAsBytes(baseline));
+        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook));
+    }
+
+    /** An unresolved comparison has two different inputs. It cannot serve as a common copy. */
+    static RemarkableCopy variant(Identity identity, byte[] local, RemarkableNotebook remote) throws IOException {
+        var record = payload(identity, local, remote, new byte[0]).put("variant", true);
+        return new RemarkableCopy(identity, record, null);
+    }
+
+    private static ObjectNode payload(Identity identity, byte[] source, RemarkableNotebook notebook,
+            byte[] map) throws IOException {
+        if (!notebook.document().equals(identity.notebook()) || source.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
+            throw new IOException("Invalid copy input");
         var input = notebook.original();
         byte[] archive = new byte[input.remaining()];
         input.get(archive);
-        byte[] map = MAPPER.writeValueAsBytes(baseline);
         if (map.length > 32 * 1024 * 1024) throw new IOException("Source map too large");
-        var record = object().put("codec", 1).put("local", identity.entry().toString())
-                .put("sourceHash", baseline.digest())
+        return object().put("codec", 1).put("local", identity.entry().toString())
+                .put("sourceHash", JournalMarkdown.hash(source))
                 .put("document", identity.notebook().toString()).put("source", encode(source))
                 .put("archive", encode(archive)).put("archiveHash", JournalMarkdown.hash(archive))
                 .put("mapping", encode(map)).put("retainedBytes", (long) archive.length + map.length + source.length);
-        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook));
     }
 
     boolean matches(Identity note, String revision, String manifest) {
@@ -68,7 +80,14 @@ final class RemarkableCopy {
 
     /** Decode, validate and rebind outside the owner lock. Never trust a recovered map without its input bytes. */
     Contents open() throws IOException {
-        if (payload.path("codec").asInt() != 1) throw new IOException("Unsupported reMarkable recovery format");
+        return read(false);
+    }
+
+    Contents openVariant() throws IOException { return read(true); }
+
+    private Contents read(boolean variant) throws IOException {
+        if (payload.path("codec").asInt() != 1 || payload.path("variant").asBoolean() != variant)
+            throw new IOException("Unsupported reMarkable recovery format");
         try {
             byte[] source = decode(payload, "source", RemarkableTextEdit.MAX_SOURCE_BYTES);
             byte[] archive = decode(payload, "archive", 64 * 1024 * 1024);
@@ -81,6 +100,9 @@ final class RemarkableCopy {
             try {
                 Files.write(file, archive);
                 var notebook = RemarkableNotebook.read(file);
+                if (!notebook.document().equals(identity.notebook())) throw new IOException();
+                if (variant && map.length == 0) return new Contents(source, notebook, null);
+                if (variant) throw new IOException();
                 var mapping = MAPPER.readValue(map, Baseline.class);
                 if (!RemarkableText.read(notebook).bind(identity, source).equals(mapping)) throw new IOException();
                 return new Contents(source, notebook, mapping);

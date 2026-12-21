@@ -1,0 +1,222 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.RemarkableCloud.*;
+import static net.resheim.timekeeper.server.RemarkableInventory.*;
+import static net.resheim.timekeeper.server.RemarkablePublication.*;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import net.resheim.timekeeper.server.RemarkableSelection.Item;
+import net.resheim.timekeeper.server.RemarkableWork.Lease;
+
+/** A bounded reconciliation pass. Only the isolated test service supplies a publication exchange. */
+final class RemarkableSync {
+    private static final int LIMIT = 50;
+    private final RemarkableWork work;
+    private final PublicationExchange exchange;
+
+    RemarkableSync(RemarkableWork work, PublicationExchange exchange) {
+        this.work = work;
+        this.exchange = exchange;
+    }
+
+    record Result(int accepted, int unchanged, int review, int deferred) {}
+    private enum Action { ACCEPTED, REVIEW, DEFER }
+
+    Result run(String owner) {
+        var inventory = work.plan(owner);
+        if (inventory.items().isEmpty()) return new Result(0, 0, 0, 0);
+        var cloud = connect(exchange, work.device(inventory));
+        return new Pass(inventory, cloud).run();
+    }
+
+    private final class Pass {
+        private final RemarkableInventory inventory;
+        private final RemarkableCloud cloud;
+        private final Map<UUID, UUID> folders = new HashMap<>();
+        private RemarkableLibrary library;
+        private boolean finished;
+        private boolean dispatched;
+
+        Pass(RemarkableInventory inventory, RemarkableCloud cloud) {
+            this.inventory = inventory;
+            this.cloud = cloud;
+            library = RemarkableLibrary.open(cloud);
+            library.publisher();
+        }
+
+        Result run() {
+            int started = 0, accepted = 0, unchanged = 0, review = 0, deferred = 0;
+            long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+            for (var item : inventory.items()) {
+                UUID parent = item.parent() == null ? null : folders.get(item.parent());
+                if (item.parent() != null && parent == null) {
+                    deferred++;
+                    continue;
+                }
+                var desired = new Place(parent, item.title());
+                var known = inventory.known().get(item.local());
+                if (known != null) {
+                    if (known.held(item, revision(known.remote()))) {
+                        review++;
+                        continue;
+                    }
+                    if (known.current(item, revision(known.remote()), desired)) {
+                        if (item.folder()) folders.put(item.local(), known.remote());
+                        unchanged++;
+                        continue;
+                    }
+                }
+                if (started >= LIMIT || System.nanoTime() - deadline >= 0) {
+                    deferred++;
+                    continue;
+                }
+                var claim = work.claim(inventory, item);
+                if (claim.isEmpty()) {
+                    deferred++;
+                    continue;
+                }
+                started++;
+                var lease = claim.get();
+                switch (attempt(lease, known, desired)) {
+                    case ACCEPTED -> {
+                        accepted++;
+                        if (item.folder()) folders.put(item.local(), lease.note().notebook());
+                    }
+                    case REVIEW -> review++;
+                    case DEFER -> deferred++;
+                }
+            }
+            return new Result(accepted, unchanged, review, deferred);
+        }
+
+        private String revision(UUID remote) {
+            var entry = library.entries().get(remote.toString());
+            return entry == null ? null : entry.hash();
+        }
+
+        private Action attempt(Lease lease, Known known, Place desired) {
+            finished = false;
+            dispatched = false;
+            try {
+                if (lease.pending() != null) {
+                    var action = reconcile(lease);
+                    if (action == Action.ACCEPTED && lease.folder()) {
+                        var saved = lease.sentLocation();
+                        if (saved == null || !desired.equals(saved.local())) return Action.DEFER;
+                    }
+                    return action;
+                }
+                if (lease.revision() == null) return create(lease, desired);
+                return update(lease, known, desired);
+            } catch (Failure failure) {
+                if (dispatched || lease.pending() != null) throw failure;
+                return switch (failure.problem) {
+                    case UNSAFE, INCOMPLETE, UNSUPPORTED -> review(lease, failure.problem.name(), null);
+                    case STALE -> {
+                        library = RemarkableLibrary.open(cloud);
+                        yield Action.DEFER;
+                    }
+                    default -> throw failure;
+                };
+            } catch (IOException | RemarkableSource.Conflict invalid) {
+                return review(lease, "UNSUPPORTED", null);
+            } catch (ApiFailure failure) {
+                if (failure.status == 412 || failure.status == 404) return Action.DEFER;
+                if (failure.status == 507 || failure.status == 413) return review(lease, "QUOTA", null);
+                if (failure.status == 422 || failure.status == 409) return review(lease, "UNSUPPORTED", null);
+                throw failure;
+            } finally {
+                if (!finished) {
+                    try { work.release(lease); }
+                    catch (ApiFailure fenced) {
+                        // A revoked or expired claim is abandoned. Never release another worker's lease.
+                        if (fenced.status >= 500) throw fenced;
+                    }
+                }
+            }
+        }
+
+        private Action review(Lease lease, String reason, RemarkableCopy variant) {
+            work.review(lease, reason, revision(lease.note().notebook()), variant);
+            finished = true;
+            return Action.REVIEW;
+        }
+
+        private Action reconcile(Lease lease) {
+            var outcome = work.reconcile(lease, library);
+            finished = true;
+            return outcome == Outcome.CONFIRMED ? Action.ACCEPTED : Action.REVIEW;
+        }
+
+        private Action publish(Lease lease, RemarkablePublication proposal, RemarkableCopy copy, Location location) {
+            work.publish(lease, proposal, copy, location);
+            dispatched = true;
+            library = RemarkableLibrary.open(cloud);
+            return reconcile(lease);
+        }
+
+        private Action create(Lease lease, Place desired) throws IOException {
+            if (revision(lease.note().notebook()) != null) return review(lease, "IDENTITY", null);
+            var target = lease.target(library.root());
+            if (lease.folder()) {
+                var proposal = folder(library, target, desired.parent(), desired.title(), System.currentTimeMillis());
+                return publish(lease, proposal, null, Location.same(desired));
+            }
+            byte[] source = work.source(lease);
+            var book = RemarkableNewNotebook.create(lease.note(), UUID.randomUUID(), lease.token(), desired.parent(),
+                    desired.title(), System.currentTimeMillis(), source);
+            var proposal = notebook(library, target, book).orElseThrow(() -> new Failure(Problem.UNSAFE));
+            return publish(lease, proposal, RemarkableCopy.prepare(lease.note(), source, book), Location.same(desired));
+        }
+
+        private Action update(Lease lease, Known known, Place desired) throws IOException {
+            var document = lease.note().notebook();
+            if (revision(document) == null) return review(lease, "MISSING", null);
+            var metadata = library.metadata(document);
+            if (metadata.deleted() || "trash".equals(metadata.parent())) return review(lease, "DELETE_REVIEW", null);
+            if (!(lease.folder() ? "CollectionType" : "DocumentType").equals(metadata.type()))
+                return review(lease, "UNSUPPORTED", null);
+            var location = known.location();
+            if (location == null || !desired.equals(location.local())
+                    || !metadata.name().equals(location.remote().title())
+                    || !metadata.parent().equals(java.util.Objects.toString(location.remote().parent(), "")))
+                return review(lease, "MOVED", null);
+            if (lease.folder()) {
+                library.checkCurrent();
+                work.acknowledgeFolder(lease, metadata.revision(), location);
+                finished = true;
+                return Action.ACCEPTED;
+            }
+
+            var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
+            byte[] local = work.source(lease);
+            var remote = library.download(document, metadata.revision());
+            var merge = RemarkableMerge.compare(lease.note(), copy.source(), copy.notebook(), copy.baseline(),
+                    local, remote, lease.token());
+            if (merge.issue() != RemarkableMerge.Issue.NONE)
+                return review(lease, merge.issue().name(), RemarkableCopy.variant(lease.note(), local, remote));
+
+            byte[] inbound = merge.localEdit();
+            byte[] common = inbound == null ? local : inbound;
+            if (merge.cloudEdit() == null) {
+                var next = RemarkableCopy.prepare(lease.note(), common, remote);
+                library.checkCurrent();
+                work.accept(lease, metadata.revision(), next, inbound, location);
+                finished = true;
+                return Action.ACCEPTED;
+            }
+
+            var candidate = RemarkableCopy.prepare(lease.note(), common, merge.cloudEdit());
+            library.checkCurrent();
+            var ready = work.merged(lease, metadata.revision(), inbound);
+            var proposal = notebook(library, ready.target(library.root()), merge.cloudEdit())
+                    .orElseThrow(() -> new Failure(Problem.UNSAFE));
+            return publish(ready, proposal, candidate, location);
+        }
+    }
+}

@@ -40,7 +40,9 @@ class VaultRemarkableWorkerTest {
         };
         final UUID folder, note, parent;
 
-        Fixture() {
+        Fixture() { this(true); }
+
+        Fixture(boolean seedFolder) {
             pairAgain();
             var ids = store.transaction(owner, () -> {
                 vault.initialize();
@@ -51,6 +53,10 @@ class VaultRemarkableWorkerTest {
             folder = ids[0];
             note = ids[1];
             select(false, false);
+            if (!seedFolder) {
+                parent = null;
+                return;
+            }
             var directory = work.claim(owner, folder).orElseThrow();
             parent = directory.note().notebook();
             var base = open(directory);
@@ -75,7 +81,29 @@ class VaultRemarkableWorkerTest {
         }
 
         Lease claim() { return work.claim(owner, note).orElseThrow(); }
+        RemarkableSync.Result run() { return new RemarkableSync(work, service).run(owner); }
+        RemarkableInventory current() { return work.plan(owner); }
+        RemarkableLibrary library() { return RemarkableLibrary.open(connect(service, work.device(current()))); }
         RemarkableLibrary open(Lease lease) { return RemarkableLibrary.open(connect(service, work.device(lease))); }
+
+        byte[] read() { return store.transaction(owner, () -> vault.read(vault.get(note))); }
+
+        void tablet(byte[] before, byte[] after) throws IOException {
+            var inventory = current();
+            var library = library();
+            var remote = inventory.known().get(note).remote();
+            var version = library.metadata(remote).revision();
+            var book = library.download(remote, version);
+            var identity = new RemarkableSource.Identity(owner, note, remote);
+            var baseline = RemarkableText.read(book).bind(identity, before);
+            var operation = UUID.randomUUID();
+            var changed = RemarkableTextEdit.propose(book, identity, before, baseline, after, operation).orElseThrow();
+            var target = new Target(owner, inventory.account(), note, remote, operation, library.root(), version);
+            notebook(library, target, changed).orElseThrow().send(new Guard() {
+                public boolean active(Target active) { return target.equals(active); }
+                public boolean sending(Receipt receipt) { return target.equals(receipt.target()); }
+            });
+        }
 
         void write(byte[] content) {
             store.transaction(owner, () -> {
@@ -115,6 +143,110 @@ class VaultRemarkableWorkerTest {
                 return null;
             });
         }
+    }
+
+    @Test void plansOneMappedTreeAndSkipsUnselectedContentAndIdleWrites() {
+        var f = new Fixture(false);
+        var outside = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Outside.md"), null, true, SOURCE)));
+        f.select(false, true);
+        assertEquals(new RemarkableSync.Result(2, 0, 0, 0), f.run());
+        assertFalse(f.current().known().containsKey(f.note));
+        f.select(false, false);
+        assertEquals(new RemarkableSync.Result(1, 2, 0, 0), f.run());
+        var inventory = f.current();
+        assertFalse(inventory.known().containsKey(outside));
+        var root = inventory.known().get(VaultIndex.ROOT).remote();
+        var directory = inventory.known().get(f.folder).remote();
+        var document = inventory.known().get(f.note).remote();
+        var library = f.library();
+        assertEquals("Dagsverk", library.metadata(root).name());
+        assertEquals("", library.metadata(root).parent());
+        assertEquals(root.toString(), library.metadata(directory).parent());
+        assertEquals(directory.toString(), library.metadata(document).parent());
+        assertEquals("Check", library.metadata(document).name());
+        f.service.puts.clear();
+        assertEquals(new RemarkableSync.Result(0, 3, 0, 0), f.run());
+        assertEquals(inventory, f.current());
+        var child = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Another.md"), null, true, "Extra".getBytes(UTF_8))));
+        assertEquals(new RemarkableSync.Result(1, 3, 0, 0), f.run());
+        assertTrue(f.current().known().containsKey(child));
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        f.select(true, false);
+        int reads = f.service.reads.rootReads;
+        assertEquals(new RemarkableSync.Result(0, 0, 0, 0), f.run());
+        assertEquals(reads, f.service.reads.rootReads);
+    }
+
+    @Test void mergesIndependentOfflineEditsAndRetainsAnOverlapWhileAnotherNoteProgresses() throws Exception {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var original = new String(SOURCE, UTF_8);
+        byte[] theirs = original.replace("[ ]", "[x]").getBytes(UTF_8);
+        f.tablet(SOURCE, theirs);
+        f.write(original.replace("Første", "Andre").getBytes(UTF_8));
+        byte[] both = original.replace("[ ]", "[x]").replace("Første", "Andre").getBytes(UTF_8);
+        assertEquals(new RemarkableSync.Result(1, 2, 0, 0), f.run());
+        assertArrayEquals(both, f.read());
+        var accepted = f.claim();
+        assertArrayEquals(both, f.work.baseline(accepted).orElseThrow().open().source());
+        f.work.release(accepted);
+        assertEquals(3, f.run().unchanged());
+
+        byte[] tablet = new String(both, UTF_8).replace("Andre", "Tredje").getBytes(UTF_8);
+        f.tablet(both, tablet);
+        byte[] ours = new String(both, UTF_8).replace("Andre", "Other").getBytes(UTF_8);
+        f.write(ours);
+        store.transaction(f.owner, () -> f.vault.put(new VaultPath("Studio/Next.md"), null, true, SOURCE));
+        assertEquals(new RemarkableSync.Result(1, 2, 1, 0), f.run());
+        assertArrayEquals(ours, f.read());
+        var current = f.current();
+        assertEquals("OVERLAP", current.known().get(f.note).problem());
+        var conflict = f.claim();
+        var copy = store.transaction(f.owner, () -> {
+            var row = store.find(RemarkableWork.TYPE, conflict.job()).orElseThrow();
+            return RemarkableCopy.load(store, uuid(row.get("variant")), conflict.note());
+        });
+        assertThrows(IOException.class, copy::open);
+        var retained = copy.openVariant();
+        assertArrayEquals(ours, retained.source());
+        assertNotNull(RemarkableText.read(retained.notebook()).bind(conflict.note(), tablet));
+        assertArrayEquals(both, f.work.baseline(conflict).orElseThrow().open().source());
+        f.work.release(conflict);
+        f.service.puts.clear();
+        assertEquals(new RemarkableSync.Result(0, 3, 1, 0), f.run());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(3, store.transaction(f.owner, () -> store.list(RemarkableCopy.TYPE).size()));
+    }
+
+    @Test void skipsAnUnchangedUnsupportedNoteAndRetriesWhenTheSourceChanges() {
+        var f = new Fixture(false);
+        f.write(new byte[0]);
+        assertEquals(new RemarkableSync.Result(2, 0, 1, 0), f.run());
+        var snapshot = f.current();
+        assertEquals("UNSUPPORTED", snapshot.known().get(f.note).problem());
+        assertEquals(new RemarkableSync.Result(0, 2, 1, 0), f.run());
+        assertEquals(snapshot, f.current());
+        f.write(SOURCE);
+        assertEquals(new RemarkableSync.Result(1, 2, 0, 0), f.run());
+        assertNull(f.current().known().get(f.note).problem());
+    }
+
+    @Test void nextPassRecoversLostResponseAndAppliesRemoteOnlyWithoutEcho() throws Exception {
+        var f = new Fixture(false);
+        f.service.lose = true;
+        assertEquals(Problem.UNCERTAIN, assertThrows(Failure.class, f::run).problem);
+        f.service.lose = false;
+        assertEquals(3, f.run().accepted());
+        assertEquals(3, f.service.puts.stream().filter("root"::equals).count());
+        var updated = new String(SOURCE, UTF_8).replace("Første", "Andre").getBytes(UTF_8);
+        f.tablet(SOURCE, updated);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(updated, f.read());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
     }
 
     @Test void twoReplicasRecoverTheAcceptedVersionAfterLostResponseAndKeepConcurrentWork() throws Exception {
