@@ -44,6 +44,7 @@ export async function renderRemarkableSelection(view, entryId) {
     }));
 
   function controls() {
+    if (!initial) return;
     const dirty = changed();
     if (dirty) view.dirty.add(form);
     else view.clean(form);
@@ -172,7 +173,7 @@ export async function renderRemarkableSelection(view, entryId) {
   }
 
   function paint() {
-    const heading = node('h3', t('notes.title'), 'h5');
+    const heading = node('h3', t('notes.title'), 'visually-hidden-focusable h5');
     heading.tabIndex = -1;
     const trail = node('nav', undefined, 'remarkable-trail');
     trail.setAttribute('aria-label', message('path'));
@@ -195,7 +196,6 @@ export async function renderRemarkableSelection(view, entryId) {
     if (page.nextOffset != null) navigation.append(browse(message('next'), directory?.id, page.nextOffset,
       [...previous,offset], 'btn btn-outline-secondary'));
     if (navigation.childElementCount) browser.append(navigation);
-    controls();
   }
 
   pause.addEventListener('change', () => { notice(''); controls(); });
