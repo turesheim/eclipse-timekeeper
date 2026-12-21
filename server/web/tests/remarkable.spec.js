@@ -64,8 +64,13 @@ async function fixture(page) {
       const code = request.postDataJSON().code;
       expect(request.postDataJSON()).toEqual({code});
       if (code === 'badcode1') return reply({code:'REMARKABLE_INVALID_CODE'}, 422);
+      if (code === 'unlinked') {
+        state.problem = 'UNAVAILABLE';
+        return reply({code:'REMARKABLE_UNAVAILABLE'}, 503);
+      }
       expect(code).toBe('abcdefgh');
       state.paired = true;
+      state.problem = null;
     } else if (url.pathname.endsWith('/check')) {
       state.lastCheck = '2026-12-20T09:42:00Z';
       state.itemCount = 12;
@@ -132,6 +137,10 @@ test('Norwegian dark theme at a narrow Desktop viewport', async ({page,request})
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-pair-narrow.png',fullPage:true});
+  await code.fill('unlinked');
+  await code.press('Enter');
+  await expect(card.getByRole('alert')).toContainText('Innstillinger → Generelt → Konto');
+  await expect(code).toHaveValue('');
 });
 
 test('a lost pairing response followed by a failed refresh never resends the code', async ({page,request}) => {

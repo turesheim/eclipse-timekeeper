@@ -71,7 +71,8 @@ export async function renderRemarkable(view) {
       if ([401, 403].includes(error.status)) throw error;
       // A rejected code or a competing action can also advance the ETag. Only repeat the status GET.
       const problem = error.status === 412 ? 'STALE' : error.code?.match(/^REMARKABLE_([A-Z_]+)$/)?.[1];
-      const message = failures[problem] || (error.uncertain ? 'remarkable.uncertain' : 'remarkable.unavailable');
+      const message = action === 'pair' && problem === 'UNAVAILABLE' ? 'remarkable.pair_unavailable'
+        : failures[problem] || (error.uncertain ? 'remarkable.uncertain' : 'remarkable.unavailable');
       await loadStatus(t(message));
     }
   }
@@ -125,7 +126,8 @@ export async function renderRemarkable(view) {
     status.textContent = t(label);
     status.classList.toggle('connected', state.available && state.paired && !state.reconnect && !state.busy);
     if (!message && state.problem) {
-      message = t(failures[state.problem] || 'remarkable.unavailable');
+      message = t(!state.paired && state.problem === 'UNAVAILABLE' ? 'remarkable.pair_unavailable'
+        : failures[state.problem] || 'remarkable.unavailable');
       failed = true;
     }
     if (message) {
