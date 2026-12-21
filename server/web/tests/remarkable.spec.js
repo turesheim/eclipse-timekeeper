@@ -258,11 +258,26 @@ for (const failure of ['stale','lost']) test('retain selection draft after ' + f
   await expect(card.getByRole('alert')).toContainText('Your draft is still here');
   await expect(card.getByLabel('Include Studio')).toBeChecked();
   await expect(card.getByRole('button',{name:'Save selection'})).toBeDisabled();
-  page.once('dialog', dialog => dialog.dismiss());
-  await card.getByRole('link',{name:'Back to reMarkable'}).click();
+  // The link dispatches hashchange asynchronously. Finish handling its prompt
+  // before registering a listener for the separate reload confirmation.
+  const [leave] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.dismiss();
+      return dialog.message();
+    }),
+    card.getByRole('link',{name:'Back to reMarkable'}).click()
+  ]);
+  expect(leave).toBe('Discard unsaved account changes?');
+  await expect(page).toHaveURL(/#account\/remarkable\/selection$/);
   await expect(card.getByLabel('Include Studio')).toBeChecked();
-  page.once('dialog', dialog => dialog.accept());
-  await card.getByRole('button',{name:'Reload selection'}).click();
+  const [reload] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.message();
+    }),
+    card.getByRole('button',{name:'Reload selection'}).click()
+  ]);
+  expect(reload).toBe(leave);
   await expect(card.getByLabel('Include Studio')).not.toBeChecked();
   expect(writes).toHaveLength(1);
 });
