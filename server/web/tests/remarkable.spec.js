@@ -226,7 +226,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   await card.getByRole('button',{name:'Open folder Studio'}).press('Enter');
   await expect(card.getByLabel('Include Workshop.md')).toBeChecked();
   await card.getByLabel('Include Private notes.md').uncheck();
-  await card.getByRole('button',{name:'Keep Workshop.md selected if moved'}).click();
+  await card.getByRole('button',{name:'Keep on move (Workshop.md)'}).click();
   await card.getByRole('button',{name:'Next page'}).click();
   await expect(card.getByLabel('Include Budget.md')).toBeChecked();
   await card.getByRole('button',{name:'Previous page'}).click();

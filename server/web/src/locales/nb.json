@@ -1548,7 +1548,7 @@
   "remarkable.follow": "Fjern regel",
   "remarkable.follow_name": "Fjern regel for {{name}}",
   "remarkable.pin": "Behold ved flytting",
-  "remarkable.pin_name": "Behold {{name}} i utvalget ved flytting",
+  "remarkable.pin_name": "Behold ved flytting ({{name}})",
   "remarkable.path": "Mappesti for utvalg",
   "remarkable.empty": "Ingen tilgjengelige notater eller undermapper her.",
   "remarkable.next": "Neste side",

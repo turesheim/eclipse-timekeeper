@@ -1548,7 +1548,7 @@
   "remarkable.follow": "Clear rule",
   "remarkable.follow_name": "Clear rule for {{name}}",
   "remarkable.pin": "Keep on move",
-  "remarkable.pin_name": "Keep {{name}} selected if moved",
+  "remarkable.pin_name": "Keep on move ({{name}})",
   "remarkable.path": "Selection folder path",
   "remarkable.empty": "No eligible notes or subfolders here.",
   "remarkable.next": "Next page",
