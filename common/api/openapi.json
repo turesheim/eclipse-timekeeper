@@ -19700,6 +19700,144 @@
         }
       }
     },
+    "/remarkable/sync": {
+      "get": {
+        "operationId": "remarkableSyncStatus",
+        "summary": "Read background progress and selected documents that need attention",
+        "description": "A private snapshot of the current account. Queued counts local folders and notes needing work. Review counts local issues and blocked counts unimportable remote items. A successful cloud pass cannot establish delivery to a tablet.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Require the same owner, selection, vault, work and background state. Required after the first page."
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current progress and one page of attention items. No cloud access or source text.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableSyncStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "requestRemarkableSync",
+        "summary": "Request a background pass for the current selection",
+        "description": "Queues work after checking the status ETag. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. This never enables publishing.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current progress and one page of attention items. No cloud access or source text.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableSyncStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/remarkable/selection": {
       "get": {
         "operationId": "remarkableSelection",
@@ -39384,6 +39522,139 @@
           "itemCount",
           "schemaVersion",
           "problem"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableSyncIssue": {
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "folder": {
+            "type": "boolean"
+          },
+          "reason": {
+            "enum": [
+              "LOCAL_DELETED",
+              "DELETE_REVIEW",
+              "MOVED",
+              "MISSING",
+              "IDENTITY",
+              "QUOTA",
+              "UNRESOLVED",
+              "DIVERGED",
+              "STALE_BASE",
+              "OVERLAP",
+              "STRUCTURE",
+              "LAYOUT",
+              "UNSUPPORTED",
+              "UNSAFE",
+              "INCOMPLETE"
+            ]
+          },
+          "comparison": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entryId",
+          "name",
+          "folder",
+          "reason",
+          "comparison"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableSyncStatus": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "enum": [
+              "NOT_SELECTED",
+              "PAUSED",
+              "UNAVAILABLE",
+              "SYNCING",
+              "RETRYING",
+              "ATTENTION",
+              "QUEUED",
+              "UP_TO_DATE"
+            ]
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "review": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "canRequest": {
+            "type": "boolean"
+          },
+          "lastSuccess": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "problem": {
+            "enum": [
+              "INVALID_CODE",
+              "RECONNECT",
+              "UNSUPPORTED",
+              "INCOMPLETE",
+              "STALE",
+              "UNAVAILABLE",
+              "RATE_LIMITED",
+              "UNCERTAIN",
+              "UNSAFE",
+              null
+            ]
+          },
+          "retryAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemarkableSyncIssue"
+            },
+            "maxItems": 1000
+          },
+          "nextOffset": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "phase",
+          "queued",
+          "review",
+          "blocked",
+          "canRequest",
+          "lastSuccess",
+          "problem",
+          "retryAt",
+          "issues"
         ],
         "additionalProperties": false
       },

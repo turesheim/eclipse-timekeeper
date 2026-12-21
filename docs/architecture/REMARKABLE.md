@@ -500,6 +500,23 @@ including for recursive deletion. Restoring the entry can reuse the
 existing notebook. Pausing, excluding or disconnecting suspends work.
 There is no cross-system delete request.
 
+### Progress and manual refresh
+
+`GET /api/v1/remarkable/sync` reports the paired owner's current selection.
+It uses the vault and private work records without opening notebooks or
+contacting the provider. The queued count includes folders and notes, and
+excludes the private destination. Review items have local names and entry
+IDs when available. The blocked count covers incoming notebooks that
+could not be imported. A successful pass records cloud acceptance only.
+
+Use the response ETag for later pages and `POST /api/v1/remarkable/sync`.
+The command records the request before waking the scheduler. A new claim,
+scope change, local edit or expired lease invalidates the earlier snapshot.
+After an uncertain response, read the current status before deciding
+whether to request another pass. A read-only session can examine progress.
+The packaged application reports publishing as unavailable and rejects
+requests to start a pass.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

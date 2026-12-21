@@ -39,6 +39,11 @@ class RemarkableRefresh {
 
     boolean capable() { return !closed && key.isPresent() && exchange instanceof RemarkableCloud.PublicationExchange; }
 
+    Optional<RemarkableSchedule> scheduler() {
+        if (!capable()) return Optional.empty();
+        return Optional.of(new RemarkableSchedule(store, limits, key, (RemarkableCloud.PublicationExchange) exchange));
+    }
+
     void start(@Observes StartupEvent event) {
         if (capable()) timer.scheduleWithFixedDelay(this::sweep, 5, 5, TimeUnit.SECONDS);
     }
@@ -75,7 +80,9 @@ class RemarkableRefresh {
             return;
         }
 
-        var schedule = new RemarkableSchedule(store, limits, key, (RemarkableCloud.PublicationExchange) exchange);
+        var scheduler = scheduler();
+        if (scheduler.isEmpty()) return;
+        var schedule = scheduler.get();
         for (var owner : owners) {
             if (closed || !capacity.tryAcquire()) return;
             cursor = owner;

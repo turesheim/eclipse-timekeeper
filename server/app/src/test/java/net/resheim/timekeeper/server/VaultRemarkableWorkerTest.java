@@ -84,6 +84,9 @@ class VaultRemarkableWorkerTest {
         Lease claim() { return work.claim(owner, note).orElseThrow(); }
         RemarkableSync.Result run() { return new RemarkableSync(work, service).run(owner); }
         RemarkableSchedule schedule() { return new RemarkableSchedule(store, limits, KEY, service); }
+        RemarkableStatus status() { return new RemarkableStatus(store, limits, auth.binding(), Optional.of(schedule())); }
+        ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
+        ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
         void request() {
             store.transaction(owner, () -> {
                 var binding = auth.workerBinding();
@@ -216,6 +219,37 @@ class VaultRemarkableWorkerTest {
         }
     }
 
+    @Test void aManualRequestIsDurableAndStatusTracksTheActualScopeAndLease() {
+        var f = new Fixture(false);
+        var other = new Fixture(false);
+        int reads = f.service.reads.rootReads;
+        var initial = f.progress();
+        assertEquals(2, initial.body().path("queued").asInt());
+        assertEquals("QUEUED", initial.body().path("phase").asText());
+        assertTrue(initial.body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> other.syncNow(initial.etag())).status);
+        var queued = f.syncNow(initial.etag());
+        assertFalse(queued.body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(initial.etag())).status);
+        var scheduler = f.schedule();
+        var manual = scheduler.claim(f.owner).orElseThrow();
+        assertEquals("SYNCING", f.progress().body().path("phase").asText());
+        assertEquals(reads, f.service.reads.rootReads);
+        scheduler.execute(manual);
+        var accepted = f.progress();
+        assertEquals("UP_TO_DATE", accepted.body().path("phase").asText());
+        assertEquals(0, accepted.body().path("queued").asInt());
+        assertTrue(accepted.body().hasNonNull("lastSuccess"));
+        f.write("Next".getBytes(UTF_8));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(accepted.etag())).status);
+        assertEquals(1, f.progress().body().path("queued").asInt());
+        f.select(true, false);
+        var paused = f.progress();
+        assertEquals("PAUSED", paused.body().path("phase").asText());
+        assertEquals(0, paused.body().path("queued").asInt());
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(paused.etag())).status);
+    }
+
     @Test void onlyAPublisherCanRunAndTwoSchedulersCoalesceLocalWritesAndManualRequests() throws Exception {
         assertFalse(refresh.capable(), "An ordinary read-only exchange cannot start the worker");
         var f = new Fixture(false);
@@ -286,12 +320,22 @@ class VaultRemarkableWorkerTest {
         });
         int reads = f.service.reads.rootReads;
         assertEquals(new RemarkableSync.Result(0, 0, 2, 0), f.run());
+        var first = f.progress();
+        assertEquals("ATTENTION", first.body().path("phase").asText());
+        assertEquals(2, first.body().path("review").asInt());
+        assertEquals(1, first.body().path("nextOffset").asInt());
+        assertEquals("LOCAL_DELETED", first.body().at("/issues/0/reason").asText());
+        var second = store.transaction(f.owner, () -> f.status().page(first.etag(), 1, 1));
+        assertNotEquals(first.body().at("/issues/0/entryId"), second.body().at("/issues/0/entryId"));
+        assertFalse(second.body().has("nextOffset"));
         assertEquals(reads, f.service.reads.rootReads);
         assertEquals(bytes, f.retained());
         store.transaction(f.owner, () -> {
             var parent = f.vault.get(f.folder);
             return f.vault.restore(parent, f.vault.tag(parent));
         });
+        assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner,
+                () -> f.status().page(first.etag(), 1, 1))).status);
         assertEquals(0, f.run().review());
         assertTrue(f.service.puts.isEmpty());
         for (var mapping : documents.entrySet())
@@ -306,6 +350,11 @@ class VaultRemarkableWorkerTest {
         f.service.reads.intercept = request -> request.url().toString().endsWith("v4/root")
                 ? new Reply(429, "120", new byte[0]) : null;
         schedule.execute(attempt);
+        var limited = f.progress();
+        assertEquals("RETRYING", limited.body().path("phase").asText());
+        assertEquals("RATE_LIMITED", limited.body().path("problem").asText());
+        assertTrue(limited.body().hasNonNull("retryAt"));
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(limited.etag())).status);
         f.write("Later".getBytes(UTF_8));
         f.request();
         assertTrue(schedule.claim(f.owner).isEmpty());
@@ -568,6 +617,13 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(ours, f.read());
         var current = f.current();
         assertEquals("OVERLAP", current.known().get(f.note).problem());
+        var progress = f.progress().body();
+        assertEquals("ATTENTION", progress.path("phase").asText());
+        assertTrue(progress.at("/issues/0/comparison").asBoolean());
+        assertEquals(f.note.toString(), progress.at("/issues/0/entryId").asText());
+        assertEquals("OVERLAP", progress.at("/issues/0/reason").asText());
+        assertFalse(progress.toString().contains("Tredje"));
+        assertFalse(progress.toString().contains(current.known().get(f.note).remote().toString()));
         var conflict = f.claim();
         var copy = store.transaction(f.owner, () -> {
             var row = store.find(RemarkableWork.TYPE, conflict.job()).orElseThrow();
