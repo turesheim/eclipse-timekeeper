@@ -153,7 +153,7 @@ export async function renderRemarkableSelection(view, entryId) {
       const yes = included.has(item.id), no = excluded.has(item.id);
       check.checked = yes || (inherited && !no);
       reason.textContent = message(yes ? 'explicit' : no ? 'excluded' : inherited ? 'inherited' : 'unselected');
-      if (folder && check.checked) reason.textContent += ' ' + message('future');
+      if (folder && check.checked) reason.textContent += '. ' + message('future');
       override.hidden = !yes && !no && !inherited;
       const action = yes || no ? 'follow' : 'pin';
       override.textContent = message(action);
