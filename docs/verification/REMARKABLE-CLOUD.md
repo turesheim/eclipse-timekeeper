@@ -54,6 +54,24 @@ The browser and API assertions cover selection and a read-only cloud
 connection. They give no evidence of server publication, tablet reception,
 provider-side revocation or Safari behavior.
 
+## Guarded writes on the disposable service
+
+The full clean-home test with `--images` and `--evidence` passed again on
+Dagsverk 651b116c (distribution SHA-256
+`6fa1414ca520d428bb489ae35a279ad6960cd3370e77de63bcd8bfb99e8f36e1`).
+The disposable two-client step used the packaged schema 3 publisher
+through a local test exchange. The application still uses read-only
+transport for documents.
+
+| Exercise | Observed result |
+| --- | --- |
+| Mixed notebook | A native paragraph patch changed the intended text. After dropping the root response a new client verified the saved receipt, manifest and every notebook member. Ink, image placements and the unrelated folder survived. |
+| New destination | The publisher added a dedicated folder and a new editable text notebook under it. Readback matched the proposed notebook and preserved unrelated root entries. |
+| Move and rename | A move between mapped folders retained the document ID, scene bytes and unrelated entry. The new parent and title matched the request. |
+
+These operations were driven directly by the test probe. They do not
+demonstrate live concurrency, background scheduling or tablet acceptance.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

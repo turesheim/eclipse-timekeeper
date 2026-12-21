@@ -361,6 +361,25 @@ the two token exchanges and explicit read endpoints. Cloud document mutations
 are disabled. Pairing, region support, account identity, revocation and
 concurrency have **not** been validated against a live account.
 
+### Guarded publication in the disposable rig
+
+The schema 3 publisher requires an explicit write-capable exchange.
+The production HTTP adapter does not implement this capability. The
+[isolated probe](../development/REMARKABLE-RIG.md) exercises the following
+sequence on synthetic documents.
+
+1. Pin the account, item ID, expected item revision and root generation.
+   Creation requires an absent ID. Check both ancestor chains for moves
+   within the mapped tree. Keep unrelated root entries byte-addressable.
+2. Check the caller's lease before staging each changed blob. Retain every
+   other member. Check the root again and persist the operation receipt
+   before the conditional root update. Send that update once.
+3. Read a fresh index after a successful or lost response. Verify an
+   advanced generation, the expected item digest, a digest covering the
+   canonical member names and sizes, and each member's actual bytes.
+   Another document can change in the meantime. A missing, different or
+   inconclusive result cannot advance the accepted baseline.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.
