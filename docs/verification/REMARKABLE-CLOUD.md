@@ -31,6 +31,29 @@ encrypted account storage. No measured result here verifies cloud TLS,
 replica failover, real offline tablet merges, firmware acceptance or
 subscription requirements.
 
+## Packaged server and Desktop
+
+Dagsverk 51ac0c9f (distribution SHA-256
+`b97caafffbfc7f8ac1cd737a8f4831068aff636c3ee1a0d6a7271d25d7a2f1c5`)
+used its standard HTTP client, H2 database and encrypted device store.
+The test ran with a private TLS fixture and rmfakecloud v0.0.34. The
+test-only TLS endpoint supplies the two cloud names inside an isolated
+network namespace. The checks used real Dagsverk endpoints throughout.
+
+| Exercise | Observed result |
+| --- | --- |
+| Desktop, Chromium, 1440 × 1000 px | After first administrator setup and sign-out, a regular API token opened Desktop over HTTPS. Pairing and checking the connection reported two entries. The saved folder and exclusion survived a reload. A new note inherited its folder's rule. |
+| Separate writer | A second session moved that note outside the folder. The open editor retained its draft after the stale save. Reload showed the moved note outside the selection, the earlier selection intact and the note contents unchanged. |
+| Account and permission checks | Replaying the one-time code failed without replacing a working connection. A second owner remained unpaired. A reader could not start a check. A stale selection save failed with HTTP 412. |
+| Restart and re-pairing | With the original key, a restarted server renewed access and read the seeded index. Local disconnect blocked access. A fresh code for the same synthetic account restored access to the saved selection. Old selection validators still failed. |
+| Key unavailable | A second restart with a different key required reconnection and still allowed local disconnect. |
+
+This test uses generated credentials and the setup flow under
+[the application instructions](../development/REMARKABLE-RIG.md#exercise-the-packaged-application).
+The browser and API assertions cover selection and a read-only cloud
+connection. They give no evidence of server publication, tablet reception,
+provider-side revocation or Safari behavior.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
