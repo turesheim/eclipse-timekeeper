@@ -16,7 +16,7 @@ import {publicHolidayCalendar,selectedHolidayCountry,weeklyHoliday} from './holi
 import {addDays,dateInZone,instantNanos,instantText,nanosText,taskPresentation} from './model.js';
 import {clientColors} from './calendar-model.js';
 import {monthCalendar,monthSessions,shiftMonth} from './month-model.js';
-import {iconButton,isProjectIcon,projectIcon} from './icons.js';
+import {icon,iconButton,isProjectIcon,projectIcon} from './icons.js';
 import {TrackDayNotes} from './track-day-notes.js';
 import {TodayJournalViewport} from './today-journal-viewport.js';
 import {WeekJournal,isoWeek,isoWeekStart,savedWeeks} from './week-note-editor.js';
@@ -72,7 +72,13 @@ export class TodayView {
     const pickerActions=node('div',undefined,'dialog-actions'),cancel=node('button',t('ui.cancel'),'btn btn-outline-secondary');cancel.type='button';cancel.addEventListener('click',()=>this.closePicker());pickerActions.append(cancel);
     this.picker.append(pickerTitle,this.pickerContext,this.choices,pickerActions);root.append(this.picker);
     this.picker.addEventListener('close',()=>{const origin=this.pickerOrigin;this.pickerOrigin=null;this.picking=null;this.choices.replaceChildren();if(origin&&this.visible&&!document.querySelector('#editor[open]'))root.querySelector(`[data-today-client="${origin}"]`)?.focus();});
+    const tasks=byId('today-planned-tasks').closest('section'),outline=byId('today-outline');
+    this.placeTasks=()=>{
+      const anchor=phone.matches||this.weekEditor.opened?byId('today-events').closest('section'):outline;
+      if(tasks.previousElementSibling!==anchor)anchor.after(tasks);
+    };
     const applyPhoneLayout=()=>{
+      this.placeTasks();
       if(phone.matches)mainActions.before(dayLabel);
       else calendar.append(dayLabel);
       this.sizeEditor();
@@ -319,6 +325,7 @@ export class TodayView {
     const range=this.sidebarRange(),{week,first,end}=range;
     byId('today-sessions').closest('section').hidden=week;
     byId('today-events-title').textContent=t(week?'today.week_events':'today.events');
+    this.placeTasks();
     byId('today-planned-tasks-title').textContent=t(week?'today.week_tasks':'today.planned_tasks');
     if(!week)this.paintSessions();
     else this.closePicker();
@@ -407,12 +414,16 @@ export class TodayView {
   }
   paintTasks({week,first,end}){
     const root=byId('today-planned-tasks'),groups=new Map(),zone=this.data.profile.data.zoneId;
+    const today=dateInZone(Date.now(),zone);
     for(const task of this.data.tasks){
       if(task.status==='COMPLETED')continue;
-      const date=week?taskMomentDate(task.due,zone).date:task.scheduledDate;
+      const due=taskMomentDate(task.due,zone).date;
+      const critical=!week&&!!due&&due<=today;
+      const includeToday=critical&&first===today;
+      const date=week?due:(includeToday?today:task.scheduledDate);
       if(!date||date<first||date>=end)continue;
       if(!groups.has(date))groups.set(date,[]);
-      groups.get(date).push(task);
+      groups.get(date).push({task,critical,due});
     }
     const dates=[...groups.keys()].sort(),key=JSON.stringify([week,dates,getLocale()]);
     const focused=root.contains(document.activeElement)?document.activeElement.dataset.todayTask:null;
@@ -427,7 +438,7 @@ export class TodayView {
     if(!dates.length)return;
     this.plannedRows??=new Map();
     const keys=new Set();
-    for(const list of root.querySelectorAll('[data-task-group]'))groups.get(list.dataset.taskGroup).forEach((task,index)=>{
+    for(const list of root.querySelectorAll('[data-task-group]'))groups.get(list.dataset.taskGroup).forEach(({task,critical,due},index)=>{
       keys.add(task.id);let entry=this.plannedRows.get(task.id);
       if(!entry){
         const item=node('li',undefined,'today-task'),action=node('button',undefined,'calendar-summary-card today-planned-task'),title=node('strong'),context=node('span');
@@ -435,8 +446,16 @@ export class TodayView {
         action.addEventListener('click',()=>this.callbacks.onOpenTask(task.id,action));entry={item,action,title,context};this.plannedRows.set(task.id,entry);
       }
       const presentation=taskPresentation(task),project=this.data.projects.find(value=>value.id===task.projectId),client=this.data.clients.find(value=>value.id===(project?.clientId||task.clientId));
-      if(entry.title.textContent!==presentation.title)entry.title.textContent=presentation.title;
-      entry.action.setAttribute('aria-label',t('tasks.open',{title:presentation.title}));entry.action.style.setProperty('--client-color',clientColors(client?.color).background);
+      if(entry.title.textContent!==presentation.title||entry.critical!==critical){
+        entry.title.textContent=presentation.title;
+        if(critical){
+          const alarm=icon('alarm');alarm.classList.add('me-1');entry.title.prepend(alarm);
+        }
+        entry.critical=critical;
+      }
+      const label=t('tasks.open',{title:presentation.title});
+      entry.action.setAttribute('aria-label',critical?label+' · '+t('tasks.due',{date:due}):label);
+      entry.action.style.setProperty('--client-color',clientColors(client?.color).background);
       const context=[client?.name,project?.name].filter(Boolean).join(' · ');
       if(entry.context.textContent!==context||entry.projectIcon!==project?.icon){
         entry.context.replaceChildren(client?.name||'');
