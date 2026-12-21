@@ -225,7 +225,9 @@ class VaultRemarkableWorkerTest {
         assertEquals(new VaultPath("Studio/Review/Copy (" + document.toString().substring(0, 8) + ").md"), f.path(f.note));
         assertArrayEquals("Private text".getBytes(UTF_8), store.transaction(f.owner, () -> f.vault.read(f.vault.get(other))));
         assertEquals(5, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
         f.tabletMove(f.note, f.folder, "../secret");
+        f.service.puts.clear();
         assertEquals(1, f.run().accepted());
         assertEquals(new VaultPath("Studio/Notebook " + document + ".md"), f.path(f.note));
         assertEquals(5, f.run().unchanged());
