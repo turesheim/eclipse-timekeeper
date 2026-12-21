@@ -27,6 +27,32 @@ async function setup(page,request){
 async function today(page){await page.reload();await expect(page.locator('#status')).toHaveText('Up to date');await chooseTodayDate(page,date);}
 const card=(page,id)=>page.locator('[data-today-task="'+id+'"]');
 
+test('daily right sidebar combines planned and time-critical tasks once',async({page,request})=>{
+  const {api,create}=await setup(page,request);
+  await page.clock.setFixedTime(new Date(date+'T12:00:00Z'));
+  const dueTask=async(summary,deadline,scheduledDate=null)=>{
+    const created=await api('POST','/tasks',{summary,projectId:null,parentTaskId:null,url:null,scheduledDate});
+    const {id}=await created.json();
+    await api('PUT','/tasks/'+id+'/timing',{start:null,due:{kind:'DATE',date:deadline}},{'If-Match':created.headers().etag});
+    return id;
+  };
+  const planned=await create('Planned only'),both=await dueTask('Planned and due',date,date);
+  const due=await dueTask('Unscheduled deadline',date),late=await dueTask('Late','2026-11-15','2026-11-17');
+  await dueTask('Future deadline','2026-11-17');
+  const done=await dueTask('Done',date,date),current=await api('GET','/tasks/'+done);
+  await api('PUT','/tasks/'+done+'/planning',{status:'COMPLETED',scheduledDate:date,completedAt:date+'T10:00:00Z'},{'If-Match':current.headers().etag});
+  await today(page);
+  const tasks=page.locator('#today-contents #today-planned-tasks');
+  await expect(tasks.locator('[data-today-task]')).toHaveCount(4);
+  await expect(card(page,planned.id)).toBeVisible();
+  await expect(card(page,planned.id).locator('.bi-alarm')).toHaveCount(0);
+  for(const id of [both,due,late])await expect(card(page,id).locator('strong > .bi-alarm:first-child')).toBeVisible();
+  await expect(card(page,late)).toHaveAccessibleName(/Due 2026-11-15/);
+  await chooseTodayDate(page,'2026-11-17');
+  await expect(tasks.locator('[data-today-task]')).toHaveCount(1);
+  await expect(card(page,late)).toBeVisible();
+});
+
 for(const format of ['TEXT','HTML'])test('planned task details show safe links and private images from '+format,async({page,request})=>{
   const {api,create}=await setup(page,request),body=format==='TEXT'?'[Specification](https://example.invalid/spec)\n\n![Overview](Images/overview.png)\n\n![Remote](https://example.invalid/tracker.png)':'<p><a href="https://example.invalid/spec">Specification</a></p><img src="Images/overview.png" alt="Overview" onerror="window.taskImageUnsafe=true"><img src="https://example.invalid/tracker.png" alt="Remote"><script>window.taskImageUnsafe=true</script>';
   const task=await create('Review website',format,body);let external=0;page.on('request',request=>{if(request.url().startsWith('https://example.invalid/'))external++;});await today(page);
