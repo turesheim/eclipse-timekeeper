@@ -27,14 +27,20 @@ final class RemarkableConnections {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final ServerStore store;
     private final SecretKeySpec key;
+    private final RemarkableState auth;
 
     record Claim(String owner, String restore, String operation, Device device) {
         @Override public String toString() { return "Claim[]"; }
     }
 
+    record Binding(String account, String generation) {
+        @Override public String toString() { return "Binding[]"; }
+    }
+
     RemarkableConnections(ServerStore store, Optional<String> configured) {
         this.store = store;
         this.key = configured.map(RemarkableConnections::key).orElse(null);
+        this.auth = new RemarkableState(store, AUTH, ID);
     }
 
     private static SecretKeySpec key(String encoded) {
@@ -46,19 +52,10 @@ final class RemarkableConnections {
         }
     }
 
-    private ObjectNode state() {
-        return store.find(AUTH, ID).map(row -> (ObjectNode) row).orElseGet(() ->
-                object().put("id", ID.toString()).put("ownerId", store.owner()).put("version", 0));
-    }
-
-    private void save(ObjectNode state) {
-        long version = state.path("version").asLong();
-        state.put("version", version + 1);
-        if (version == 0) {
-            store.update("INSERT INTO tk_resource(owner_id,entity_type,id,version,payload) VALUES(?,?,?,?,?)",
-                    store.owner(), AUTH, ID, 1, state.toString());
-        } else if (store.update("UPDATE tk_resource SET version=?, payload=? WHERE owner_id=? AND entity_type=? AND id=? AND version=?",
-                version + 1, state.toString(), store.owner(), AUTH, ID, version) != 1) throw stale();
+    Binding binding() {
+        if (key == null) throw new ApiFailure(503, "REMARKABLE_DISABLED");
+        var state = auth.read();
+        return new Binding(open(state).account(), state.path("generation").textValue());
     }
 
     private String tag(JsonNode state) {
@@ -70,7 +67,7 @@ final class RemarkableConnections {
         return state.hasNonNull("until") && Instant.parse(state.path("until").asText()).isAfter(store.now());
     }
 
-    ApiReplies status() { return status(state()); }
+    ApiReplies status() { return status(auth.read()); }
 
     private ApiReplies status(ObjectNode state) {
         boolean paired = state.hasNonNull("credential");
@@ -91,8 +88,8 @@ final class RemarkableConnections {
     }
 
     Claim begin(String match, boolean pairing) {
-        var state = state();
-        VaultCollection.match(tag(state), match);
+        var state = auth.read();
+        RemarkableState.match(tag(state), match);
         if (key == null) throw new ApiFailure(503, "REMARKABLE_DISABLED");
         if (busy(state)) throw new ApiFailure(409, "REMARKABLE_BUSY");
         if (state.hasNonNull("retryAt") && Instant.parse(state.path("retryAt").asText()).isAfter(store.now()))
@@ -100,7 +97,7 @@ final class RemarkableConnections {
         Device credential = pairing ? null : open(state);
         String operation = UUID.randomUUID().toString();
         state.put("operation", operation).put("until", store.now().plusSeconds(240).toString());
-        save(state);
+        auth.save(state);
         return new Claim(store.owner(), store.restoreGeneration(), operation, credential);
     }
 
@@ -112,7 +109,7 @@ final class RemarkableConnections {
                 .put("account", device.account()).put("restore", store.restoreGeneration());
         state.put("credential", encrypt(state, device.token())).put("reconnect", false);
         state.remove(java.util.List.of("lastCheck", "itemCount", "schemaVersion"));
-        save(state);
+        auth.save(state);
         return status(state);
     }
 
@@ -121,7 +118,7 @@ final class RemarkableConnections {
         if (claim.device == null || !state.path("account").asText().equals(library.account())) throw stale();
         state.put("lastCheck", store.now().toString()).put("itemCount", library.ids().size())
                 .put("schemaVersion", library.root().schema()).put("reconnect", false);
-        save(state);
+        auth.save(state);
         return status(state);
     }
 
@@ -130,11 +127,11 @@ final class RemarkableConnections {
         state.put("problem", failure.problem.name());
         if (claim.device != null && failure.problem == Problem.RECONNECT) state.put("reconnect", true);
         if (failure.retrySeconds > 0) state.put("retryAt", store.now().plusSeconds(failure.retrySeconds).toString());
-        save(state);
+        auth.save(state);
     }
 
     private ObjectNode claimed(Claim claim) {
-        var state = state();
+        var state = auth.read();
         if (!store.owner().equals(claim.owner) || !Objects.equals(store.restoreGeneration(), claim.restore)
                 || !state.path("operation").asText().equals(claim.operation) || !busy(state)) throw stale();
         state.remove(java.util.List.of("operation", "until", "problem", "retryAt"));
@@ -142,12 +139,12 @@ final class RemarkableConnections {
     }
 
     ApiReplies disconnect(String match) {
-        var state = state();
-        VaultCollection.match(tag(state), match);
+        var state = auth.read();
+        RemarkableState.match(tag(state), match);
         // Retain the version even after forgetting the credential so a pre-disconnect ETag cannot recur.
         var cleared = object().put("id", ID.toString()).put("ownerId", store.owner())
                 .put("version", state.path("version").asLong());
-        save(cleared);
+        auth.save(cleared);
         return status(cleared);
     }
 
@@ -174,6 +171,8 @@ final class RemarkableConnections {
 
     private Device open(JsonNode state) {
         if (!state.hasNonNull("credential")) throw new ApiFailure(409, "REMARKABLE_NOT_PAIRED");
+        if (state.path("reconnect").asBoolean() || !Objects.equals(store.restoreGeneration(), state.path("restore").textValue()))
+            throw new ApiFailure(409, "REMARKABLE_RECONNECT");
         try {
             byte[] sealed = Base64.getDecoder().decode(state.path("credential").asText());
             if (sealed.length < 28) throw new IllegalArgumentException();
