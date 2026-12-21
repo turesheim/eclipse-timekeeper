@@ -280,6 +280,45 @@ shown to the account owner during pairing and revocation. Do not silently
 fall back to another application's identity. Browser export of a notebook
 provides no evidence about registration or cloud authorization.
 
+## Unofficial transport decision on 2026-12-21
+
+Reviewed [hafacc/rmapi at 12feaaa](https://github.com/hafacc/rmapi/tree/12feaaabce06a6eef94cca9d4f0e036b7bea39d6)
+([MIT](https://github.com/hafacc/rmapi/blob/12feaaabce06a6eef94cca9d4f0e036b7bea39d6/LICENSE)).
+The repository lists rmapi-rs 0.1.3, rmapi-js 15.0.0 using the Rust core
+through WebAssembly and Android bindings. Its offline library maintains
+an account copy and handles publication itself. Dagsverk needs a selected
+set and durable operation receipts tied to owner transactions. Use its
+[wire protocol](https://github.com/hafacc/rmapi/blob/12feaaabce06a6eef94cca9d4f0e036b7bea39d6/rust/src/raw.rs)
+as a reference. The adapter uses the existing Java HTTP and JSON libraries.
+It adds no Rust, Node, WebAssembly or native runtime to the distribution.
+
+The [maintained registration client](https://github.com/hafacc/rmapi/blob/12feaaabce06a6eef94cca9d4f0e036b7bea39d6/rust/src/auth.rs)
+defaults to `browser-chrome` and points users to
+[desktop pairing](https://my.remarkable.com/device/desktop/connect).
+The adapter uses that single description, identifies its HTTP client as
+Dagsverk and has no fallback identity. A one-time code is exchanged once.
+Only a provider-accepted device credential may identify an account. Token
+claims correlate the device and account and grant no Dagsverk permissions.
+The provider may grant account-wide access. Selection is local policy.
+Pairing grants no official partner status and establishes no Connect eligibility.
+
+The current endpoints are fixed to the reference client's token service
+and European sync service. The raw protocol returns a single root index.
+Validate every entry, including opaque ones, and check the root before and
+after enumeration. Version 3 indexes address the sorted child digests.
+Version 4 indexes address the exact index bytes and declare counts and sizes.
+Download all verified members of a selected notebook into private temporary
+storage, recheck the root, and retain the resulting archive. Failure,
+missing members, revocation and partial responses cannot establish deletion.
+An unknown index format blocks the operation.
+
+Tests used a simulated exchange for code rejection, token reuse after
+reconstructing a client, renewal, revocation, provider delays, stale roots,
+incomplete indexes and corrupt downloads. The live HTTP adapter permits only
+the two token exchanges and explicit read endpoints. Cloud document mutations
+are disabled. Pairing, region support, account identity, revocation and
+concurrency have **not** been validated against a live account.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.
