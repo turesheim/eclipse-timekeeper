@@ -22,6 +22,28 @@ def validator(name):
 
 
 class ContractTest(unittest.TestCase):
+    def test_remarkable_credentials_are_one_use_and_never_returned(self):
+        pairing = validator('RemarkablePairInput')
+        pairing.validate({'code': 'abcdefgh'})
+        for invalid in [{'password': 'password'}, {'code': 'short'}, {'code': 'abcdefgh', 'ownerId': 'other'},
+                        {'code': 'abcdefgh', 'deviceDesc': 'anything'}, {'code': 'abcdefgh\n'}]:
+            self.assertFalse(pairing.is_valid(invalid))
+        schema = CONTRACT['components']['schemas']['RemarkablePairInput']
+        self.assertTrue(schema['properties']['code']['writeOnly'])
+        public = validator('RemarkableConnection')
+        status = dict(available=True, paired=True, reconnect=False, busy=False, automaticWrites=False,
+                      lastCheck=None, itemCount=None, schemaVersion=None, problem=None)
+        public.validate(status)
+        for field in ['code', 'token', 'device', 'account', 'credential', 'generation']:
+            self.assertFalse(public.is_valid({**status, field: 'secret'}))
+        self.assertFalse(public.is_valid({**status, 'automaticWrites': True}))
+        for path, method in [('/remarkable', 'delete'), ('/remarkable/pair', 'post'), ('/remarkable/check', 'post')]:
+            operation = CONTRACT['paths'][path][method]
+            self.assertEqual('write', operation['x-required-permission'])
+            self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['parameters'])
+            self.assertIn('412', operation['responses'])
+            self.assertIn('428', operation['responses'])
+
     def test_client_retirement_is_optional_boolean_and_portable(self):
         client={'name':'Historical client','color':'#176653'}
         for schema in ['ClientInput','TransferClient']:
@@ -942,6 +964,7 @@ class ContractTest(unittest.TestCase):
             'requestEmailRecovery', 'previewEmailLink', 'verifyRecoveryEmail', 'resetPasswordByEmail', 'getRecoveryEmail', 'changeRecoveryEmail', 'resendRecoveryEmailVerification',
             'passkeyLoginOptions', 'passkeyLogin', 'cancelPasskeyCeremonies', 'listPasskeys', 'passkeyRegistrationOptions', 'registerPasskey',
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
+            'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',
             'synchronizedTaskLists', 'getInstanceBackupSummary', 'createInstanceBackup', 'getInstanceOperation', 'discardInstanceArtifact', 'authorizeInstanceDownload', 'downloadInstanceBackup', 'createInstanceRestoreUpload', 'getInstanceRestoreUpload', 'appendInstanceRestoreUpload', 'validateInstanceRestoreUpload', 'checkInstanceRestoreTarget', 'getInstanceRestoreStage', 'stageInstanceRestore', 'confirmInstanceRestore',

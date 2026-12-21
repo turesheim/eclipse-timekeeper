@@ -19465,6 +19465,241 @@
         "description": "The client must belong to the authenticated account. Daily and weekly keys may name an empty page. A null clientId removes the association. Writes require the current independent association ETag. Content bytes, dates, history and content validators remain unchanged. Responses are private, no-store."
       }
     },
+    "/remarkable": {
+      "get": {
+        "operationId": "remarkableStatus",
+        "summary": "Read the reMarkable connection status",
+        "description": "No provider call. The connection belongs to the authenticated owner.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private connection status with no credentials or notebook names.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "disconnectRemarkable",
+        "summary": "Forget this owner’s reMarkable device credential",
+        "description": "Retain both copies and fence outstanding work. This does not revoke the paired client at reMarkable.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private connection status with no credentials or notebook names.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
+    "/remarkable/pair": {
+      "post": {
+        "operationId": "pairRemarkable",
+        "summary": "Pair a client with an existing reMarkable account",
+        "description": "Exchange an eight-character code once using the unofficial browser-chrome client description. Do not automatically retry a code. Refresh the status and ETag after any failure.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemarkablePairInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Private connection status with no credentials or notebook names.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "415": {
+            "$ref": "#/components/responses/415"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
+    "/remarkable/check": {
+      "post": {
+        "operationId": "checkRemarkable",
+        "summary": "Check the paired account with a read-only index request",
+        "description": "Updates the observation time and item count. No document bodies are fetched. A listing does not establish delivery to the tablet. Refresh the status and ETag after any failure.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private connection status with no credentials or notebook names.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/task-providers": {
       "get": {
         "operationId": "listTaskProviderConnections",
@@ -38894,6 +39129,90 @@
         },
         "required": [
           "state"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkablePairInput": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "writeOnly": true,
+            "pattern": "^[A-Za-z0-9]{8}$",
+            "minLength": 8,
+            "maxLength": 8
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableConnection": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "paired": {
+            "type": "boolean"
+          },
+          "reconnect": {
+            "type": "boolean"
+          },
+          "busy": {
+            "type": "boolean"
+          },
+          "automaticWrites": {
+            "const": false
+          },
+          "lastCheck": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "itemCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 20000
+          },
+          "schemaVersion": {
+            "enum": [
+              3,
+              4,
+              null
+            ]
+          },
+          "problem": {
+            "enum": [
+              "INVALID_CODE",
+              "RECONNECT",
+              "UNSUPPORTED",
+              "INCOMPLETE",
+              "STALE",
+              "UNAVAILABLE",
+              "RATE_LIMITED",
+              "UNCERTAIN",
+              "UNSAFE",
+              null
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "paired",
+          "reconnect",
+          "busy",
+          "automaticWrites",
+          "lastCheck",
+          "itemCount",
+          "schemaVersion",
+          "problem"
         ],
         "additionalProperties": false
       },

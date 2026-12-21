@@ -1,0 +1,78 @@
+package net.resheim.timekeeper.server;
+
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import io.smallrye.common.annotation.Blocking;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
+
+@Path("/api/v1/remarkable")
+@Blocking
+@Produces("application/json")
+public class RemarkableResource {
+    @Inject ServerStore store;
+    @Inject RequestIdentity identity;
+    @Inject ContractInputs inputs;
+    @Inject RemarkableCloud.Exchange http;
+    @ConfigProperty(name = "timekeeper.remarkable.device-key") Optional<String> key;
+    @Context UriInfo uri;
+
+    private RemarkableConnections connections() {
+        ContractInputs.queries(uri.getQueryParameters());
+        return new RemarkableConnections(store, key);
+    }
+
+    private <T> T tx(Supplier<T> work) {
+        return store.authenticated(identity, work);
+    }
+
+    @GET public Response status() {
+        return tx(connections()::status).response();
+    }
+
+    @POST @Path("/pair") @Consumes("application/json")
+    public Response pair(@HeaderParam("If-Match") String match, JsonNode body) {
+        String code = inputs.validate("RemarkablePairInput", body).path("code").textValue();
+        return attempt(match, code);
+    }
+
+    @POST @Path("/check")
+    public Response check(@HeaderParam("If-Match") String match) {
+        return attempt(match, null);
+    }
+
+    private Response attempt(String match, String code) {
+        var connections = connections();
+        var claim = tx(() -> connections.begin(match, code != null));
+        try {
+            if (code != null) {
+                var device = RemarkableCloud.pair(http, code);
+                return tx(() -> connections.paired(claim, device)).response();
+            }
+            var library = RemarkableLibrary.open(RemarkableCloud.connect(http, claim.device()));
+            return tx(() -> connections.checked(claim, library)).response();
+        } catch (RemarkableCloud.Failure failure) {
+            tx(() -> {
+                connections.failed(claim, failure);
+                return null;
+            });
+            int status = switch (failure.problem) {
+                case INVALID_CODE -> 422;
+                case RATE_LIMITED -> 429;
+                case RECONNECT, STALE -> 409;
+                default -> 503;
+            };
+            throw new ApiFailure(status, "REMARKABLE_" + failure.problem.name());
+        }
+    }
+
+    @DELETE public Response disconnect(@HeaderParam("If-Match") String match) {
+        return tx(() -> connections().disconnect(match)).response();
+    }
+}
