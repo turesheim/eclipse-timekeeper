@@ -93,7 +93,7 @@ export async function renderRemarkableSelection(view, entryId) {
       paint();
       form.hidden = false;
       notice(write ? message('selection_saved') : '');
-      if (!fresh && !write) browser.querySelector('h3').focus();
+      if (!fresh && !write) browser.querySelector('nav').focus();
     } catch (error) {
       if (!valid()) return;
       if (error.status === 401) throw error;
@@ -131,10 +131,12 @@ export async function renderRemarkableSelection(view, entryId) {
     const row = node('li', undefined, 'remarkable-choice');
     const check = node('input', undefined, 'form-check-input');
     check.type = 'checkbox';
+    check.id = 'scope-' + item.id;
     check.setAttribute('aria-label', label('include', item.name));
     const folder = item.kind === 'FOLDER';
-    const name = folder ? browse(item.name, item.id, 0, [], 'btn btn-link text-start p-0') : node('span', item.name);
+    const name = folder ? browse(item.name, item.id, 0, [], 'btn btn-link text-start p-0') : node('label', item.name);
     if (folder) name.setAttribute('aria-label', label('open_folder', item.name));
+    else name.htmlFor = check.id;
     const body = node('div', undefined, 'remarkable-choice-name');
     const reason = node('span', undefined, 'hint');
     reason.id = 'rule-' + item.id;
@@ -173,9 +175,8 @@ export async function renderRemarkableSelection(view, entryId) {
   }
 
   function paint() {
-    const heading = node('h3', t('notes.title'), 'visually-hidden-focusable h5');
-    heading.tabIndex = -1;
     const trail = node('nav', undefined, 'remarkable-trail');
+    trail.tabIndex = -1;
     trail.setAttribute('aria-label', message('path'));
     trail.append(browse(t('notes.title'), null));
     let inherited = false;
@@ -184,8 +185,7 @@ export async function renderRemarkableSelection(view, entryId) {
       inherited = included.has(folder.id) || (inherited && !excluded.has(folder.id));
     }
     const directory = page.ancestors.at(-1);
-    heading.textContent = directory?.name || t('notes.title');
-    browser.replaceChildren(heading, trail);
+    browser.replaceChildren(trail);
     const list = node('ul', undefined, 'list-unstyled mb-0');
     for (const item of page.items) list.append(option(item, inherited));
     browser.append(list);
