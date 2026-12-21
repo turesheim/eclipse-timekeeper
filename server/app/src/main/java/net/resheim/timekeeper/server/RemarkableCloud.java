@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.zip.CRC32C;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonParser;
@@ -58,6 +59,14 @@ final class RemarkableCloud {
 
     enum Method { GET, POST, PUT }
     record Request(Method method, URI url, String authorization, String filename, byte[] payload, int limit) {
+        String checksum() {
+            if (method != Method.PUT || filename == null) throw new Failure(Problem.UNSAFE);
+            var crc = new CRC32C();
+            crc.update(payload);
+            var bytes = ByteBuffer.allocate(4).putInt((int) crc.getValue()).array();
+            return "crc32c=" + Base64.getEncoder().encodeToString(bytes);
+        }
+
         @Override public String toString() { return "Request[" + method + "]"; }
     }
     record Reply(int status, String retryAfter, byte[] bytes) {
@@ -67,6 +76,9 @@ final class RemarkableCloud {
     @FunctionalInterface interface Exchange {
         Reply send(Request request) throws IOException;
     }
+
+    /** The production HTTPS exchange deliberately has no publication capability. */
+    interface PublicationExchange extends Exchange {}
 
     private final Exchange http;
     private final Device device;
@@ -131,6 +143,40 @@ final class RemarkableCloud {
     }
 
     String account() { return device.account; }
+
+    void requirePublication() {
+        if (!(http instanceof PublicationExchange)) throw new Failure(Problem.UNSAFE);
+    }
+
+    void upload(String name, String hash, byte[] data) {
+        requirePublication();
+        if (session == null || name == null || name.isBlank() || name.length() > 512
+                || name.chars().anyMatch(c -> c < 32 || c > 126) || data.length > 32 * 1024 * 1024)
+            throw new Failure(Problem.UNSAFE);
+        success(send(http, new Request(Method.PUT, URI.create(SYNC + "v3/files/" + digest(hash)),
+                "Bearer " + session, name, data, 4096)));
+    }
+
+    /** One attempt. A success still requires a separate readback before moving the common baseline. */
+    void publish(Root observed, String candidate) {
+        requirePublication();
+        if (session == null || observed.schema != 3 || observed.generation < 0 || observed.hash.equals(candidate))
+            throw new Failure(Problem.UNSAFE);
+        var body = JsonValues.object().put("generation", observed.generation).put("hash", digest(candidate))
+                .put("broadcast", true).toString().getBytes(UTF_8);
+        try {
+            var reply = send(http, new Request(Method.PUT, URI.create(SYNC + "v3/root"),
+                    "Bearer " + session, null, body, 4096));
+            if (reply.status != 200) {
+                if (reply.status == 412 || reply.status == 409 || reply.status == 401
+                        || reply.status == 403 || reply.status == 429) success(reply);
+                throw new Failure(Problem.UNCERTAIN, reply.status == 503 ? retrySeconds(reply.retryAfter) : 0);
+            }
+        } catch (Failure failure) {
+            if (failure.problem == Problem.INCOMPLETE) throw new Failure(Problem.UNCERTAIN);
+            throw failure;
+        }
+    }
 
     Root root() {
         var json = json(get("v4/root", null, 4096));
