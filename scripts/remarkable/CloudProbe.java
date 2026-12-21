@@ -277,6 +277,27 @@ public final class CloudProbe {
         check(other.hash.equals(after.entries().get(OTHER.toString()).hash()), "Unrelated item lost");
         check(observe(after, receipt) == Outcome.CONFIRMED, "Unrelated root update hid the earlier edit");
         System.out.println("PASS packaged folder and notebook creation with retained unrelated items");
+
+        var subfolder = target(after, UUID.randomUUID(), UUID.randomUUID());
+        folder(after, subfolder, folderId, "Studio", 789).send(new Lease(subfolder));
+        var withFolder = RemarkableLibrary.open(next);
+        var moveTarget = target(withFolder, draft.item(), draft.local());
+        var destination = new RemarkableMove(folderId, Set.of(folderId, subfolder.item()), subfolder.item(),
+                "Moved 🫐", 1000);
+        var moved = move(withFolder, moveTarget, destination).orElseThrow();
+        moved.send(new Lease(moveTarget));
+        var latest = RemarkableLibrary.open(next);
+        check(observe(latest, moved.receipt()) == Outcome.CONFIRMED, "Move readback");
+        var relocated = latest.metadata(draft.item());
+        check(relocated.name().equals(destination.title()) && relocated.parent().equals(destination.parent().toString()),
+                "Unexpected destination");
+        var same = latest.download(draft.item(), relocated.revision());
+        for (String member : newNote.memberNames())
+            if (!member.endsWith(".metadata")) check(same.member(member).equals(newNote.member(member)), "Move changed member");
+        check(other.hash.equals(latest.entries().get(OTHER.toString()).hash()), "Unrelated item lost after move");
+        for (var reader : new Local[]{client, restarted})
+            check(reader.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())), "Unselected download");
+        System.out.println("PASS mapped move and rename kept notebook identity, scene bytes and unrelated root entry");
     }
 
     private static Map<String, byte[]> members(String name) throws IOException {

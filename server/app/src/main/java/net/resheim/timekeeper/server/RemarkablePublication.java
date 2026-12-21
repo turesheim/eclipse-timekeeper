@@ -137,6 +137,17 @@ final class RemarkablePublication {
                 target.item + ".content", "{\"tags\":[]}".getBytes(UTF_8)));
     }
 
+    static Optional<RemarkablePublication> move(RemarkableLibrary base, Target target, RemarkableMove move) {
+        checkTarget(base, target);
+        if (target.revision == null) throw new Failure(Problem.UNSAFE);
+        var prior = base.files(target.item, true);
+        String filename = target.item + ".metadata";
+        byte[] original = base.read(prior.get(filename), 2 * MIB);
+        byte[] metadata = move.apply(base, target.item, original);
+        if (java.util.Arrays.equals(original, metadata)) return Optional.empty();
+        return Optional.of(plan(base, target, prior, Map.of(filename, metadata)));
+    }
+
     private static RemarkablePublication plan(RemarkableLibrary base, Target target, Map<String, Entry> prior,
             Map<String, byte[]> changes) {
         var uploads = new ArrayList<Blob>();

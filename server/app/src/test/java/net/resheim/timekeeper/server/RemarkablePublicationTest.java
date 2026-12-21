@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -184,6 +186,45 @@ class RemarkablePublicationTest {
         var asset = files.get(DOC + ".content");
         service.reads.blobs.get(asset.hash())[0] ^= 1;
         fails(Problem.INCOMPLETE, () -> observe(current, plan.receipt()));
+    }
+
+    @Test void movesByIdentityInsideTheMappedTreeAndNeverTouchesTheScene() throws Exception {
+        var start = setup();
+        var child = UUID.randomUUID();
+        folder(start, target(start, child, null), FOLDER, "Workshop", 2).send(new Lease());
+        var parent = open();
+        var original = create();
+        notebook(parent, target(parent, DOC, null), original).orElseThrow().send(new Lease());
+        var base = open();
+        var target = target(base, DOC, base.entries().get(DOC.toString()).hash());
+        var known = Set.of(FOLDER, child);
+        var rename = new RemarkableMove(FOLDER, known, child, "Nytt \"navn\" 🐦", 12);
+        var same = new RemarkableMove(FOLDER, known, FOLDER, "Same", 23);
+        assertTrue(move(base, target, same).isEmpty());
+        fails(Problem.UNSAFE, () -> new RemarkableMove(FOLDER, known, OTHER, "Unselected", 23));
+        var nested = target(base, child, base.entries().get(child.toString()).hash());
+        fails(Problem.UNSAFE, () -> move(base, nested, rename));
+        var root = target(base, FOLDER, base.entries().get(FOLDER.toString()).hash());
+        fails(Problem.UNSAFE, () -> move(base, root, rename));
+        service.puts.clear();
+        var change = move(base, target, rename).orElseThrow();
+        change.send(new Lease());
+        assertEquals(List.of(DOC + ".metadata", DOC + ".docSchema", "root.docSchema", "root"), service.puts);
+        var after = open();
+        assertEquals(Outcome.CONFIRMED, observe(after, change.receipt()));
+        assertEquals(child.toString(), after.metadata(DOC).parent());
+        assertEquals(rename.title(), after.metadata(DOC).name());
+        var peer = after.download(DOC, change.receipt().itemHash());
+        for (String member : original.memberNames())
+            if (!member.endsWith(".metadata")) assertEquals(original.member(member), peer.member(member));
+        assertTrue(service.reads.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())));
+    }
+
+    @Test void metadataEditsKeepNestedFieldsUnknownNumbersAndWhitespaceByteForByte() {
+        String before = "{ \"x\" : [1.2345678901234567890123,{\"visibleName\":\"Ø\"}], \"visibleName\": \"abc\" }\n";
+        var bytes = RemarkableMove.replace(before.getBytes(UTF_8), Map.of("visibleName", "Øya 🐦"));
+        assertEquals(before.replace("abc", "Øya 🐦"), new String(bytes, UTF_8));
+        fails(Problem.UNSUPPORTED, () -> RemarkableMove.replace(before.getBytes(UTF_8), Map.of("missing", "x")));
     }
 
     @Test void stopsOnPartialStagingAndDoesNotRetargetACompetingGeneration() throws Exception {
