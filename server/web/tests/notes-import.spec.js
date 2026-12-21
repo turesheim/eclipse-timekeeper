@@ -1,4 +1,4 @@
-import {clickNoteAction} from './editor-interactions.js';
+import {clickInsertAction,clickNoteAction,saveMarkdown} from './editor-interactions.js';
 import {noteEntry} from './note-entry.js';
 import {searchNotes} from './notes-search.js';
 import {test,expect} from '@playwright/test';
@@ -128,4 +128,58 @@ test('Obsidian imports use filenames across navigation, recent notes and search 
     await item.click();await expect(page.locator('#notes-formatted')).toBeVisible();expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);
     const after=await(await resolve(client,path)).json();for(const key of ['createdAt','modifiedAt','version','contentVersion','etag','entryEtag'])expect(after[key]).toEqual(entry[key]);expect(external).toEqual([]);
   }finally{await rm(root,{recursive:true,force:true});}
+});
+
+// Small, genuine two-page report with text and different opaque bars for canvas assertions.
+function twoPagePdf(){
+  const stream=content=>`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`;
+  const objects=[
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 300] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 300] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
+    stream('0.1 0.2 0.3 rg BT /F1 22 Tf 24 260 Td (Security review) Tj ET\nBT /F1 12 Tf 24 229 Td (Status: risks requiring attention) Tj ET\n1 0 0 rg 24 128 370 44 re f\n0.1 0.2 0.3 rg BT /F1 12 Tf 24 92 Td (Review the controls and record actions.) Tj ET\nBT /F1 10 Tf 24 30 Td (Synthetic report - page 1) Tj ET\n'),
+    stream('0.1 0.2 0.3 rg BT /F1 22 Tf 24 260 Td (Security review) Tj ET\nBT /F1 12 Tf 24 229 Td (Status: controls verified) Tj ET\n0 0.7 0 rg 24 128 370 44 re f\n0.1 0.2 0.3 rg BT /F1 12 Tf 24 92 Td (Keep the supporting evidence for review.) Tj ET\nBT /F1 10 Tf 24 30 Td (Synthetic report - page 2) Tj ET\n'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  ];
+  let pdf='%PDF-1.4\n';const offsets=[0];
+  for(const [index,object]of objects.entries()){offsets.push(Buffer.byteLength(pdf));pdf+=`${index+1} 0 obj\n${object}\nendobj\n`;}
+  const xref=Buffer.byteLength(pdf);pdf+=`xref\n0 ${offsets.length}\n0000000000 65535 f \n`+offsets.slice(1).map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('');
+  pdf+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;return Buffer.from(pdf);
+}
+
+test('owned PDF attachments render inline, page locally and preserve Markdown and original bytes',async({page,request})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const pdfRequests=[];page.context().on('request',request=>{if(request.url().includes('/assets/pdfjs/'))pdfRequests.push(request.url());});
+  const {api}=await setup(page,request),pdf=twoPagePdf(),path='Notes/PDF review.md';
+  expect(pdfRequests).toEqual([]);
+  const source='# PDF review\n\n![[Report.pdf#page=2|600]]\n\n![Report first page](Report.pdf)\n\n[Ordinary attachment link](Report.pdf)\n';
+  const attachment=await(await put(api,'Notes/Report.pdf',pdf)).json(),entry=await(await put(api,path,source)).json();
+  const insertion=await(await put(api,'Notes/Insert PDF.md','Report:\n')).json();
+  const external=[];page.context().on('request',request=>{if(!request.url().startsWith(new URL(process.env.TIMEKEEPER_WEB_URL).origin)&&!request.url().startsWith('blob:'))external.push(request.url());});
+  await returnToWorkspace(page);await page.locator('[data-tab=notes]').click();const navigation=page.locator('#notes-navigation');await noteEntry(navigation,'Notes').click();await noteEntry(navigation,path).click();
+  const formatted=page.locator('#notes-formatted'),wiki=formatted.locator('.markdown-pdf-preview[data-wiki-embed]'),relative=formatted.locator('.markdown-pdf-preview').nth(1);
+  await expect(wiki).toHaveAttribute('data-pdf-state','ready');await expect(wiki.getByRole('status').filter({hasText:'Page 2 of 2'})).toBeVisible();
+  const fillsWidth=preview=>expect.poll(()=>preview.evaluate(node=>Math.abs(node.getBoundingClientRect().width-node.parentElement.clientWidth)<=2&&Math.abs(node.querySelector('canvas').getBoundingClientRect().width-node.clientWidth)<=2)).toBe(true);
+  await fillsWidth(wiki);
+  const pixel=preview=>preview.locator('canvas').evaluate(canvas=>Array.from(canvas.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data));
+  let color=await pixel(wiki);expect(color[1]).toBeGreaterThan(120);expect(color[0]).toBeLessThan(20);
+  await wiki.getByRole('button',{name:'Previous PDF page'}).click();await expect(wiki.getByText('Page 1 of 2',{exact:true})).toBeVisible();color=await pixel(wiki);expect(color[0]).toBeGreaterThan(240);expect(color[1]).toBeLessThan(20);
+  await expect(wiki.getByRole('button',{name:'Previous PDF page'})).toBeDisabled();
+  await wiki.getByRole('button',{name:'Next PDF page'}).click();await expect(wiki.getByText('Page 2 of 2',{exact:true})).toBeVisible();await expect(wiki.getByRole('button',{name:'Next PDF page'})).toBeDisabled();
+  expect(pdfRequests.some(url=>url.endsWith('/pdf.worker.js'))).toBe(true);
+  await relative.scrollIntoViewIfNeeded();await expect(relative).toHaveAttribute('data-pdf-state','ready');await expect(relative.getByText('Page 1 of 2',{exact:true})).toBeVisible();await fillsWidth(relative);
+  await expect(formatted.getByRole('link',{name:'Ordinary attachment link'})).toBeVisible();await expect(formatted.locator('iframe,object,embed')).toHaveCount(0);
+  await formatted.locator('h1').evaluate(node=>node.scrollIntoView({block:'start'}));await captureScreenshot(page,{path:'test-results/notes-pdf-inline-desktop.png'});
+  await page.setViewportSize({width:1920,height:1080});await fillsWidth(wiki);await fillsWidth(relative);
+  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await fillsWidth(wiki);await fillsWidth(relative);await formatted.locator('h1').evaluate(node=>node.scrollIntoView({block:'start'}));await captureScreenshot(page,{path:'test-results/notes-pdf-inline-mobile.png'});
+  await page.setViewportSize({width:1440,height:900});await page.locator('#notes-panel').getByRole('button',{name:'Markdown source',exact:true}).click();await expect(page.locator('#notes-body')).toHaveValue(source);await page.locator('#notes-panel').getByRole('button',{name:'Formatted',exact:true}).click();await expect(wiki).toHaveAttribute('data-pdf-state','ready');
+  await wiki.getByRole('button',{name:'Report.pdf',exact:true}).click();await expect(page.locator('.notes-document-path')).toHaveText('Notes/Report.pdf');const standalone=page.locator('.notes-image-preview .markdown-pdf-preview');await expect(standalone).toHaveAttribute('data-pdf-state','ready');await fillsWidth(standalone);
+  expect((await(await api('GET','/notes/entries/'+attachment.id+'/content')).body()).equals(pdf)).toBe(true);
+  expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(source);expect(external).toEqual([]);
+  await noteEntry(navigation,insertion.path).click();await formatted.locator('p').click();await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowRight':'End');
+  await clickInsertAction(page,page.locator('#notes-panel'),'Insert asset');await page.getByRole('dialog',{name:'Insert asset',exact:true}).getByRole('button',{name:'Notes/Report.pdf',exact:true}).click();
+  await expect(formatted.locator('.markdown-pdf-preview')).toHaveAttribute('data-pdf-state','ready');await saveMarkdown(page.locator('#notes-panel'));
+  expect(await(await api('GET','/notes/entries/'+insertion.id+'/content')).text()).toContain('![[Notes/Report.pdf]]');
+  expect(external).toEqual([]);
 });

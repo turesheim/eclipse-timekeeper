@@ -17,6 +17,15 @@ export const thirdPartyNotices=[
     "licenseUrl": "/web/assets/notices/fonts-source-serif-4-LICENSE.txt"
   },
   {
+    "name": "PDF.js",
+    "homepage": "https://mozilla.github.io/pdf.js/",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2024 Mozilla Foundation",
+    "notices": "/web/assets/pdfjs/THIRD-PARTY-LICENSES.txt",
+    "version": "6.5.438",
+    "licenseUrl": "/web/assets/notices/pdfjs-LICENSE.txt"
+  },
+  {
     "name": "PlantUML",
     "homepage": "https://plantuml.com/",
     "license": "MIT",

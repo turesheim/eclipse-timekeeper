@@ -1,5 +1,6 @@
 import {wikiReference,wikiCandidates,wikiCreationPath} from './wiki-links.js';
 import {imagePreview} from './image-preview.js';
+import {pdfPreview,pdfPage} from './pdf-preview.js';
 import {drawioPngInfo} from './drawio-png.js';
 import {relativeNotePath} from './notes-links.js';
 import {t} from './i18n.js';
@@ -126,6 +127,21 @@ export function vaultEditorResources(session,origin=()=>'',open,{canCreate=()=>f
     return active()&&canCreate();
   };
   const previewImage=(load,alt)=>{const current=session();if(current)currentSession();const cycle=generation;return imagePreview({alt,active:()=>!!current&&current===session()&&cycle===generation,load:async()=>{const entry=await load();if(current!==session()||cycle!==generation)throw new Error(t('notes.invalid_link'));return {blob:(await current.request('/notes/entries/'+entry.id+'/content',{binary:'application/octet-stream'})).data,session:current,id:entry.id};},onError:(error,dom)=>{dom.alt=alt+' · '+error.message;dom.title=error.message;}});};
+  const readAsset=async(reference,{signal}={})=>{
+    const current=currentSession(),source=JSON.stringify(origin()),active=()=>current===session()&&source===JSON.stringify(origin());
+    const entry=reference.kind==='wiki'?await resolveWiki(reference.reference):await (assetResolver||resolveRelative)(reference.reference,current);
+    if(!active()||entry.deleted||!['ASSET','BINARY'].includes(entry.kind))throw new Error(t('notes.invalid_link'));
+    const reply=await current.request('/notes/entries/'+entry.id+'/content',{binary:'application/octet-stream',signal});
+    if(!active())throw new Error(t('notes.invalid_link'));
+    return {session:current,source,entry,blob:reply.data,etag:reply.etag};
+  };
+  const previewPdf=(reference,label)=>{
+    const current=session(),source=JSON.stringify(origin()),active=()=>!!current&&current===session()&&source===JSON.stringify(origin());
+    return pdfPreview({label,reference,initialPage:pdfPage(reference.reference),active,load:signal=>readAsset(reference,{signal}),open:async element=>{
+      const entry=reference.kind==='wiki'?await resolveWiki(reference.reference):await (assetResolver||resolveRelative)(reference.reference,current);
+      if(active()&&element.isConnected)return navigate(entry,'',element);
+    }});
+  };
   return {
     assetIdentity:()=>({session:session(),origin:JSON.stringify(origin())}),canReplaceAsset:canCreate,
     listDiagrams:async({signal}={})=>{
@@ -149,12 +165,7 @@ export function vaultEditorResources(session,origin=()=>'',open,{canCreate=()=>f
       if(current!==session()||source!==JSON.stringify(origin()))throw new Error(t('notes.invalid_link'));
       return diagrams.sort((a,b)=>(a.description||a.entry.path).localeCompare(b.description||b.entry.path));
     },
-    readAsset:async(reference,{signal}={})=>{
-      const current=currentSession(),source=JSON.stringify(origin()),active=()=>current===session()&&source===JSON.stringify(origin());
-      const entry=reference.kind==='wiki'?await resolveWiki(reference.reference):await (assetResolver||resolveRelative)(reference.reference,current);if(!active()||entry.deleted||!['ASSET','BINARY'].includes(entry.kind))throw new Error(t('notes.invalid_link'));
-      const reply=await current.request('/notes/entries/'+entry.id+'/content',{binary:'application/octet-stream',signal});if(!active())throw new Error(t('notes.invalid_link'));
-      return {session:current,source,entry,blob:reply.data,etag:reply.etag};
-    },
+    readAsset,pdf:previewPdf,
     replaceAsset:async(context,blob,{signal}={})=>{
       const current=currentSession();if(!canCreate()||current!==context.session||context.source!==JSON.stringify(origin()))throw new Error(t('notes.invalid_link'));
       return current.request('/notes/entries/'+context.entry.id+'/content',{method:'PUT',etag:context.etag,rawBody:blob,signal});

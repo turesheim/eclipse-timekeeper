@@ -28,6 +28,7 @@ import {InputRule} from '@milkdown/kit/prose/inputrules';
 import {dailyNoteDate,dailyNoteHref,dayNoteNavigation} from '../src/journal-links.js';
 import {markdownSource} from './markdown-source.js';
 import {structuredCommand,pasteTable} from './structured-commands.js';
+import {pdfReference} from '../src/notes-links.js';
 import {wikiReference,headingAnchor} from '../src/wiki-links.js';
 import {clipboardSlice,spreadsheetSlice} from './clipboard.js';
 import {vaultDialect} from './vault-dialect.js';
@@ -229,6 +230,7 @@ export async function createMarkdownEditor({root,value,label,taskLabel,escape,ch
       },
       nodeViews:{...dialect.nodeViews,list_item:(node,view,getPos)=>taskItem(node,view,getPos,taskLabel),code_block:code.nodeView,mermaid_diagram:mermaidBlock,plantuml_diagram:plantumlBlock,image:node=>{
         if(resources){
+          if(resources.pdf&&pdfReference(node.attrs.src))return resources.pdf({kind:'relative',reference:node.attrs.src},node.attrs.alt||node.attrs.src.split('/').at(-1));
           const preview=resources.image(node.attrs.src,node.attrs.alt||'');
           return resources.decorateDiagram?.(preview,{kind:'relative',reference:node.attrs.src})||preview;
         }
