@@ -80,4 +80,41 @@ class RemarkableSourceTest {
         var edited = List.of(new Line(keys.getFirst(), "ny"), new Line(keys.getLast(), ""));
         assertArrayEquals("\ufeffny\n".getBytes(UTF_8), patch(note, source, baseline, edited).orElseThrow());
     }
+
+    @Test void appendsWithStableAnchorsAndSurvivesAnotherSync() throws Exception {
+        var keys = anchors(5);
+        String original = "\ufeff---\nlabel: private\n---\nSame\r\nSame";
+        byte[] bytes = original.getBytes(UTF_8);
+        var baseline = bind(note, bytes, keys.subList(0, 2));
+        var lines = new ArrayList<>(project(note, bytes, baseline));
+        lines.add(new Line(keys.get(2), "Nytt avsnitt 🫐"));
+        lines.add(new Line(keys.get(3), ""));
+        lines.add(new Line(keys.get(4), "Same"));
+        var candidate = patch(note, bytes, baseline, lines).orElseThrow();
+        assertArrayEquals((original + "\r\nNytt avsnitt 🫐\r\n\r\nSame").getBytes(UTF_8), candidate);
+        var mapper = JsonValues.MAPPER;
+        var saved = mapper.writeValueAsBytes(bind(note, candidate, keys));
+        var restored = mapper.readValue(saved, Baseline.class);
+        assertTrue(patch(note, candidate, restored, lines).isEmpty());
+        assertThrows(Conflict.class, () -> patch(note, candidate, baseline, lines));
+    }
+
+    @Test void appendedParagraphsCannotHideSplitsCollisionsOrNewPages() {
+        byte[] source = "first".getBytes(UTF_8);
+        var keys = anchors(3);
+        var baseline = bind(note, source, keys.subList(0, 1));
+        var first = new Line(keys.getFirst(), "first");
+        var extra = new Line(keys.get(1), "second");
+        assertArrayEquals("first\nsecond".getBytes(UTF_8),
+                patch(note, source, baseline, List.of(first, extra)).orElseThrow());
+        for (var lines : List.of(List.of(first, first), List.of(first, extra, extra),
+                List.of(extra, first), List.of(new Line(first.anchor(), "fir"), new Line(extra.anchor(), "st")),
+                List.of(first, new Line(extra.anchor(), "line\nbreak")),
+                List.of(first, new Line(new Anchor(UUID.randomUUID(), author, 10), "page"))))
+            assertThrows(Conflict.class, () -> patch(note, source, baseline, lines));
+        var rule = "---".getBytes(UTF_8);
+        var header = bind(note, rule, keys.subList(0, 1));
+        assertThrows(Conflict.class, () -> patch(note, rule, header, List.of(
+                new Line(first.anchor(), "---"), extra, new Line(keys.get(2), "---"))));
+    }
 }

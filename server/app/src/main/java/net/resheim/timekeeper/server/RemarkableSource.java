@@ -95,32 +95,51 @@ final class RemarkableSource {
     /** Returns no candidate for an exact no-op. A split, join or reorder requires review. */
     static Optional<byte[]> patch(Identity identity, byte[] source, Baseline baseline, List<Line> remote) {
         var original = project(identity, source, baseline);
-        if (original.size() != remote.size()) throw new Conflict(identity, "line count changed");
+        if (remote.size() < original.size()) throw new Conflict(identity, "line count decreased");
+        if (original.equals(remote)) return Optional.empty();
         var output = new ByteArrayOutputStream();
-        var encoder = UTF_8.newEncoder();
-        int copied = 0;
-        boolean changed = false;
-        for (int i = 0; i < original.size(); i++) {
-            Line next = remote.get(i);
-            Line prior = original.get(i);
-            if (next == null || !prior.anchor().equals(next.anchor()))
-                throw new Conflict(identity, "line identity or order changed");
-            if (prior.equals(next)) continue;
-            String value = next.text();
-            if (value == null || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0
-                    || value.indexOf('\0') >= 0 || !encoder.canEncode(value))
-                throw new Conflict(identity, "invalid line edit");
-            Span span = baseline.spans().get(i);
-            output.write(source, copied, span.start() - copied);
-            output.writeBytes(value.getBytes(UTF_8));
-            copied = span.end();
-            changed = true;
+        if (remote.size() > original.size()) {
+            if (!original.equals(remote.subList(0, original.size())))
+                throw new Conflict(identity, "append changed existing paragraphs");
+            // Match the last source separator, falling back to LF for a single line.
+            int last = baseline.spans().getLast().start();
+            boolean crlf = last >= 2 && source[last - 2] == '\r' && source[last - 1] == '\n';
+            output.writeBytes(source);
+            for (Line line : remote.subList(original.size(), remote.size())) {
+                if (line == null || line.anchor() == null
+                        || !line.anchor().page().equals(original.getLast().anchor().page()))
+                    throw new Conflict(identity, "missing or foreign page anchor");
+                if (crlf) output.write('\r');
+                output.write('\n');
+                output.writeBytes(encodeLine(identity, line.text()));
+            }
+        } else {
+            int copied = 0;
+            for (int i = 0; i < original.size(); i++) {
+                Line next = remote.get(i);
+                Line prior = original.get(i);
+                if (next == null || !prior.anchor().equals(next.anchor()))
+                    throw new Conflict(identity, "line identity or order changed");
+                if (prior.equals(next)) continue;
+                Span span = baseline.spans().get(i);
+                output.write(source, copied, span.start() - copied);
+                output.writeBytes(encodeLine(identity, next.text()));
+                copied = span.end();
+            }
+            output.write(source, copied, source.length - copied);
         }
-        if (!changed) return Optional.empty();
-        output.write(source, copied, source.length - copied);
         byte[] result = output.toByteArray();
-        if (bodyStart(identity, result) != baseline.spans().getFirst().start())
+        // Rebinding rejects duplicate anchors, including collisions with old lines.
+        var rebound = bind(identity, result, remote.stream().map(Line::anchor).toList());
+        if (rebound.spans().getFirst().start() != baseline.spans().getFirst().start())
             throw new Conflict(identity, "edit would change the frontmatter boundary");
         return Optional.of(result);
+    }
+
+    private static byte[] encodeLine(Identity identity, String value) {
+        if (value == null || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0
+                || value.indexOf('\0') >= 0 || !UTF_8.newEncoder().canEncode(value))
+            throw new Conflict(identity, "invalid line edit");
+        return value.getBytes(UTF_8);
     }
 }
