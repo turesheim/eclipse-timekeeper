@@ -436,6 +436,22 @@ descendants, simultaneous independent edits, overlapping edits, lost
 response recovery, a blocked empty source, a second unaffected note and
 an idle pass. The production exchange cannot start this pass.
 
+### Names and moves
+
+Record both the vault name and the cloud name relative to mapped parent
+IDs. Remote titles are untrusted strings. Use an ordinary portable leaf
+where possible, a stable short ID suffix on collision and an ID-based name
+for unsafe or reserved paths. A local suffix need not appear on the tablet.
+Never identify a notebook by matching a filename.
+
+A local move can share a conditional root update with an independent
+text edit. A remote move passes through the vault's ordinary association
+and path checks. Moving a folder cannot drag excluded documents with it.
+The destination must remain selected. A journal rename cannot silently
+change its day or week. If both sides choose different destinations,
+retain their names and request review. Neither a move out of scope nor
+an exclusion deletes anything.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

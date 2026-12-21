@@ -91,6 +91,8 @@ final class VaultCollection {
         if(next.tag().equals(before))return entry;
         var updated=index.content(id(entry),next,bytes.length);state.changed(bytes.length-entry.path("retainedBytes").asLong(),0,false);store.noteChanged(linkedBefore||noteTasks.hasLinks(ref));return updated;
     }
+    boolean ordinary(VaultPath target) { return association(target) == null; }
+
     private VaultSources.Ref association(VaultPath target){
         var config=settings.get();String name=target.name();
         if(target.parent().key().equals(new VaultPath(config.path("journalFolder").asText()).key())){

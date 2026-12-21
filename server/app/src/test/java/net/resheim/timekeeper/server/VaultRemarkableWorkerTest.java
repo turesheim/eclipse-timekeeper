@@ -89,6 +89,10 @@ class VaultRemarkableWorkerTest {
         byte[] read() { return store.transaction(owner, () -> vault.read(vault.get(note))); }
 
         void tablet(byte[] before, byte[] after) throws IOException {
+            tablet(note, before, after);
+        }
+
+        void tablet(UUID note, byte[] before, byte[] after) throws IOException {
             var inventory = current();
             var library = library();
             var remote = inventory.known().get(note).remote();
@@ -99,10 +103,42 @@ class VaultRemarkableWorkerTest {
             var operation = UUID.randomUUID();
             var changed = RemarkableTextEdit.propose(book, identity, before, baseline, after, operation).orElseThrow();
             var target = new Target(owner, inventory.account(), note, remote, operation, library.root(), version);
-            notebook(library, target, changed).orElseThrow().send(new Guard() {
+            notebook(library, target, changed).orElseThrow().send(independent(target));
+        }
+
+        Guard independent(Target target) {
+            return new Guard() {
                 public boolean active(Target active) { return target.equals(active); }
                 public boolean sending(Receipt receipt) { return target.equals(receipt.target()); }
+            };
+        }
+
+        void tabletMove(UUID local, UUID parent, String name) {
+            var inventory = current();
+            var base = library();
+            var remote = inventory.known().get(local).remote();
+            var target = new Target(owner, inventory.account(), local, remote, UUID.randomUUID(),
+                    base.root(), base.metadata(remote).revision());
+            var mapped = inventory.items().stream().filter(RemarkableSelection.Item::folder)
+                    .map(item -> inventory.known().get(item.local()).remote()).collect(java.util.stream.Collectors.toSet());
+            var change = new RemarkableMove(inventory.known().get(VaultIndex.ROOT).remote(), mapped,
+                    inventory.known().get(parent).remote(), name, 9876);
+            move(base, target, change).orElseThrow().send(independent(target));
+        }
+
+        void moveLocal(UUID id, String destination) {
+            store.transaction(owner, () -> {
+                var entry = vault.get(id);
+                return vault.move(entry, new VaultPath(destination), vault.tag(entry));
             });
+        }
+
+        VaultPath path(UUID id) {
+            return store.transaction(owner, () -> VaultCollection.path(vault.get(id)));
+        }
+
+        UUID mkdir(String path) {
+            return store.transaction(owner, () -> VaultCollection.id(vault.mkdir(new VaultPath(path))));
         }
 
         void write(byte[] content) {
@@ -143,6 +179,103 @@ class VaultRemarkableWorkerTest {
                 return null;
             });
         }
+    }
+
+    @Test void oneRootChangeCarriesLocalRenameMoveAndIndependentTextWithoutChangingIdentity() throws Exception {
+        var f = new Fixture(false);
+        var archive = f.mkdir("Studio/Archive");
+        assertEquals(4, f.run().accepted());
+        var initial = f.current().known();
+        var remoteId = initial.get(f.note).remote();
+        var tablet = new String(SOURCE, UTF_8).replace("[ ]", "[x]").getBytes(UTF_8);
+        f.tablet(SOURCE, tablet);
+        f.moveLocal(f.note, "Studio/Archive/Review.md");
+        f.write(new String(SOURCE, UTF_8).replace("Første", "Andre").getBytes(UTF_8));
+        f.service.puts.clear();
+        assertEquals(new RemarkableSync.Result(1, 3, 0, 0), f.run());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals(remoteId, f.current().known().get(f.note).remote());
+        var meta = f.library().metadata(remoteId);
+        assertEquals("Review", meta.name());
+        assertEquals(initial.get(archive).remote().toString(), meta.parent());
+        var lease = f.claim();
+        var copy = f.work.baseline(lease).orElseThrow().open();
+        var expected = new String(tablet, UTF_8).replace("Første", "Andre").getBytes(UTF_8);
+        assertArrayEquals(expected, copy.source());
+        assertArrayEquals(expected, f.read());
+        assertEquals(meta.revision(), fingerprint(copy.notebook()).revision());
+        f.work.release(lease);
+        assertEquals(4, f.run().unchanged());
+        f.moveLocal(archive, "Studio/Filed");
+        assertEquals(0, f.run().review());
+        assertEquals("Filed", f.library().metadata(initial.get(archive).remote()).name());
+        assertEquals(initial.get(archive).remote().toString(), f.library().metadata(remoteId).parent());
+    }
+
+    @Test void remoteMovesKeepStableIdsAndNeverOverwriteCollisionTargetsOrEscapeTheVault() {
+        var f = new Fixture(false);
+        var destination = f.mkdir("Studio/Review");
+        var other = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Review/Copy.md"), null, true, "Private text".getBytes(UTF_8))));
+        f.run();
+        var document = f.current().known().get(f.note).remote();
+        f.tabletMove(f.note, destination, "Copy");
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertEquals(new VaultPath("Studio/Review/Copy (" + document.toString().substring(0, 8) + ").md"), f.path(f.note));
+        assertArrayEquals("Private text".getBytes(UTF_8), store.transaction(f.owner, () -> f.vault.read(f.vault.get(other))));
+        assertEquals(5, f.run().unchanged());
+        f.tabletMove(f.note, f.folder, "../secret");
+        assertEquals(1, f.run().accepted());
+        assertEquals(new VaultPath("Studio/Notebook " + document + ".md"), f.path(f.note));
+        assertEquals(5, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(document, f.current().known().get(f.note).remote());
+        assertArrayEquals(SOURCE, f.read());
+    }
+
+    @Test void divergentNamesAndRemoteFolderMovesWithExcludedChildrenAreHeldForReview() {
+        var f = new Fixture(false);
+        f.run();
+        f.tabletMove(f.note, f.folder, "Tablet");
+        f.moveLocal(f.note, "Studio/Local.md");
+        assertEquals(1, f.run().review());
+        assertEquals("MOVED", f.current().known().get(f.note).problem());
+        assertEquals("Tablet", f.library().metadata(f.current().known().get(f.note).remote()).name());
+        assertEquals(new VaultPath("Studio/Local.md"), f.path(f.note));
+        f.select(false, true);
+        f.tabletMove(f.folder, VaultIndex.ROOT, "Changed");
+        assertEquals(1, f.run().review());
+        assertEquals(new VaultPath("Studio"), f.path(f.folder));
+        assertEquals(new VaultPath("Studio/Local.md"), f.path(f.note));
+    }
+
+    @Test void aJournalContentEditPreservesTheDayLabelAndACloudRenameCannotRebindTheDate() throws Exception {
+        var f = new Fixture(false);
+        var date = DayNotes.date("2026-11-08");
+        var source = "Original\r\n".getBytes(UTF_8);
+        var day = store.transaction(f.owner, () -> {
+            var entry = f.vault.put(new VaultPath("journal/2026-11-08.md"), null, true, source);
+            var labels = new DayLabels(store);
+            labels.save(date, etag(labels.get(date)), "Travel");
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(entry.path("parentId").asText());
+            rules.putArray("excluded");
+            scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+            return VaultCollection.id(entry);
+        });
+        assertEquals(3, f.run().accepted());
+        f.tablet(day, source, "Edited\r\n".getBytes(UTF_8));
+        assertEquals(1, f.run().accepted());
+        var journal = store.transaction(f.owner, () -> {
+            assertEquals("Travel", new DayLabels(store).get(date).path("text").asText());
+            assertEquals("Edited\r\n", new DayNotes(store).getContent(date).path("body").asText());
+            return uuid(f.vault.get(day).path("parentId"));
+        });
+        f.tabletMove(day, journal, "2026-11-09");
+        assertEquals(1, f.run().review());
+        assertEquals(new VaultPath("journal/2026-11-08.md"), f.path(day));
     }
 
     @Test void plansOneMappedTreeAndSkipsUnselectedContentAndIdleWrites() {
