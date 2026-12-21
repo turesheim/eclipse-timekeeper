@@ -141,6 +141,32 @@ class VaultRemarkableWorkerTest {
             return store.transaction(owner, () -> VaultCollection.id(vault.mkdir(new VaultPath(path))));
         }
 
+        UUID addRemote(UUID parent, String name, byte[] source) throws IOException {
+            var inventory = current();
+            var base = library();
+            var id = UUID.randomUUID();
+            var target = new Target(owner, inventory.account(), UUID.randomUUID(), id, UUID.randomUUID(),
+                    base.root(), null);
+            if (source == null) {
+                folder(base, target, parent, name, 1000).send(independent(target));
+            } else {
+                var identity = new RemarkableSource.Identity(owner, target.local(), id);
+                var book = RemarkableNewNotebook.create(identity, UUID.randomUUID(), UUID.randomUUID(), parent, name,
+                        1000, source);
+                notebook(base, target, book).orElseThrow().send(independent(target));
+            }
+            return id;
+        }
+
+        RemarkableIncoming.Result discover(UUID cursor) {
+            return new RemarkableIncoming(store, limits, KEY, service).run(owner, cursor);
+        }
+
+        UUID local(UUID remote) {
+            return current().known().entrySet().stream().filter(row -> row.getValue().remote().equals(remote))
+                    .map(java.util.Map.Entry::getKey).findFirst().orElse(null);
+        }
+
         void write(byte[] content) {
             store.transaction(owner, () -> {
                 var entry = vault.get(note);
@@ -179,6 +205,92 @@ class VaultRemarkableWorkerTest {
                 return null;
             });
         }
+    }
+
+    @Test void onlyEnabledFolderChildrenBecomeOrdinaryNotesAndDiscoveryNeverReimportsAnExcludedPeer() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var known = f.current().known();
+        var parent = known.get(f.folder).remote();
+        var ignored = f.addRemote(known.get(VaultIndex.ROOT).remote(), "Unselected", null);
+        var outside = f.addRemote(ignored, "Private", SOURCE);
+        var nested = f.addRemote(parent, "Studio", null);
+        var late = f.addRemote(nested, "Later", "Text".getBytes(UTF_8));
+        var incoming = f.addRemote(parent, "Check", "Første 🐦\n- [ ] Imported".getBytes(UTF_8));
+        f.select(false, true);
+        f.service.puts.clear();
+        f.service.reads.reads.clear();
+        assertEquals(new RemarkableIncoming.Result(2, 0, null), f.discover(null));
+        assertNull(f.local(ignored));
+        assertNull(f.local(outside));
+        assertNull(f.local(late));
+        assertFalse(f.service.reads.reads.stream().anyMatch(name -> name != null
+                && (name.startsWith(outside + "/") || name.startsWith(late + "/"))));
+        var local = f.local(incoming);
+        assertNotEquals(f.note, local);
+        assertEquals(new VaultPath("Studio/Check (" + incoming.toString().substring(0, 8) + ").md"), f.path(local));
+        assertArrayEquals(SOURCE, f.read());
+        assertEquals(new RemarkableIncoming.Result(1, 0, null), f.discover(null));
+        assertEquals(new VaultPath("Studio/Studio/Later.md"), f.path(f.local(late)));
+        assertEquals(new RemarkableIncoming.Result(0, 0, null), f.discover(null));
+        assertEquals(known.get(f.note).remote(), f.current().known().get(f.note).remote());
+        assertEquals(5, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        store.transaction(f.owner, () -> {
+            var entry = f.vault.get(local);
+            assertEquals("MARKDOWN", entry.path("kind").asText());
+            assertEquals("Første 🐦\n- [ ] Imported", new String(f.vault.read(entry), UTF_8));
+            assertEquals(2, store.service().tasks().size());
+            return null;
+        });
+    }
+
+    @Test void newlyDiscoveredFoldersHaveABoundedCursorAndDoNotCreateJournalBindings() throws Exception {
+        var f = new Fixture(false);
+        var journal = store.transaction(f.owner, () -> {
+            UUID id = VaultCollection.id(f.vault.get(new VaultPath("journal")));
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(id.toString());
+            rules.putArray("excluded");
+            scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+            return id;
+        });
+        assertEquals(2, f.run().accepted());
+        var parent = f.current().known().get(journal).remote();
+        var candidate = f.addRemote(parent, "2026-11-08", "Ordinary".getBytes(UTF_8));
+        for (int i = 0; i < 11; i++) f.addRemote(parent, "Folder " + i, null);
+        var first = f.discover(null);
+        assertEquals(10, first.imported());
+        assertNotNull(first.next());
+        assertEquals(new RemarkableIncoming.Result(2, 0, null), f.discover(first.next()));
+        var local = f.local(candidate);
+        assertNotEquals(new VaultPath("journal/2026-11-08.md"), f.path(local));
+        store.transaction(f.owner, () -> {
+            assertEquals("MARKDOWN", f.vault.get(local).path("kind").asText());
+            assertTrue(store.find(DayNotes.TYPE, DayNotes.id(DayNotes.date("2026-11-08"))).isEmpty());
+            return null;
+        });
+        assertEquals(14, f.run().unchanged());
+    }
+
+    @Test void pausingDuringDownloadDiscardsTheProposalAndAnUnchangedPeerCanBeImportedLater() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var parent = f.current().known().get(f.folder).remote();
+        var incoming = f.addRemote(parent, "Tablet", "Text".getBytes(UTF_8));
+        var original = f.service.reads.intercept;
+        f.service.reads.intercept = request -> {
+            if (request.filename() != null && request.filename().startsWith(incoming + "/")) f.select(true, false);
+            return original.apply(request);
+        };
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.discover(null)).status);
+        assertNull(f.local(incoming));
+        assertEquals(new RemarkableIncoming.Result(0, 0, null), f.discover(null));
+        f.select(false, false);
+        f.service.reads.intercept = original;
+        assertEquals(1, f.discover(null).imported());
+        assertEquals(new VaultPath("Studio/Tablet.md"), f.path(f.local(incoming)));
     }
 
     @Test void oneRootChangeCarriesLocalRenameMoveAndIndependentTextWithoutChangingIdentity() throws Exception {

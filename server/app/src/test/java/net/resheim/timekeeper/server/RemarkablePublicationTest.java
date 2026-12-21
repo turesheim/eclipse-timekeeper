@@ -37,6 +37,8 @@ class RemarkablePublicationTest {
         Service() {
             reads.blobs.put(root, ("3\n" + UNRELATED + ":80000000:" + OTHER + ":1:4\n").getBytes(UTF_8));
             reads.intercept = request -> {
+                if (request.url().toString().equals(SYNC + "v3/files/" + UNRELATED))
+                    return new Reply(404, null, new byte[0]);
                 if (!request.url().toString().equals(SYNC + "v4/root")) return null;
                 return new Reply(200, null, JsonValues.object().put("schemaVersion", 3).put("generation", generation)
                         .put("hash", root).toString().getBytes(UTF_8));
