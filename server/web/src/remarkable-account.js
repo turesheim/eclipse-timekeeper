@@ -21,18 +21,46 @@ export async function renderRemarkable(view) {
   header.append(status);
   const content = node('div');
   card.append(content);
-  let current, code, pairing, timeZone;
+  let current, code, pairing, timeZone, generation = 0;
   const clear = () => {
     if (code) code.value = '';
     if (pairing) view.clean(pairing);
   };
   view.cleanup.add(clear);
 
+  function refreshButton() {
+    const refresh = button(t('remarkable.refresh'), () => void view.run(() => loadStatus(), {submit:refresh}));
+    return refresh;
+  }
+
+  async function loadStatus(message) {
+    const request = ++generation;
+    try {
+      const [result, profile] = await Promise.all([view.session.request(route), view.session.request('/me')]);
+      if (!view.valid() || request !== generation) return;
+      timeZone = profile.data.zoneId;
+      show(result, message, !!message);
+    } catch (error) {
+      if (!view.valid() || request !== generation) return;
+      if ([401, 403].includes(error.status)) throw error;
+      // Never retry an exchange when its outcome and the current ETag are both unknown.
+      clear();
+      code = pairing = current = null;
+      status.classList.remove('connected');
+      status.textContent = t('remarkable.off');
+      const notice = node('p', message || t('remarkable.unavailable'), 'alert alert-warning');
+      notice.setAttribute('role', 'alert');
+      content.replaceChildren(notice, refreshButton());
+    }
+  }
+
   async function change(action, body) {
     const method = action === 'disconnect' ? 'DELETE' : 'POST';
     const target = action === 'disconnect' ? route : route + '/' + action;
     const pending = {pair: 'remarkable.pairing', check: 'remarkable.checking', disconnect: 'remarkable.disconnecting'};
     status.textContent = t(pending[action]);
+    ++generation; // Ignore an earlier refresh if the user just disconnected.
+    if (code) code.disabled = true;
     try {
       const result = await view.session.request(target, {method, body, etag: current.etag, timeout: 210000});
       if (!view.valid()) return;
@@ -42,10 +70,9 @@ export async function renderRemarkable(view) {
       if (!view.valid()) return;
       if ([401, 403].includes(error.status)) throw error;
       // A rejected code or a competing action can also advance the ETag. Only repeat the status GET.
-      const problem = error.status === 412 ? 'STALE' : error.code?.replace(/^REMARKABLE_/, '');
+      const problem = error.status === 412 ? 'STALE' : error.code?.match(/^REMARKABLE_([A-Z_]+)$/)?.[1];
       const message = failures[problem] || (error.uncertain ? 'remarkable.uncertain' : 'remarkable.unavailable');
-      const result = await view.session.request(route);
-      if (view.valid()) show(result, t(message), true);
+      await loadStatus(t(message));
     }
   }
 
@@ -121,11 +148,7 @@ export async function renderRemarkable(view) {
     if (!view.canWrite) return;
     const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
     if (state.busy) {
-      const reload = button(t('remarkable.refresh'), () => void view.run(async () => {
-        const updated = await view.session.request(route);
-        if (view.valid()) show(updated);
-      }, {submit:reload}));
-      actions.append(reload);
+      actions.append(refreshButton());
     } else if (state.available && state.paired && !state.reconnect) {
       const check = button(t('remarkable.check'), () => {
         if (!view.dirty.size) void view.run(() => change('check'), {write:true,submit:check});
@@ -146,12 +169,5 @@ export async function renderRemarkable(view) {
     if (state.available && !state.busy) pairingForm(state.paired && !state.reconnect);
   }
 
-  try {
-    const [result, profile] = await Promise.all([view.session.request(route), view.session.request('/me')]);
-    timeZone = profile.data.zoneId;
-    if (view.valid()) show(result);
-  } catch (error) {
-    if (view.valid()) status.textContent = t('remarkable.unavailable');
-    throw error;
-  }
+  await loadStatus();
 }

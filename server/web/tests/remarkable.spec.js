@@ -124,10 +124,33 @@ test('Norwegian dark theme at a narrow Desktop viewport', async ({page,request})
   await fixture(page);
   await page.setViewportSize({width:390,height:844});
   const card = await open(page);
-  await expect(card.getByLabel('Engangskode',{exact:true})).toBeVisible();
+  const code = card.getByLabel('Engangskode',{exact:true});
+  await expect(code).toBeVisible();
+  await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  await expect(code).toBeInViewport({ratio:1});
+  await expect(card.getByRole('button')).toBeInViewport({ratio:1});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-pair-narrow.png',fullPage:true});
+});
+
+test('a lost pairing response followed by a failed refresh never resends the code', async ({page,request}) => {
+  await login(page,request);
+  const calls = await fixture(page);
+  const card = await open(page);
+  const actions = [];
+  await page.route('**/api/v1/remarkable**', async route => {
+    actions.push(route.request().method());
+    return route.abort();
+  }, {times:2});
+  await card.getByLabel('One-time code', {exact:true}).fill('abcdefgh');
+  await card.getByRole('button',{name:'Pair account'}).click();
+  await expect(card.getByRole('alert')).toContainText('could not be confirmed');
+  await expect(card.locator('input')).toHaveCount(0);
+  await card.getByRole('button',{name:'Refresh status'}).click();
+  await expect(card.getByLabel('One-time code', {exact:true})).toHaveValue('');
+  expect(actions).toEqual(['POST','GET']);
+  expect(calls).toEqual([]);
 });
 
 test('read-only sessions never see pairing or disconnect actions', async ({page,request}) => {
