@@ -68,7 +68,16 @@ final class RemarkableConnections {
         if (key == null) throw new ApiFailure(503, "REMARKABLE_DISABLED");
         var state = auth.read();
         if (busy(state)) throw new ApiFailure(409, "REMARKABLE_BUSY");
+        if (state.hasNonNull("retryAt") && Instant.parse(state.path("retryAt").asText()).isAfter(store.now()))
+            throw new ApiFailure(429, "REMARKABLE_RATE_LIMITED");
         return open(state);
+    }
+
+    void rejected(Binding expected) {
+        var state = auth.read();
+        if (!expected.equals(workerBinding())) throw stale();
+        state.put("problem", Problem.RECONNECT.name()).put("reconnect", true);
+        auth.save(state);
     }
 
     private String tag(JsonNode state) {

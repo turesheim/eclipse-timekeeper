@@ -30,7 +30,7 @@ final class RemarkableSync {
 
     Result run(String owner) {
         var inventory = work.plan(owner);
-        if (inventory.items().isEmpty()) return new Result(0, 0, 0, 0);
+        if (inventory.items().isEmpty()) return new Result(0, 0, inventory.deleted().size(), 0);
         var cloud = connect(exchange, work.device(inventory));
         return new Pass(inventory, cloud).run();
     }
@@ -51,7 +51,7 @@ final class RemarkableSync {
         }
 
         Result run() {
-            int started = 0, accepted = 0, unchanged = 0, review = 0, deferred = 0;
+            int started = 0, accepted = 0, unchanged = 0, review = inventory.deleted().size(), deferred = 0;
             long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
             for (var item : inventory.items()) {
                 UUID parent = item.parent() == null ? null : folders.get(item.parent());
