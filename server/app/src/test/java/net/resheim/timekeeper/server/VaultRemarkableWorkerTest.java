@@ -186,7 +186,9 @@ class VaultRemarkableWorkerTest {
     @Test void disablingAnAccountFencesBothActiveAndNewReplicas() {
         var f = new Fixture();
         var lease = f.claim();
-        store.transaction(f.owner, () -> store.update("UPDATE tk_account SET state='DISABLED' WHERE owner_id=?", f.owner));
+        store.transaction(f.owner, () -> store.update(
+                "UPDATE tk_account SET state='DISABLED',username=?,password_hash='fixture' WHERE owner_id=?",
+                "disabled-" + f.owner, f.owner));
         assertEquals(401, assertThrows(ApiFailure.class, () -> f.work.device(lease)).status);
         assertEquals(401, assertThrows(ApiFailure.class, f::claim).status);
     }
