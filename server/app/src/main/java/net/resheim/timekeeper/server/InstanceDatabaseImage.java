@@ -67,6 +67,7 @@ final class InstanceDatabaseImage {
                     try(var rows=statement.executeQuery()) {
                         var metadata=rows.getMetaData();
                         while(rows.next()) {
+                            if(table.name().equals("tk_resource")&&privateCloudSession(rows.getString(2)))continue;
                             if(postgres(snapshot)&&table.name().equals("tk_external_reference")&&!referenceKey(rows.getString(2),rows.getString(3),rows.getString(4)).equals(rows.getString(7)))throw new SQLException("Invalid external-reference index");
                             json.writeStartArray();
                             for(int column=1;column<=table.columns().size();column++) {
@@ -173,6 +174,8 @@ final class InstanceDatabaseImage {
                     }
                     token(json,JsonToken.END_ARRAY);
                     if(table.name().equals("tk_schema")&&(!row.equals(List.of("1",Integer.toString(ServerSchema.CURRENT),"READY"))||count!=0))throw new IOException();
+                    // Images written before the exclusion must also restore without an active cloud session.
+                    if(table.name().equals("tk_resource")&&privateCloudSession(row.get(1)))continue;
                     consumer.accept(table,row);count++;
                 }
                 if(Set.of("tk_schema","tk_auth_control","tk_recovery_control","tk_service_settings").contains(table.name())&&count!=1)throw new IOException();
@@ -181,6 +184,9 @@ final class InstanceDatabaseImage {
             token(json,JsonToken.END_ARRAY);token(json,JsonToken.END_OBJECT);if(json.nextToken()!=null)throw new IOException();
             return Collections.unmodifiableMap(counts);
         }catch(IOException|SQLException|RuntimeException failure){throw new IOException("INVALID_INSTANCE_DATABASE");}
+    }
+    private static boolean privateCloudSession(String type) {
+        return RemarkableConnections.AUTH.equals(type)||RemarkableSchedule.TYPE.equals(type);
     }
     private static void token(JsonParser json,JsonToken expected) throws IOException {if(json.nextToken()!=expected)throw new IOException();}
     private static void field(JsonParser json,String name) throws IOException {token(json,JsonToken.FIELD_NAME);if(!name.equals(json.currentName()))throw new IOException();}

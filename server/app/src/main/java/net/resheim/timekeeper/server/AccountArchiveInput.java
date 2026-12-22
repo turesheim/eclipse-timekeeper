@@ -32,7 +32,7 @@ final class AccountArchiveInput {
         try {
             if(Files.size(file)>AccountUploads.MAX_BYTES) throw new ApiFailure(413,"PAYLOAD_TOO_LARGE");
             if(mediaType.equals("application/json")) try(var input=Files.newInputStream(file)) {
-                var result=verified(input);if(result.data().path("journalFiles").size()>0||result.data().path("vault").path("entries").size()>0||result.data().path("vault").path("files").size()>0||!result.data().path("format").asText().equals(AccountArchive.LEGACY_FORMAT)&&result.data().path("work").path("taskAttachments").size()>0)throw ApiFailure.validation();return result;
+                var result=verified(input);if(result.data().path("journalFiles").size()>0||result.data().path("vault").path("entries").size()>0||result.data().path("vault").path("files").size()>0||result.data().path("vault").has("remarkable")||!result.data().path("format").asText().equals(AccountArchive.LEGACY_FORMAT)&&result.data().path("work").path("taskAttachments").size()>0)throw ApiFailure.validation();return result;
             }
             if(!mediaType.equals("application/zip")) throw ApiFailure.validation();
             try(var zip=new ZipFile(file.toFile())) {
@@ -40,7 +40,10 @@ final class AccountArchiveInput {
                 while(entries.hasMoreElements()) {
                     var entry=entries.nextElement();
                     if(entry.isDirectory() || !seen.add(entry.getName())) throw ApiFailure.validation();
-                    if(!FILES.contains(entry.getName())){if(VaultArchive.owns(entry.getName()))vaultPaths.add(entry.getName());else{ArchiveJournalFiles.kind(entry.getName());journalPaths.add(entry.getName());}}
+                    if(!FILES.contains(entry.getName())){
+                        if(VaultArchive.owns(entry.getName())||RemarkableArchive.owns(entry.getName()))vaultPaths.add(entry.getName());
+                        else{ArchiveJournalFiles.kind(entry.getName());journalPaths.add(entry.getName());}
+                    }
                     if(seen.size()>1010000+FILES.size())throw new ApiFailure(413,"PAYLOAD_TOO_LARGE");
                     if(entry.getSize()<0 || entry.getSize()>AccountUploads.MAX_BYTES) throw new ApiFailure(413,"PAYLOAD_TOO_LARGE");
                     declared+=entry.getSize();if(declared>3*AccountUploads.MAX_BYTES) throw new ApiFailure(413,"PAYLOAD_TOO_LARGE");

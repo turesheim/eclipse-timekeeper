@@ -28,6 +28,8 @@ class VaultRemarkableWorkerTest {
     @Inject VaultLimits limits;
     @Inject RemarkableRefresh refresh;
     @Inject ContractInputs inputs;
+    @Inject AccountArchive archives;
+    @Inject TokenRegistry tokens;
 
     private class Fixture {
         final String owner;
@@ -388,6 +390,97 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
         assertEquals(1, f.run().accepted());
         assertEquals(3, f.run().unchanged());
+    }
+
+    @Test void portableArchiveRetainsConflictAndUnconfirmedBytesWithoutInstallingCloudAuthority() throws Exception {
+        var principal = tokens.authenticate("Bearer test-a");
+        var f = overlap(new Fixture("a", false));
+        try {
+            var pending = store.transaction(f.owner, () -> VaultCollection.id(f.vault.put(
+                    new VaultPath("Studio/Pending.md"), null, true, source("Pending"))));
+            f.service.lose = true;
+            assertEquals(Problem.UNCERTAIN, assertThrows(Failure.class, f::run).problem);
+            assertTrue(f.current().known().get(pending).pending());
+            f.request();
+            var sealed = store.transaction(f.owner, () -> store.find(RemarkableConnections.AUTH,
+                    RemarkableConnections.ID).orElseThrow().path("credential").textValue());
+            var exported = new java.util.TreeMap<String,byte[]>();
+            try (var download = archives.download(principal); var zip = new java.util.zip.ZipFile(download.file().toFile())) {
+                var archive = inputs.validate("AccountArchiveSnapshot", AccountArchiveInput.read(download.file(), "application/zip"));
+                var vault = archive.path("vault");
+                var inventory = vault.path("remarkable");
+                assertTrue(inventory.size() >= 12);
+                for (var descriptor : inventory) {
+                    var path = descriptor.path("path").textValue();
+                    assertTrue(RemarkableArchive.owns(path));
+                    try (var in = zip.getInputStream(zip.getEntry(path))) {
+                        assertNull(exported.put(path, in.readAllBytes()));
+                    }
+                }
+                assertEquals(3, exported.keySet().stream().filter(name -> name.endsWith("/notebook.rmdoc")).count());
+                assertEquals(2, exported.keySet().stream().filter(name -> name.endsWith("/spans.json")).count());
+                assertTrue(exported.values().stream().anyMatch(bytes -> java.util.Arrays.equals(bytes, source("Browser"))));
+                assertTrue(exported.values().stream().anyMatch(bytes -> java.util.Arrays.equals(bytes, source("Pending"))));
+                var json = exported.entrySet().stream().filter(entry -> entry.getKey().endsWith(".json"))
+                        .map(entry -> new String(entry.getValue(), UTF_8)).collect(java.util.stream.Collectors.joining());
+                assertTrue(json.contains("unconfirmed"));
+                assertTrue(json.contains("OVERLAP"));
+                assertTrue(json.contains(f.note.toString()));
+                assertFalse(json.contains(sealed));
+                for (String field : java.util.List.of("account", "owner", "lease", "credential", "token", "requested"))
+                    assertFalse(json.contains("\"" + field + "\""));
+                var corrupt = (com.fasterxml.jackson.databind.node.ArrayNode) inventory.deepCopy();
+                ((com.fasterxml.jackson.databind.node.ObjectNode)corrupt.get(0)).put("sha256","0".repeat(64));
+                assertThrows(ApiFailure.class, () -> RemarkableArchive.verify(zip, corrupt));
+                String recipient = UUID.randomUUID().toString();
+                store.transaction(recipient, () -> {
+                    var collection = new VaultCollection(store, limits);
+                    collection.initialize();
+                    var state = new VaultState(store, limits);
+                    var prior = state.get().path("collectionId").asText();
+                    VaultArchive.prepare(vault, store);
+                    ArchiveJournalFiles.restore(download.file(), archive.path("journalFiles"), store, true);
+                    VaultArchive.restore(download.file(), vault, store);
+                    assertNotEquals(prior, state.get().path("collectionId").asText());
+                    assertArrayEquals(source("Browser"), collection.read(collection.get(f.note)));
+                    assertEquals(exported.values().stream().mapToLong(bytes -> bytes.length).sum(),
+                            state.get().path("nativeBytes").asLong());
+                    for (String type : java.util.List.of(RemarkableConnections.AUTH, RemarkableSelection.SCOPE,
+                            RemarkableWork.TYPE, RemarkableCopy.TYPE, RemarkableSchedule.TYPE)) assertTrue(store.list(type).isEmpty());
+                    var again = new java.util.TreeMap<String,byte[]>();
+                    try {
+                        RemarkableArchive.files(store.currentConnection(), recipient, again::put);
+                    } catch (Exception failure) { throw new AssertionError(failure); }
+                    assertEquals(exported.keySet(), again.keySet());
+                    exported.forEach((path, data) -> assertArrayEquals(data, again.get(path)));
+                    var auth = new RemarkableConnections(store, KEY);
+                    auth.paired(auth.begin(auth.status().etag(), true), pair(new RemarkablePublicationTest.Service(), "abcdefgh"));
+                    assertFalse(new RemarkableSelection(store, limits, auth.binding()).configured());
+                    return null;
+                });
+                assertTrue(f.schedule().claim(recipient).isEmpty());
+            }
+        } finally {
+            store.transaction(f.owner, () -> f.auth.disconnect(f.auth.status().etag()));
+        }
+    }
+
+    @Test void aRestoredSelectionRemainsPausedAfterPairingUntilTheOwnerResumesIt() {
+        var f = new Fixture(false);
+        store.transaction(f.owner, () -> {
+            var binding = f.auth.binding();
+            var scope = new RemarkableSelection(store, limits, binding);
+            var row = new RemarkableState(store, RemarkableSelection.SCOPE,
+                    ImportLedger.identifier("remarkable-scope", binding.account(), scope.collection()));
+            row.save(row.read().put("restore", "old-instance"));
+            return null;
+        });
+        f.pairAgain();
+        assertEquals("PAUSED", f.progress().body().path("phase").asText());
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        assertTrue(f.service.puts.isEmpty());
+        f.select(false, false);
+        assertTrue(f.schedule().claim(f.owner).isPresent());
     }
 
     @Test void aManualRequestIsDurableAndStatusTracksTheActualScopeAndLease() {

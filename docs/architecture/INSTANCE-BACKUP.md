@@ -98,6 +98,16 @@ and `manifest.json`. The manifest records a canonical archive UUID, UTC creation
 time, logical schema, source build/deployment identity, and every file's byte
 count and SHA-256. All metadata is inside the authenticated encryption envelope.
 
+The database image excludes the reMarkable device credential and polling
+schedule. Restore also discards these records from earlier images. Keep
+the encrypted backup private because other service and account secrets
+are included. The image retains notebook baselines, conflicts and
+unconfirmed operation receipts. An instance restore changes the restore
+generation. Even after pairing with the same cloud account, its selection
+stays paused until the owner explicitly resumes it. A worker must inspect
+an unconfirmed result in the current cloud index before it can advance
+the baseline. The packaged client keeps automatic publishing disabled.
+
 Opening an archive authenticates the complete ciphertext before parsing the
 ZIP. It rejects duplicate names, directories, unsafe/unexpected paths, missing
 or extra files, duplicate JSON fields, unsupported versions, integer overflow,

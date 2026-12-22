@@ -145,6 +145,7 @@ class AccountArchive {
         files.put("YYYY-Www.md","Exact ISO weekly Markdown files.");
         files.put("event-<subscription UUID>-<occurrence key>.md","Calendar-event notes with stable identity metadata and exact Markdown body.");
         files.put("assets/*","Binary journal attachments referenced by Markdown.");
+        files.put("vault/remarkable/*","Private native notebooks, source, mappings and recovery evidence when present. No pairing or live operations.");
         files.put("README.txt","Format, privacy and CSV notes.");
         for(String name:new TreeSet<>(WORK.keySet())) files.put(name+".csv","Spreadsheet-safe "+name+"; exact stored instants and JSON-encoded collection fields.");
         try(var zip=new ZipOutputStream(Files.newOutputStream(target),StandardCharsets.UTF_8)) {
@@ -181,6 +182,7 @@ class AccountArchive {
             phase("journal-files");journalFiles(c,owner,deletedNotes,deletedWeeks,(path,bytes)->{entry(zip,path);zip.write(bytes);zip.closeEntry();});
             phase("vault-files");
             VaultArchive.files(c,owner,(path,source)->{entry(zip,path);source.writeTo(zip);zip.closeEntry();});
+            RemarkableArchive.files(c,owner,(path,bytes)->{entry(zip,path);zip.write(bytes);zip.closeEntry();});
             entry(zip,"manifest.json");zip.write(MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest));zip.closeEntry();
             phase("csv");for(String name:new TreeSet<>(WORK.keySet())) {
                 entry(zip,name+".csv");
@@ -197,6 +199,7 @@ class AccountArchive {
                 +"Daily notes are separate YYYY-MM-DD.md files; weekly notes use ISO names such as 2026-W44.md. Exact Markdown and frontmatter are preserved. Binary attachments are under assets/, so relative Markdown links remain usable after extraction.\n"
                 +"This ZIP is not encrypted. Protect downloads and temporary files on encrypted private storage; see the journal storage and key-management deployment requirements.\n"
                 +"All records belong to the signed-in account. Administrator access does not include another account's data.\n"
+                +"When present, vault/remarkable/ holds private native notebooks and source maps. Imported copies remain inactive and can be exported again. Pair separately and verify the live account before selecting content.\n"
                 +"Account identity, recovery addresses and credential-management metadata are informational and are not restored.\n"
                 +"Import history is an audit copy; it cannot replay an import or authorize Undo in another account.\n"
                 +"Passwords, credential material, token/session secrets, recovery links and global service/deployment settings are excluded.\n"

@@ -77,6 +77,8 @@ final class RemarkableSelection {
         if (state.path("version").asLong() > 0 && (!binding.account().equals(state.path("account").textValue())
                 || !collection.equals(state.path("collection").textValue()))) throw ApiFailure.conflict();
         rules = Rules.read(state);
+        if (configured() && !java.util.Objects.equals(store.restoreGeneration(), state.path("restore").textValue()))
+            rules = new Rules(rules.included(), rules.excluded(), true);
     }
 
     private String tag() {
@@ -242,6 +244,7 @@ final class RemarkableSelection {
         if (!next.equals(rules)) {
             next.write(state);
             state.put("account", binding.account()).put("collection", collection)
+                    .put("restore", store.restoreGeneration())
                     .put("modifiedAt", store.now().toString());
             row.save(state);
             rules = next;

@@ -1,5 +1,21 @@
 # Notes and manual vault synchronization
 
+## Backing up reMarkable data
+
+Use your **account export** to retain private companion data with your
+notes. Keep the ZIP on private, encrypted storage. A Notes-only ZIP
+contains the ordinary vault files. Private notebook archives, original
+source, mappings and unresolved changes are under `vault/remarkable/`
+in the account ZIP when available.
+
+An account import preserves these files for recovery. You can retrieve
+them in your next account export. Importing never pairs an account or
+resumes publishing. Inspect both versions before selecting notes on a
+new installation. After a full instance restore, pair with the original
+account and review the paused selection. Automatic cloud writes remain
+disabled while [device compatibility](../architecture/REMARKABLE.md)
+is being verified.
+
 ## Account settings and importing a folder
 
 Open **My Account → Notes** to configure journal, event and attachment folders,
