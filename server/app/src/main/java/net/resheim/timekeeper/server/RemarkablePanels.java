@@ -1,0 +1,98 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Portable, content-addressed vault attachments. The association with a native group is private. */
+final class RemarkablePanels {
+    static final RemarkablePanels EMPTY = new RemarkablePanels(List.of(), Map.of());
+    private final List<Link> links;
+    private final Map<String, byte[]> images;
+
+    record Link(UUID page, UUID author, long group, boolean anchored, int strokes, int images, String filename) {
+        Link {
+            if (page == null || author == null || group < 0 || strokes < 0 || images < 0 || filename == null
+                    || !filename.matches("remarkable-[a-f0-9]{64}\\.png")) throw new IllegalArgumentException();
+        }
+    }
+
+    private RemarkablePanels(List<Link> links, Map<String, byte[]> images) {
+        this.links = List.copyOf(links);
+        this.images = Map.copyOf(images);
+    }
+
+    List<Link> links() { return links; }
+
+    /** Rendering, hashing and image verification stay outside the transaction. Bound the whole notebook as well as each page. */
+    static RemarkablePanels render(RemarkableNotebook notebook) throws IOException {
+        var links = new ArrayList<Link>();
+        var images = new HashMap<String, byte[]>();
+        int pages = 0, remaining = 16_000_000;
+        for (var page : notebook.pages()) {
+            if (page.strokeRecords() == 0 && page.placements().isEmpty()) continue;
+            if (++pages > 16) throw new IOException("Too many graphic pages");
+            for (var panel : RemarkablePreview.render(notebook, page.id())) {
+                var input = panel.png();
+                if (links.size() >= 32 || input.remaining() > JournalAssets.MAX_BYTES || (remaining -= input.remaining()) < 0)
+                    throw new IOException("Too many preview bytes");
+                byte[] bytes = new byte[input.remaining()];
+                input.get(bytes);
+                String filename = "remarkable-" + JournalMarkdown.hash(bytes) + ".png";
+                links.add(new Link(panel.page(), panel.author(), panel.group(), panel.anchored(),
+                        panel.strokes(), panel.images(), filename));
+                images.putIfAbsent(filename, bytes);
+            }
+        }
+        return links.isEmpty() ? EMPTY : new RemarkablePanels(links, images);
+    }
+
+    private static byte[] suffix(List<Link> links, boolean inkOnly) {
+        var result = new StringBuilder();
+        for (var link : links) {
+            if (!inkOnly || !result.isEmpty()) result.append("\n\n");
+            result.append("![[").append(link.filename()).append("]]");
+        }
+        return result.toString().getBytes(UTF_8);
+    }
+
+    byte[] append(byte[] text) throws IOException {
+        if (links.isEmpty()) return text;
+        var end = suffix(links, text.length == 0);
+        if (text.length > RemarkableTextEdit.MAX_SOURCE_BYTES - end.length)
+            throw new IOException("Note with preview references exceeds the source limit");
+        var result = Arrays.copyOf(text, text.length + end.length);
+        System.arraycopy(end, 0, result, text.length, end.length);
+        return result;
+    }
+
+    /** Only strip the exact generated tail recorded in this note's accepted map. Never scan user text for similar syntax. */
+    static byte[] text(byte[] source, List<Link> links, boolean inkOnly) throws IOException {
+        if (links.isEmpty()) return source;
+        var end = suffix(links, inkOnly);
+        int size = source.length - end.length;
+        if (size < 0 || inkOnly != (size == 0) || !Arrays.equals(source, size, source.length, end, 0, end.length))
+            throw new IOException("Preview references changed");
+        return Arrays.copyOf(source, size);
+    }
+
+    /** Called in the accepting transaction. Never replace a user's asset or revive a deleted file. */
+    void retain(ServerStore store) {
+        var assets = new JournalAssets(store);
+        images.forEach((name, bytes) -> {
+            var prior = assets.existing(name);
+            if (prior == null) {
+                assets.save(name, null, bytes);
+            } else if (prior.path("deleted").asBoolean() || !name.equals(prior.path("filename").textValue())
+                    || !Arrays.equals(JournalAssets.bytes(prior), bytes)) {
+                throw ApiFailure.conflict();
+            }
+        });
+    }
+}

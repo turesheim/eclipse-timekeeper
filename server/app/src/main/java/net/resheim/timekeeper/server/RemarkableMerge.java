@@ -28,6 +28,32 @@ final class RemarkableMerge {
 
     private static Result review(Issue issue) { return new Result(issue, null, null, false); }
 
+    /** A mapped PNG is never a line of native text. Only an intact, private mapping permits removal of the tail. */
+    static Result compare(Identity note, RemarkableCopy.Contents copy, byte[] local,
+            RemarkableNotebook remote, UUID operation, RemarkablePanels panels) {
+        try {
+            byte[] ours = copy.typed(local);
+            byte[] merged;
+            RemarkableNotebook change = null;
+            if (copy.inkOnly()) {
+                if (!preservesPages(copy.notebook(), remote)) return review(Issue.LAYOUT);
+                // Remote pen edits may add the first typed text. Never turn an empty page into a local deletion.
+                merged = RemarkableText.read(remote).initialSource(note).orElse(new byte[0]);
+            } else {
+                var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote, operation);
+                if (result.issue != Issue.NONE) return result;
+                merged = result.localEdit == null ? ours : result.localEdit;
+                change = result.cloudEdit;
+            }
+            byte[] common = panels.append(merged);
+            if (common.length == 0) return review(Issue.LAYOUT);
+            return new Result(Issue.NONE, Arrays.equals(local, common) ? null : common, change,
+                    !Arrays.equals(copy.source(), common) || !sameMembers(copy.notebook(), remote));
+        } catch (Conflict | IOException unsafe) {
+            return review(Issue.LAYOUT);
+        }
+    }
+
     /** A missing or partial cloud response must never reach this comparison as a deletion. */
     static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation) {
