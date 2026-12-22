@@ -563,7 +563,8 @@ envelope, scheduler leases or executable publication requests.
 
 An uploaded archive is untrusted. Validate every file and store its bytes
 as private recovery data counted against the owner's Notes quota.
-Imports rotate the vault collection identity. They never install imported
+Importing a replacement gives reMarkable a new generation while preserving
+the vault identity used by existing clients. Imports never install
 credentials, active selections, mappings or outbound jobs. Export the
 account again to recover the retained files. Automated adoption of a
 portable mapping requires separate validation against a live account and

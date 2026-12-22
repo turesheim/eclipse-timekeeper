@@ -69,7 +69,7 @@ final class RemarkableSelection {
         this.index = new VaultIndex(store);
         new VaultCatalog(store, limits).initialize();
         var vault = new VaultState(store, limits).get();
-        collection = vault.path("collectionId").textValue();
+        collection = vault.path("importGeneration").asText(vault.path("collectionId").textValue());
         snapshot = etag(vault);
         assets = new VaultPath(new VaultSettings(store).get().path("assetsFolder").textValue());
         row = new RemarkableState(store, SCOPE, ImportLedger.identifier("remarkable-scope", binding.account(), collection));
@@ -95,6 +95,7 @@ final class RemarkableSelection {
     /** A worker also checks the particular entry. An unrelated note save must not expire every lease. */
     String fence() {
         return etag(object().put("owner", store.owner()).put("connection", binding.generation())
+                .put("collection", collection)
                 .put("restore", store.restoreGeneration()).put("scope", etag(state)).put("assets", assets.value()));
     }
 

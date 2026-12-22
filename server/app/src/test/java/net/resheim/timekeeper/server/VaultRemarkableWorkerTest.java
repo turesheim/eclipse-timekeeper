@@ -441,7 +441,7 @@ class VaultRemarkableWorkerTest {
                     VaultArchive.prepare(vault, store);
                     ArchiveJournalFiles.restore(download.file(), archive.path("journalFiles"), store, true);
                     VaultArchive.restore(download.file(), vault, store);
-                    assertNotEquals(prior, state.get().path("collectionId").asText());
+                    assertEquals(prior, state.get().path("collectionId").asText());
                     assertArrayEquals(source("Browser"), collection.read(collection.get(f.note)));
                     assertEquals(exported.values().stream().mapToLong(bytes -> bytes.length).sum(),
                             state.get().path("nativeBytes").asLong());
@@ -463,6 +463,38 @@ class VaultRemarkableWorkerTest {
         } finally {
             store.transaction(f.owner, () -> f.auth.disconnect(f.auth.status().etag()));
         }
+    }
+
+    @Test void rebuildingAnEmptyVaultFencesSelectedFoldersWithoutChangingTheClientIdentity() {
+        var owner = UUID.randomUUID().toString();
+        var auth = new RemarkableConnections(store, KEY);
+        var device = pair(new RemarkablePublicationTest.Service(), "abcdefgh");
+        var work = new RemarkableWork(store, limits, KEY);
+        store.transaction(owner, () -> {
+            auth.paired(auth.begin(auth.status().etag(), true), device);
+            var scope = new RemarkableSelection(store, limits, auth.binding());
+            var directory = new VaultCollection(store, limits).get(new VaultPath("journal"));
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(VaultCollection.id(directory).toString());
+            rules.putArray("excluded");
+            return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+        });
+        var before = work.plan(owner);
+        assertFalse(before.items().isEmpty());
+        store.transaction(owner, () -> {
+            var state = new VaultState(store, limits);
+            var identity = state.get().path("collectionId").asText();
+            var vault = object();
+            vault.putArray("entries").addObject();
+            VaultArchive.prepare(vault, store);
+            var next = new RemarkableSelection(store, limits, auth.binding());
+            assertEquals(identity, state.get().path("collectionId").asText());
+            assertFalse(next.configured());
+            assertFalse(before.valid(next));
+            return null;
+        });
+        assertEquals(412, assertThrows(ApiFailure.class, () -> work.device(before)).status);
+        assertTrue(work.plan(owner).items().isEmpty());
     }
 
     @Test void aRestoredSelectionRemainsPausedAfterPairingUntilTheOwnerResumesIt() {
