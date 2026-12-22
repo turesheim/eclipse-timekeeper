@@ -109,7 +109,9 @@ running user service is required.
 
 For the full Desktop check use `--evidence` with a **new** directory.
 It includes the application test. Use Node 24, the locked web dependencies
-and the matching Chromium runtime with its Linux system libraries.
+and the matching Chromium runtime with its Linux system libraries. Install
+`fonts-noto-color-emoji` for the sample heading or set `DAGSVERK_RIG_EMOJI_FONT`
+to a local copy of `NotoColorEmoji.ttf` for this run only.
 
 ```sh
 npm ci --prefix server/web --ignore-scripts
@@ -123,12 +125,21 @@ out and signs in via Desktop's existing token option over HTTPS. It pairs
 through the real form, checks the index, selects a folder and excludes one
 note. It verifies a new descendant, a concurrent move, a stale draft and
 local disconnect. No operator code or test-only authentication is needed.
-The disposable worker also passes its exact synthetic Markdown and PNG to
-the separate Desktop fixture through a temporary directory. The fixture
-adds both using the normal Notes and journal asset APIs. Chromium opens
-the note and compares every decoded pixel with the worker's rendering.
-The fixture reads back both stored files and checks their exact bytes.
-The production app never publishes a notebook during this check.
+
+After re-pairing, restore the rules selected in Desktop. Stop the temporary
+application and let [the test worker](../../scripts/remarkable/DesktopWorkerProbe.java)
+open its existing H2 database with the same ephemeral encryption key.
+It uses the paired device to publish to the disposable library. A second
+device edits a paragraph and adds a mixed notebook under the selected
+folder. Two passes check import and deduplication. The app then restarts
+and Chromium opens both notes using a fresh browser context. The test
+checks the changed text, the exact stored Markdown and attachment bytes,
+and every decoded pixel against the independent worker run.
+
+This handoff is limited to the new home and socket created by
+`check_rig.py`. The server stays stopped during worker writes. Its bundled
+HTTP client cannot publish, even in the test. The standalone application
+check and the installed user service never run this worker.
 
 Success writes `remarkable-index.png` and `remarkable-scope.png` at 1440 × 1000 px
 and `remarkable-drawing.png` at 1440 × 1550 px. Inspect them before attaching them to a PR. Keep them

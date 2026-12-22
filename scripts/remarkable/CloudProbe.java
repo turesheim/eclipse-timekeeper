@@ -310,8 +310,19 @@ public final class CloudProbe {
     }
 
     static RemarkableNotebook copyForImport(UUID notebook, UUID parent) throws IOException {
+        return copyForImport(members("original"), notebook, parent);
+    }
+
+    static RemarkableNotebook copyFromSeed(RemarkableLibrary library, UUID notebook, UUID parent) throws IOException {
+        var seeded = library.download(DOC, library.metadata(DOC).revision());
+        var original = new TreeMap<String, byte[]>();
+        for (var key : seeded.memberNames()) original.put(key, RemarkableReview.bytes(seeded.member(key)));
+        return copyForImport(original, notebook, parent);
+    }
+
+    private static RemarkableNotebook copyForImport(Map<String, byte[]> source, UUID notebook, UUID parent) throws IOException {
         var files = new TreeMap<String, byte[]>();
-        for (var member : members("original").entrySet()) {
+        for (var member : source.entrySet()) {
             check(member.getKey().startsWith(DOC.toString()), "Unexpected fixture namespace");
             var bytes = member.getValue();
             if (member.getKey().equals(DOC + ".metadata")) {
