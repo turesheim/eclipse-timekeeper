@@ -91,11 +91,12 @@ local disconnect. No operator code or test-only authentication is needed.
 The disposable worker also passes its exact synthetic Markdown and PNG to
 the separate Desktop fixture through a temporary directory. The fixture
 adds both using the normal Notes and journal asset APIs. Chromium opens
-the note and checks the rendered PNG digest and unchanged Markdown. The
-production app never publishes a notebook during this check.
+the note and compares every decoded pixel with the worker's rendering.
+The fixture reads back both stored files and checks their exact bytes.
+The production app never publishes a notebook during this check.
 
-Success writes `remarkable-index.png`, `remarkable-scope.png` and
-`remarkable-drawing.png` at 1440 × 1000 px. Inspect them before attaching them to a PR. Keep them
+Success writes `remarkable-index.png` and `remarkable-scope.png` at 1440 × 1000 px
+and `remarkable-drawing.png` at 1440 × 1550 px. Inspect them before attaching them to a PR. Keep them
 outside the checkout. A failed run prints the failing stage and discards
 the screenshots. No browser traces are retained.
 
