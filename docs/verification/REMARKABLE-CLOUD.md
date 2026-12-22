@@ -119,6 +119,28 @@ failover or live provider behavior. The first Desktop run used a separate
 application database. The packaged application remained read-only toward
 the cloud throughout.
 
+## Desktop and WebDAV on 22 December 2026
+
+The disposable Desktop rehearsal passed with distribution `88d95515`
+(SHA-256 `fb91776bdc34768065fa0bd10ff0325a0d48a16a222c722842e3225d535144eb`).
+An offline run of `provision_rig.py --offline` with `--evidence` and
+the extended harness from `c3a25dd3` passed against that same ZIP.
+
+The worker used the device and folder selection saved through Desktop.
+The application and worker took turns opening the original H2 file.
+After a peer changed the heading, WebDAV saved a second-line edit with
+the original local validator. The read-only request returned 403 and
+a retry with the stale validator returned 412. A new peer session saw
+both changes on the original notebook after a single root update. A
+second pass left the root unchanged. The other six entries kept their
+original hashes.
+
+After restart, Chromium displayed both edits and opened the new mixed
+notebook under the selected folder. The authenticated Markdown and PNG
+responses matched the independent worker fixture byte for byte. Every
+decoded pixel matched. The installed library separately passed the
+read-only check with its existing device.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

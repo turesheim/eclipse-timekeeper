@@ -126,15 +126,20 @@ through the real form, checks the index, selects a folder and excludes one
 note. It verifies a new descendant, a concurrent move, a stale draft and
 local disconnect. No operator code or test-only authentication is needed.
 
-After re-pairing, restore the rules selected in Desktop. Stop the temporary
-application and let [the test worker](../../scripts/remarkable/DesktopWorkerProbe.java)
-open its existing H2 database with the same ephemeral encryption key.
+After re-pairing, the test restores the rules selected in Desktop.
+The temporary application stops so [the test worker](../../scripts/remarkable/DesktopWorkerProbe.java)
+can open the same H2 database with the original ephemeral encryption key.
 It uses the paired device to publish to the disposable library. A second
-device edits a paragraph and adds a mixed notebook under the selected
-folder. Two passes check import and deduplication. The app then restarts
-and Chromium opens both notes using a fresh browser context. The test
-checks the changed text, the exact stored Markdown and attachment bytes,
-and every decoded pixel against the independent worker run.
+device edits a heading and adds a mixed notebook under the selected folder.
+
+Before the next worker pass the application restarts. A WebDAV client
+changes the second line. The test expects a read-only write to fail and
+a stale retry to leave the edit intact. Two worker passes must merge both
+edits into the original notebook with exactly one root update, import the
+drawing once and leave every other cloud entry unchanged. After another
+restart, Chromium opens both notes in a fresh context. The test checks
+the merged text, the stored Markdown and attachment bytes, and every
+decoded pixel against the independent worker run.
 
 This handoff is limited to the new home and socket created by
 `check_rig.py`. The server stays stopped during worker writes. Its bundled
@@ -142,9 +147,10 @@ HTTP client cannot publish, even in the test. The standalone application
 check and the installed user service never run this worker.
 
 Success writes `remarkable-index.png` and `remarkable-scope.png` at 1440 × 1000 px
-and `remarkable-drawing.png` at 1440 × 1550 px. Inspect them before attaching them to a PR. Keep them
-outside the checkout. A failed run prints the failing stage and discards
-the screenshots. No browser traces are retained.
+and `remarkable-drawing.png` at 1440 × 1550 px. Inspect them before
+attaching them to a PR. Keep them outside the checkout. A failed run
+prints the failing stage and discards the screenshots. No browser traces
+are retained.
 
 [check_application.py](../../scripts/remarkable/check_application.py)
 starts a separate network namespace with only loopback. The JDK uses a
