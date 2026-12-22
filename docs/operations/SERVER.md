@@ -161,8 +161,16 @@ conflicts, and [journal storage](JOURNAL-STORAGE.md) for encryption/key custody.
 
 ## Optional reMarkable compatibility testing
 
-Use a disposable reMarkable account. This is an unofficial, read-only cloud
-test. Document publication is disabled. The shipped adapter is limited to
+For repeatable tests without a linked tablet, use the
+[isolated rmfakecloud rig](../development/REMARKABLE-RIG.md). Its separate
+test worker accepts only synthetic content. The rig and its Python tools
+are development dependencies. They do not ship in the server ZIP.
+The image renderer uses Java 21 with `java.desktop` in headless mode.
+For table and flowchart tests use matching local fonts on both replicas.
+
+For live compatibility testing, use a disposable reMarkable account linked
+to a test tablet. This is an unofficial, read-only cloud test. Document
+publication is disabled. The shipped adapter is limited to
 the [current European endpoints and tested protocol subset](../architecture/REMARKABLE.md).
 Client pairing is separate from Connect subscription eligibility.
 
@@ -180,6 +188,13 @@ again. A rejected credential requires a fresh code. Local disconnect removes
 the stored credential and leaves the remote client registration alone.
 Provider-side revocation has not been verified. Avoid recording browser
 traces, HTTP bodies or authorization headers during this test.
+
+Use an [account export](NOTES-WEBDAV.md#backing-up-remarkable-data) for
+portable recovery of native documents and source maps. After an
+[instance restore](../architecture/INSTANCE-BACKUP.md), reconnect with
+the original account and check its paused selection. Preserve both
+copies of any unresolved notebook. Never replay a previous outbound
+queue against a new cloud root.
 
 ## Calendar feed access
 
