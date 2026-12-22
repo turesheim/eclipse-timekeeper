@@ -1,0 +1,174 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static net.resheim.timekeeper.server.CloudProbe.check;
+import static net.resheim.timekeeper.server.JsonValues.object;
+import static net.resheim.timekeeper.server.RemarkableCloud.*;
+import static net.resheim.timekeeper.server.RemarkablePublication.*;
+
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.UUID;
+
+import io.agroal.api.AgroalDataSource;
+import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
+
+/** Runs only in CloudProbe's disposable namespace. Uses the packaged schema, vault and worker with a real H2 file. */
+final class WorkerProbe implements AutoCloseable {
+    private static final String URL = "jdbc:h2:file:/tmp/worker";
+    private static final String OWNER = UUID.randomUUID().toString();
+    private static final Optional<String> KEY = Optional.of(Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32)));
+    private static final VaultPath DIRECTORY = new VaultPath("Workshop");
+    private static final VaultPath NOTE = DIRECTORY.resolve("Plan.md");
+    private static final String SOURCE = "\ufeff---\r\nkeep: yes\r\n---\r\n- [ ] Check\r\nFørste 🐦\r\n[[Øya]]";
+    private final ServerStore store = new ServerStore();
+    private final VaultLimits limits = new VaultLimits();
+    private final RemarkableConnections auth = new RemarkableConnections(store, KEY);
+    private final CloudProbe.Writer writer = new CloudProbe.Writer();
+    private final RemarkableSchedule schedule = new RemarkableSchedule(store, limits, KEY, writer);
+    private final VaultCollection vault = new VaultCollection(store, limits);
+    private final Connection schema;
+
+    private WorkerProbe(int seconds) throws Exception {
+        schema = DriverManager.getConnection(URL);
+        ServerSchema.initializeOrValidate(schema, false);
+        store.restoreFence = new InstanceRestoreFence();
+        store.restoreFence.initialize(schema);
+        store.clock = new BackendClock() {
+            @Override public Instant now() { return super.now().plusSeconds(seconds); }
+        };
+        store.slowTransactionMillis = 5_000;
+        store.jdbcUrl = URL;
+        store.datasource = AgroalDataSource.from(new AgroalDataSourceConfigurationSupplier()
+                .connectionPoolConfiguration(pool -> pool.maxSize(4).connectionFactoryConfiguration(f -> f.jdbcUrl(URL))));
+        store.vaultLimits = limits;
+        limits.store = store;
+        limits.fileBytes = 32_000_000;
+        limits.markdownBytes = 1_000_000;
+        limits.totalBytes = 128_000_000;
+        limits.entries = 500;
+        limits.pageSize = 50;
+    }
+
+    @Override public void close() throws Exception {
+        store.datasource.close();
+        schema.close();
+    }
+
+    private void initialize(Device device) {
+        store.transaction(OWNER, () -> {
+            auth.paired(auth.begin(auth.status().etag(), true), device);
+            vault.initialize();
+            var folder = VaultCollection.id(vault.mkdir(DIRECTORY));
+            vault.put(NOTE, null, true, SOURCE.getBytes(UTF_8));
+            var excluded = VaultCollection.id(vault.put(DIRECTORY.resolve("Private.md"), null, true, "Local".getBytes(UTF_8)));
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(folder.toString());
+            rules.putArray("excluded").add(excluded.toString());
+            var scope = new RemarkableSelection(store, limits, auth.binding());
+            return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+        });
+    }
+
+    private void change(String updated) {
+        store.transaction(OWNER, () -> vault.put(NOTE, vault.tag(vault.get(NOTE)), false, updated.getBytes(UTF_8)));
+    }
+
+    private void checkSource(String expected) {
+        var bytes = store.transaction(OWNER, () -> vault.read(vault.get(NOTE)));
+        check(Arrays.equals(expected.getBytes(UTF_8), bytes), "Unexpected Markdown bytes");
+    }
+
+    private RemarkableSource.Identity identity() {
+        var plan = new RemarkableWork(store, limits, KEY).plan(OWNER);
+        var id = store.transaction(OWNER, () -> VaultCollection.id(vault.get(NOTE)));
+        check(plan.known().size() == 3, "Unexpected mappings");
+        return new RemarkableSource.Identity(OWNER, id, plan.known().get(id).remote());
+    }
+
+    private void pass(boolean request, String phase) {
+        if (request) {
+            store.transaction(OWNER, () -> {
+                var binding = auth.workerBinding();
+                schedule.request(binding, new RemarkableSelection(store, limits, binding));
+                return null;
+            });
+        }
+        var job = schedule.claim(OWNER).orElseThrow();
+        var replica = new RemarkableSchedule(store, limits, KEY, new CloudProbe.Writer());
+        check(replica.claim(OWNER).isEmpty(), "Duplicate worker lease");
+        schedule.execute(job);
+        var status = store.transaction(OWNER, () -> new RemarkableStatus(store, limits, auth.binding(),
+                Optional.of(schedule)).page(null, 0, 10).body());
+        check(phase.equals(status.path("phase").asText()), "Unexpected phase " + status.path("phase"));
+        if (phase.equals("ATTENTION"))
+            check("OVERLAP".equals(status.at("/issues/0/reason").asText())
+                    && status.at("/issues/0/comparison").asBoolean(), "Missing retained conflict");
+    }
+
+    private static void peerEdit(RemarkableCloud peer, RemarkableSource.Identity id, String before, String after)
+            throws IOException {
+        var base = RemarkableLibrary.open(peer);
+        var version = base.metadata(id.notebook()).revision();
+        var original = base.download(id.notebook(), version);
+        var prior = before.getBytes(UTF_8);
+        var map = RemarkableText.read(original).bind(id, prior);
+        var target = new Target(OWNER, base.account(), id.entry(), id.notebook(), UUID.randomUUID(), base.root(), version);
+        var changed = RemarkableTextEdit.propose(original, id, prior, map, after.getBytes(UTF_8), target.operation()).orElseThrow();
+        notebook(base, target, changed).orElseThrow().send(new CloudProbe.Lease(target));
+    }
+
+    static void run(Device device, Device other) throws Exception {
+        var peer = connect(new CloudProbe.Writer(), other);
+        var untouched = RemarkableLibrary.open(peer).entries();
+        var updated = SOURCE.replace("Første", "Andre");
+        RemarkableSource.Identity id;
+        try (var first = new WorkerProbe(0)) {
+            first.initialize(device);
+            first.pass(false, "UP_TO_DATE");
+            id = first.identity();
+            first.checkSource(SOURCE);
+            check(first.writer.mutations == 3, "Expected only a root, a selected folder and a notebook");
+            first.change(updated);
+            first.writer.lose = true;
+            first.pass(false, "RETRYING");
+            check(first.writer.mutations == 4, "Repeated an uncertain request");
+        }
+        var accepted = peer.root();
+        // Advance only the isolated store's test clock past backoff, then reopen the same database from disk.
+        try (var reopened = new WorkerProbe(600)) {
+            reopened.pass(false, "UP_TO_DATE");
+            check(reopened.writer.mutations == 0 && accepted.equals(peer.root()), "Recovery rewrote the root");
+            check(id.equals(reopened.identity()), "Document identity changed after restart");
+            reopened.checkSource(updated);
+            System.out.println("PASS packaged worker, recursive selection, exclusion, H2 reopen and no replay");
+
+            peerEdit(peer, id, updated, updated.replace("[ ]", "[x]"));
+            reopened.change(updated.replace("Andre", "Tredje"));
+            reopened.pass(false, "UP_TO_DATE");
+            var merged = updated.replace("[ ]", "[x]").replace("Andre", "Tredje");
+            reopened.checkSource(merged);
+            reopened.pass(true, "UP_TO_DATE");
+            check(reopened.writer.mutations == 1, "Convergence duplicated an edit");
+
+            peerEdit(peer, id, merged, merged.replace("Tredje", "Cloud"));
+            var ours = merged.replace("Tredje", "Local");
+            reopened.change(ours);
+            var competing = peer.root();
+            reopened.pass(false, "ATTENTION");
+            reopened.pass(true, "ATTENTION");
+            reopened.checkSource(ours);
+            check(reopened.writer.mutations == 1 && competing.equals(peer.root()), "Overwrote a competing edit");
+            var latest = RemarkableLibrary.open(peer).entries();
+            check(latest.size() == untouched.size() + 3 && latest.entrySet().containsAll(untouched.entrySet()),
+                    "Changed an unrelated item or duplicated a document");
+            System.out.println("PASS independent edits, Markdown byte preservation, overlap review and stable identities");
+        }
+    }
+}

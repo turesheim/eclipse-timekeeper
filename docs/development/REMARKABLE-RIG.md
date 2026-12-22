@@ -42,8 +42,18 @@ checks that another seed is refused. It then runs a separate two-client
 test with competing publications. In this disposable library the packaged
 publisher edits a mixed notebook, loses the root response and checks the
 result with a new client. It also creates a folder and notebook and
-checks a move and rename. Both environments are discarded.
-Expect PASS lines for startup, readback, restart and stale writes. The
+checks a move and rename.
+
+[WorkerProbe](../../scripts/remarkable/WorkerProbe.java) uses the same
+disposable service and a private H2 file. It runs the packaged scheduler
+directly, reopens the database after an uncertain submission and checks
+that the next worker confirms the edit without retransmission. A second
+paired device changes another line and then the same line to exercise
+merging and conflict retention. The test supplies its own clock, owner
+and synthetic key. It does not start a production background worker.
+Both environments are discarded.
+Expect PASS lines for startup, readback, restart, stale writes, H2 reopen
+and overlap review. The
 type 250 warning and BLOCKED line are the expected unknown-record diagnostic.
 Omit `--images` for the wheel-only text and ink case. For offline runs supply
 the downloaded `rmfakecloud-x64` with `--rmfakecloud /path/to/rmfakecloud-x64`
