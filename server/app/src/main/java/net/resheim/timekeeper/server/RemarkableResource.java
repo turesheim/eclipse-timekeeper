@@ -64,6 +64,60 @@ public class RemarkableResource {
         return response.response();
     }
 
+    private RemarkableReviews.View comparison(RemarkableReviews reviews, String id) {
+        var local = ContractInputs.pathId(id);
+        var snapshot = tx(() -> reviews.snapshot(local));
+        return reviews.observe(snapshot, http, () -> tx(() -> {
+            reviews.check(snapshot);
+            return null;
+        }));
+    }
+
+    @GET @Path("/reviews/{entryId}")
+    public Response review(@PathParam("entryId") String id, @QueryParam("page") String page,
+            @HeaderParam("If-Match") String match) {
+        ContractInputs.queries(uri.getQueryParameters(), "page");
+        int index = ContractInputs.number(page, 0, 0, 4095);
+        var reviews = new RemarkableReviews(store, limits, key);
+        var view = comparison(reviews, id);
+        var result = view.page(index, match);
+        return tx(() -> {
+            reviews.check(view.snapshot());
+            return result;
+        }).response();
+    }
+
+    @GET @Path("/reviews/{entryId}/archive") @Produces("application/octet-stream")
+    public Response archive(@PathParam("entryId") String id, @QueryParam("copy") String copy,
+            @HeaderParam("If-Match") String match) {
+        ContractInputs.queries(uri.getQueryParameters(), "copy");
+        if (copy == null || !java.util.Set.of("base", "retained", "cloud").contains(copy)) throw ApiFailure.validation();
+        if (match == null) throw new ApiFailure(428, "PRECONDITION_REQUIRED");
+        var reviews = new RemarkableReviews(store, limits, key);
+        var view = comparison(reviews, id);
+        var bytes = view.review().archive(copy, match);
+        return tx(() -> {
+            reviews.check(view.snapshot());
+            return Response.ok(bytes, "application/octet-stream").header("Cache-Control", "no-store")
+                    .header("Content-Disposition", "attachment; filename=\"notebook-" + copy + ".rmdoc\"")
+                    .header("X-Content-Type-Options", "nosniff").header("ETag", match).build();
+        });
+    }
+
+    @PUT @Path("/reviews/{entryId}") @Consumes("application/json")
+    public Response resolve(@PathParam("entryId") String id, @HeaderParam("If-Match") String match, JsonNode body) {
+        ContractInputs.queries(uri.getQueryParameters());
+        if (match == null) throw new ApiFailure(428, "PRECONDITION_REQUIRED");
+        var input = inputs.validate("RemarkableDecision", body);
+        var reviews = new RemarkableReviews(store, limits, key);
+        var view = comparison(reviews, id);
+        var decision = view.review().choose(input, match);
+        view.confirm();
+        var result = tx(() -> reviews.apply(view, decision));
+        refresh.wake();
+        return result.response();
+    }
+
     @GET @Path("/selection")
     public Response scope(@HeaderParam("If-Match") String match, @QueryParam("parentId") String parent,
             @QueryParam("entryId") String entry, @QueryParam("offset") String offset, @QueryParam("limit") String limit) {
