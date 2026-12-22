@@ -83,6 +83,50 @@ final class WorkerProbe implements AutoCloseable {
         store.transaction(OWNER, () -> vault.put(NOTE, vault.tag(vault.get(NOTE)), false, updated.getBytes(UTF_8)));
     }
 
+    private RemarkableRefresh background() {
+        var refresh = new RemarkableRefresh();
+        refresh.store = store;
+        refresh.datasource = store.datasource;
+        refresh.restoreFence = store.restoreFence;
+        refresh.limits = limits;
+        refresh.exchange = writer;
+        refresh.key = KEY;
+        refresh.start(null);
+        return refresh;
+    }
+
+    /** Real periodic sweeps, two pools on the same H2 file, no manual request or direct scheduler call. */
+    private void automatic(RemarkableCloud peer, String updated) throws Exception {
+        var id = identity();
+        var before = peer.root();
+        int sent = writer.mutations;
+        try (var other = new WorkerProbe(600)) {
+            var first = background();
+            var second = other.background();
+            try {
+                change(updated);
+                long deadline = System.nanoTime() + java.time.Duration.ofSeconds(45).toNanos();
+                while (true) {
+                    var status = store.transaction(OWNER, () -> new RemarkableStatus(store, limits, auth.binding(),
+                            first.scheduler()).page(null, 0, 10).body());
+                    if ("UP_TO_DATE".equals(status.path("phase").asText())) break;
+                    check(System.nanoTime() < deadline, "Periodic worker failed to converge");
+                    Thread.sleep(250);
+                }
+                check(writer.mutations - sent + other.writer.mutations == 1, "Repeated automatic publication");
+                var library = RemarkableLibrary.open(peer);
+                check(library.root().generation() == before.generation() + 1, "Unexpected automatic root generation");
+                var book = library.download(id.notebook(), library.metadata(id.notebook()).revision());
+                RemarkableText.read(book).bind(id, updated.getBytes(UTF_8));
+                checkSource(updated);
+                System.out.println("PASS two periodic workers, separate pools, automatic save and exactly one root change");
+            } finally {
+                first.close();
+                second.close();
+            }
+        }
+    }
+
     private void checkSource(String expected) {
         var bytes = store.transaction(OWNER, () -> vault.read(vault.get(NOTE)));
         check(Arrays.equals(expected.getBytes(UTF_8), bytes), "Unexpected Markdown bytes");
@@ -247,14 +291,17 @@ final class WorkerProbe implements AutoCloseable {
             reopened.pass(true, "UP_TO_DATE");
             check(reopened.writer.mutations == 1, "Convergence duplicated an edit");
 
-            peerEdit(peer, id, merged, merged.replace("Tredje", "Cloud"));
-            var ours = merged.replace("Tredje", "Local");
+            String fourth = merged.replace("Tredje", "Fjerde");
+            reopened.automatic(peer, fourth);
+            int sent = reopened.writer.mutations;
+            peerEdit(peer, id, fourth, fourth.replace("Fjerde", "Cloud"));
+            var ours = fourth.replace("Fjerde", "Local");
             reopened.change(ours);
             var competing = peer.root();
             reopened.pass(false, "ATTENTION");
             reopened.pass(true, "ATTENTION");
             reopened.checkSource(ours);
-            check(reopened.writer.mutations == 1 && competing.equals(peer.root()), "Overwrote a competing edit");
+            check(reopened.writer.mutations == sent && competing.equals(peer.root()), "Overwrote a competing edit");
             var latest = RemarkableLibrary.open(peer).entries();
             check(latest.size() == untouched.size() + 3 && latest.entrySet().containsAll(untouched.entrySet()),
                     "Changed an unrelated item or duplicated a document");

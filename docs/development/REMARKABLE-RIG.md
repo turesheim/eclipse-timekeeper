@@ -77,8 +77,10 @@ checks a move and rename.
 [WorkerProbe](../../scripts/remarkable/WorkerProbe.java) uses the same
 disposable service and a private H2 file. It runs the packaged scheduler
 directly, reopens the database after an uncertain submission and checks
-that the next worker confirms the edit without retransmission. A second
-paired device changes another line and then the same line to exercise
+that the next worker confirms the edit without retransmission. Two periodic
+workers with independent connection pools share the same H2 file and
+publish a local change once without a manual request. A second paired
+device changes another line and then the same line to exercise
 merging and conflict retention. While the overlap is awaiting review,
 that device adds a mixed notebook under the mapped folder. The worker
 imports its text, pen preview and native data, then checks a second pass
