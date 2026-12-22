@@ -116,6 +116,33 @@ def code():
         conn.close()
 
 
+def webdav_change(tokens):
+    """Edit the second line of a note whose first line has changed on the disconnected peer."""
+    def request(method, expected, role='writer', body=None, tag=None):
+        credential = base64.b64encode(('vault:' + tokens[role]).encode()).decode()
+        headers = {'Authorization': 'Basic ' + credential}
+        if tag:
+            headers.update({'If-Match': tag, 'Content-Type': 'text/markdown'})
+        conn = HTTPConnection(*LOCAL, timeout=30)
+        try:
+            conn.request(method, '/dav/notes/Studio/Workshop.md', body, headers)
+            response = conn.getresponse()
+            require(response.status == expected, f'WebDAV {method} expected {expected}, got {response.status}')
+            return response.read(), response.getheader('ETag')
+        finally:
+            conn.close()
+
+    source, tag = request('GET', 200)
+    require(source == b'# Test note\nPlan\n' and tag, 'Expected the original workshop note and its validator')
+    updated = b'# Test note\nShared plan\n'
+    request('PUT', 403, 'reader', updated, tag)
+    request('PUT', 204, body=updated, tag=tag)
+    request('PUT', 412, body=source, tag=tag)
+    saved, current = request('GET', 200)
+    require(saved == updated and current and current != tag, 'Unexpected content after stale WebDAV write')
+    print('PASS conditional WebDAV edit, read-only denial and stale retry while the peer change is pending', flush=True)
+
+
 def exercise():
     registry = []
     tokens = {}
@@ -201,12 +228,18 @@ def exercise():
                     'Expected a folder and exclusion from Desktop')
             call('PUT', selection, tag=validator, body=saved)
         print('PASS Dagsverk restart, device reuse, local disconnect, re-pair and stale selection fence', flush=True)
-    if WORKER.is_dir():
+    def worker(stage):
         # The app is stopped. Only the disposable test exchange can publish. No copy of the database is involved.
         result = subprocess.run(['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true',
-                                 '-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe'],
+                                 '-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage],
                                 input=json.dumps(dict(key=key, code=code())).encode(), timeout=120)
         require(result.returncode == 0, 'Desktop worker did not complete')
+
+    if WORKER.is_dir():
+        worker('publish')
+        with server(key):
+            webdav_change(tokens)
+        worker('reconcile')
         with server(key):
             desktop(reopen=True)
             require(call(path=API + '/sync')[0]['phase'] == 'UNAVAILABLE', 'Unexpected live publisher')

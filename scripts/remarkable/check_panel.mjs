@@ -112,13 +112,13 @@ async function prepareNotes(api,headers) {
     const reply = await api.post('/api/v1/notes/folders',{headers,data:{path}});
     if (!reply.ok()) throw new Error('HTTP ' + reply.status());
   }
-  await createNote(api,headers,'Studio/Workshop.md');
+  await createNote(api,headers,'Studio/Workshop.md','# Test note\nPlan\n');
   await createNote(api,headers,'Studio/Private notes.md');
 }
 
-async function createNote(api,headers,path) {
+async function createNote(api,headers,path,source = '# Test note\n') {
   const reply = await api.put('/api/v1/notes/files?' + new URLSearchParams({path}), {
-    headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'},data:Buffer.from('# Test note\n')
+    headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'},data:Buffer.from(source)
   });
   if (!reply.ok()) throw new Error('HTTP ' + reply.status());
   return reply;
@@ -140,6 +140,7 @@ async function verifyImportedNotes(page,api,headers) {
   stage = 'reopen peer text edit';
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Workshop\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Field notes');
+  await expect(page.locator('#notes-formatted')).toContainText('Shared plan');
   stage = 'open imported drawing in Notes';
   await page.setViewportSize({width:1440,height:1550});
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Ink and images\.md$/}).click();
