@@ -1183,6 +1183,64 @@ class VaultRemarkableWorkerTest {
         assertEquals(new VaultPath("journal/2026-11-08.md"), f.path(day));
     }
 
+    @Test void aWeekItsMondayAndAnEventKeepIndependentBindingsAcrossBothEditors() throws Exception {
+        var f = new Fixture(false);
+        var week = WeekNotes.week("2026-W44");
+        var monday = week.monday();
+        // The two journal resources share a source UUID, but must never share a notebook.
+        assertEquals(DayNotes.id(monday), WeekNotes.id(week));
+        var key = new EventNotes.Key(UUID.randomUUID(), "ad".repeat(32));
+        var value = object().put("subscriptionId", key.subscription().toString()).put("eventKey", key.event())
+                .put("body", "Minutes\r\nNext steps\r\n");
+        value.set("event", object().put("uid", "private uid").put("recurrenceId", "2026-10-26T09:00:00Z")
+                .put("title", "Weekly meeting"));
+        String event = "\uFEFF" + new String(EventNotes.document(value), UTF_8)
+                .replaceFirst("---\n", "---\r\n# Keep the comment\r\n").replace("\n---\n", "\r\n---\r\n");
+        String plan = "# Plan\r\nFirst item\r\nSecond item  \r\n";
+        var ids = store.transaction(f.owner, () -> {
+            var dayNote = f.vault.put(new VaultPath("journal/" + monday + ".md"), null, true, "Day".getBytes(UTF_8));
+            var weekNote = f.vault.put(new VaultPath("journal/" + week.filename()), null, true, plan.getBytes(UTF_8));
+            var eventNote = f.vault.put(new VaultPath("events/" + key.filename()), null, true, event.getBytes(UTF_8));
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(dayNote.path("parentId").asText()).add(eventNote.path("parentId").asText());
+            rules.putArray("excluded");
+            scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+            return new UUID[] {VaultCollection.id(dayNote), VaultCollection.id(weekNote), VaultCollection.id(eventNote)};
+        });
+        assertEquals(6, f.run().accepted());
+        var known = f.current().known();
+        assertNotEquals(known.get(ids[0]).remote(), known.get(ids[1]).remote());
+        var eventIdentity = new RemarkableSource.Identity(f.owner, ids[2], known.get(ids[2]).remote());
+        var projected = RemarkableText.read(f.accepted(ids[2]).notebook()).initialSource(eventIdentity).orElseThrow();
+        assertArrayEquals("Minutes\nNext steps\n".getBytes(UTF_8), projected);
+
+        f.tablet(ids[1], plan.getBytes(UTF_8), plan.replace("First", "Tablet").getBytes(UTF_8));
+        f.tablet(ids[2], event.getBytes(UTF_8), event.replace("Minutes", "Decisions").getBytes(UTF_8));
+        store.transaction(f.owner, () -> {
+            var weeks = new WeekNotes(store);
+            weeks.save(week, etag(weeks.get(week)), object().put("body", plan.replace("Second", "Local")));
+            var events = new EventNotes(store);
+            return events.save(key, etag(events.get(key)), object().put("body", "Minutes\r\nActions\r\n"));
+        });
+        assertEquals(2, f.run().accepted());
+        var mergedWeek = plan.replace("First", "Tablet").replace("Second", "Local").getBytes(UTF_8);
+        var mergedEvent = event.replace("Minutes", "Decisions").replace("Next steps", "Actions").getBytes(UTF_8);
+        store.transaction(f.owner, () -> {
+            assertEquals("Day", new DayNotes(store).getContent(monday).path("body").asText());
+            assertArrayEquals(mergedWeek, new WeekNotes(store).document(week));
+            var events = new EventNotes(store);
+            assertArrayEquals(mergedEvent, events.document(key));
+            assertEquals(value.get("event"), events.get(key).get("event"));
+            return null;
+        });
+        assertArrayEquals(mergedWeek, f.accepted(ids[1]).source());
+        assertArrayEquals(mergedEvent, f.accepted(ids[2]).source());
+        assertEquals(new RemarkableSync.Result(0, 6, 0, 0), f.run());
+        var current = f.current().known();
+        for (UUID id : ids) assertEquals(known.get(id).remote(), current.get(id).remote());
+    }
+
     @Test void plansOneMappedTreeAndSkipsUnselectedContentAndIdleWrites() {
         var f = new Fixture(false);
         var outside = store.transaction(f.owner, () -> VaultCollection.id(
