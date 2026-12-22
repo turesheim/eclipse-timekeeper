@@ -122,14 +122,6 @@ try {
     });
     if (!note.ok()) throw new Error('HTTP ' + note.status());
     const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
-    const info = await api.get('/api/v1/notes',{headers});
-    const folder = (await info.json()).settings.assetsFolder;
-    const lookup = await api.get('/api/v1/notes/resolve?' + new URLSearchParams({path:folder + '/' + name}),{headers});
-    const attachment = '/api/v1/notes/entries/' + (await lookup.json()).id + '/content';
-    const responses = [];
-    page.on('response',reply => {
-      if (reply.ok() && new URL(reply.url()).pathname === attachment) responses.push(reply);
-    });
     stage = 'open imported drawing in Notes';
     await page.goto('/web/');
     await page.locator('[data-tab=notes]').click();
@@ -144,8 +136,10 @@ try {
     stage = 'decode owned PNG';
     await image.evaluate(img => img.decode());
     await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(png.readUInt32BE(16));
-    stage = 'exact downloaded PNG bytes';
-    if (!responses.length || !(await responses.at(-1).body()).equals(png)) throw new Error();
+    stage = 'exact stored PNG bytes';
+    const stored = await api.get('/api/v1/journal-assets/' + name,{headers});
+    if (!stored.ok()) throw new Error('HTTP ' + stored.status());
+    if (!(await stored.body()).equals(png)) throw new Error();
     stage = 'decoded PNG pixels';
     // Compare decoded pixels without making an extra request to the private blob URL.
     const matches = await image.evaluate(async (img, base64) => {
@@ -171,7 +165,7 @@ try {
     if (!saved.ok() || !(await saved.body()).equals(source)) throw new Error();
     stage = 'capture drawing';
     await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
-    console.log('PASS Desktop rendered the worker PNG byte for byte and left its Markdown unchanged');
+    console.log('PASS Desktop rendered every worker PNG pixel, stored PNG and Markdown bytes unchanged');
   }
   await api.dispose();
 } catch (error) {
