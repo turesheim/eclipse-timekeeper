@@ -87,10 +87,15 @@ final class RemarkableDiagram {
         return new Raster(kind, first, last, png.toByteArray(), width, height);
     }
 
-    private static int measure(Font font, String value) {
-        if (font.canDisplayUpTo(value) >= 0) return -1;
-        var metrics = new java.awt.font.FontRenderContext(null, true, false);
-        return (int) Math.ceil(font.getStringBounds(value, metrics).getWidth());
+    private static int measure(Font font, String value) throws IOException {
+        try {
+            if (font.canDisplayUpTo(value) >= 0) return -1;
+            var metrics = new java.awt.font.FontRenderContext(null, true, false);
+            return (int) Math.ceil(font.getStringBounds(value, metrics).getWidth());
+        } catch (RuntimeException | InternalError | LinkageError unavailable) {
+            // The JDK initializes its font manager lazily. An empty fontconfig must only block this document.
+            throw new IOException("Diagram fonts unavailable");
+        }
     }
 
     private static Raster table(int first, int last, String[] lines) throws IOException {
