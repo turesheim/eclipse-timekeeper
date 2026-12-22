@@ -96,8 +96,12 @@ final class RemarkableIllustrations {
             String stem = book.document() + "/" + item.id();
             require(placed.asset().equals(figure.asset) && placed.member().equals(stem + "/" + figure.asset + ".png"));
             require(JournalMarkdown.hash(bytes(book.member(placed.member()))).equals(figure.imageHash));
-            // Keep moved, annotated, cropped and deleted objects for review until their association is proven.
-            require(JournalMarkdown.hash(bytes(book.member(stem + ".rm"))).equals(figure.sceneHash));
+            // A native pen record may change independently. Every other byte still identifies the original layout.
+            var layout = new Bytes().append(header());
+            visit(book.member(stem + ".rm"), (tag, body) -> {
+                if (tag >>> 24 != 5) layout.record(tag, new Bytes().append(bytes(body)));
+            });
+            require(JournalMarkdown.hash(layout.array()).equals(figure.sceneHash));
         }
     }
 

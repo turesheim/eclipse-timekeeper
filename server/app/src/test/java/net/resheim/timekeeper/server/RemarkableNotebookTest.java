@@ -138,6 +138,19 @@ class RemarkableNotebookTest {
         return RemarkableNotebook.assemble(files);
     }
 
+    /** A synthetic pen on top of image item 1:601. Preserve all the writer's other records. */
+    static RemarkableNotebook annotate(RemarkableNotebook original, UUID page) throws IOException {
+        var files = new LinkedHashMap<String, byte[]>();
+        String name = original.document() + "/" + page + ".rm";
+        for (var member : original.memberNames()) files.put(member, RemarkableReview.bytes(original.member(member)));
+        var scene = new ByteArrayOutputStream();
+        scene.writeBytes(files.get(name));
+        // The longer left ID adds one byte to this independently generated stroke.
+        scene.writeBytes(HexFormat.of().parseHex("63" + STROKE.substring(2).replaceFirst("3f0000", "3f01d904")));
+        files.put(name, scene.toByteArray());
+        return RemarkableNotebook.assemble(files);
+    }
+
     @Test void onlyStripsTheMappedPreviewTailAndLeavesIdenticalUserLinksInTheBody() throws Exception {
         var book = graphics(ROOT + LAYER + CHILD + STROKE + TEXT, TABLE);
         var panels = RemarkablePanels.render(book);

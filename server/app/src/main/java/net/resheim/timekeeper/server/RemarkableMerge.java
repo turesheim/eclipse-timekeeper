@@ -45,6 +45,11 @@ final class RemarkableMerge {
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
             }
+            if (!copy.figures().isEmpty()) {
+                var candidate = change == null ? remote : change;
+                var rebound = RemarkableText.read(candidate).bind(note, merged);
+                RemarkableIllustrations.verify(candidate, rebound, merged, copy.figures());
+            }
             byte[] common = panels.append(merged);
             if (common.length == 0) return review(Issue.LAYOUT);
             return new Result(Issue.NONE, Arrays.equals(local, common) ? null : common, change,

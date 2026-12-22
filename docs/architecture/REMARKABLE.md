@@ -312,6 +312,17 @@ The candidate writer can verify a prose change independently of the
 graphic page. A changed source range, placement, scene or image digest
 requires review.
 
+The disposable worker stores a version 3 mapping with the block kind,
+first and last native text anchors, line range, page and image IDs and
+source, layout and image hashes. The archive export includes these
+fields. Before accepting either side, rebind the exact Markdown and
+verify every mapped page. V6 pen records can be added or erased if
+every other scene record is byte-identical and the visible pen order
+can be rendered. An annotated graphic gets a PNG embed in the note.
+An unchanged image without visible pen strokes does not duplicate the
+table or diagram in Notes. Replacing a mapped image, changing its
+source or modifying placement preserves both sides for review.
+
 The server uses its existing CommonMark parser to identify top-level
 paragraphs and closed Mermaid fences. Simple pipe tables use literal
 cell text and explicit outer bars. The separator supports left, center

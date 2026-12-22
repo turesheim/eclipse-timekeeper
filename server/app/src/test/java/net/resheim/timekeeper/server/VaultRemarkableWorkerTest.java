@@ -776,6 +776,56 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
     }
 
+    @Test void prosePreservesGeneratedImagesAndChangingAnAnnotatedTableRetainsBothInputs() throws Exception {
+        var f = new Fixture(false);
+        String initial = "# Prose\r\n\r\n| City | Hours |\r\n| --- | ---: |\r\n| Oslo | 5 |"
+                + "\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```";
+        f.write(initial.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var accepted = f.accepted(f.note);
+        assertEquals(2, accepted.figures().size());
+        assertTrue(accepted.previews().isEmpty());
+        assertArrayEquals(initial.getBytes(UTF_8), f.read());
+        String edited = initial.replace("Prose", "Report");
+        f.write(edited.getBytes(UTF_8));
+        assertEquals(1, f.run().accepted());
+        var latest = f.accepted(f.note);
+        assertEquals(accepted.figures(), latest.figures());
+        assertArrayEquals(edited.getBytes(UTF_8), f.read());
+
+        var library = f.library();
+        var remote = latest.notebook().document();
+        var target = new Target(f.owner, f.current().account(), f.note, remote, UUID.randomUUID(),
+                library.root(), library.metadata(remote).revision());
+        var page = latest.figures().getFirst().page();
+        var annotated = RemarkableNotebookTest.annotate(latest.notebook(), page);
+        notebook(library, target, annotated).orElseThrow().send(f.independent(target));
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        var stored = f.accepted(f.note);
+        assertEquals(1, stored.previews().size());
+        assertEquals(page, stored.previews().getFirst().page());
+        assertEquals(1, stored.previews().getFirst().strokes());
+        assertEquals(1, stored.previews().getFirst().images());
+        assertArrayEquals(edited.getBytes(UTF_8), stored.typed(f.read()));
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+
+        var newer = new String(f.read(), UTF_8).replace("Oslo | 5", "Oslo | 8").getBytes(UTF_8);
+        f.write(newer);
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(f.note).problem());
+        assertArrayEquals(newer, f.read());
+        var view = f.observe().page(0, null);
+        assertFalse(view.body().path("canUseLocal").asBoolean());
+        assertFalse(view.body().path("canUseCloud").asBoolean());
+        assertThrows(ApiFailure.class, () -> f.resolve(view.etag(), "LOCAL", null));
+        assertEquals(1, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(annotated.member(remote + "/" + page + ".rm"),
+                f.accepted(f.note).notebook().member(remote + "/" + page + ".rm"));
+    }
+
     @Test void aConflictingAssetNeverOverwritesBytesOrLeavesAPartialImport() throws Exception {
         var f = new Fixture(false);
         f.run();
