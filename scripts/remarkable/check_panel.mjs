@@ -127,18 +127,25 @@ try {
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/(?:^| · )Ink and images\.md$/}).click();
     await expect(page.locator('#notes-formatted')).toContainText('Første avsnitt.');
-    stage = 'owned PNG preview';
+    stage = 'one embedded journal image';
     const image = page.locator('#notes-formatted img[data-wiki-embed]');
     await expect(image).toHaveCount(1);
-    await expect.poll(() => image.evaluate(img => img.naturalWidth),{timeout:30000}).toBeGreaterThan(0);
+    stage = 'load owned PNG';
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveAttribute('src',/^blob:/,{timeout:30000});
+    stage = 'decode owned PNG';
+    await image.evaluate(img => img.decode());
+    await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(png.readUInt32BE(16));
+    stage = 'digest displayed PNG';
     const observed = await image.evaluate(async img => {
       const data = await (await fetch(img.src)).arrayBuffer();
       return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),n=>n.toString(16).padStart(2,'0')).join('');
     });
     if (name !== 'remarkable-' + observed + '.png') throw new Error();
+    stage = 'unchanged worker Markdown';
     const saved = await api.get(content,{headers});
     if (!saved.ok() || !(await saved.body()).equals(source)) throw new Error();
-    await image.scrollIntoViewIfNeeded();
+    stage = 'capture drawing';
     await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
     console.log('PASS Desktop rendered the worker PNG byte for byte and left its Markdown unchanged');
   }
