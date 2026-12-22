@@ -53,7 +53,7 @@ final class RemarkableStatus {
                 if (known != null) versions.put(item.local().toString(), known.version());
                 if (known != null && known.problem() != null) {
                     issues.add(issue(item, known.problem(), known.conflict()));
-                } else if (!VaultIndex.ROOT.equals(item.local()) && (known == null || known.pending()
+                } else if (!VaultIndex.ROOT.equals(item.local()) && (known == null || known.pending() || known.imageChanged()
                         || !item.tag().equals(known.acceptedTag()))) {
                     queued++;
                 }

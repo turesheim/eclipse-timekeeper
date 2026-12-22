@@ -101,6 +101,19 @@ final class RemarkableSelection {
 
     boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
 
+    /** A referenced raster is a dependency only. Explicitly excluded subtrees and configuration stay private. */
+    boolean assetAllowed(JsonNode entry) {
+        if (entry == null || rules.paused() || !Set.of("ASSET", "BINARY").contains(entry.path("kind").asText())
+                || VaultSettings.configurationPath(path(entry))) return false;
+        for (int depth = 0; depth <= VaultPath.MAX_DEPTH; depth++) {
+            var local = id(entry);
+            if (entry.path("deleted").asBoolean() || rules.excluded().contains(local)) return false;
+            if (local.equals(VaultIndex.ROOT)) return true;
+            entry = index.get(uuid(entry.path("parentId")));
+        }
+        return false;
+    }
+
     /** Deleted entries keep their original parent IDs, even after a recursive move to the trash. */
     boolean retainedDeletion(JsonNode entry) {
         if (!entry.path("deleted").asBoolean() || !KINDS.contains(entry.path("kind").asText())

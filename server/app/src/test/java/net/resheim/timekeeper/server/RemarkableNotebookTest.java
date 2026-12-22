@@ -42,6 +42,8 @@ class RemarkableNotebookTest {
             + "AAAAAQAAAAIAAAACAAAAAwAAAAAAAAA=");
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+    static byte[] image() { return PNG.clone(); }
+
     // Synthetic v6 records encoded independently with the pinned rmscene fixture writer. Runs are
     // deliberately out of order and include a two-character tombstone and two formatting markers.
     private static final byte[] AUTHORS = Base64.getDecoder().decode("GQAAAAABAQkBDBMAAAAQfYtjAbp8zEW4avVPPMhg3AEA");

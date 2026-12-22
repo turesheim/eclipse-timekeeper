@@ -26,7 +26,7 @@ final class RemarkableIllustrations {
     private RemarkableIllustrations() {}
 
     record Figure(Kind kind, int first, int last, Anchor start, Anchor end, String sourceHash,
-            UUID page, UUID asset, String imageHash, String sceneHash) {
+            UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset) {
         @Override public String toString() { return "Figure[" + kind + "]"; }
     }
 
@@ -42,8 +42,22 @@ final class RemarkableIllustrations {
 
     static Proposal create(Identity note, UUID page, UUID author, UUID parent, String title, long millis, byte[] source)
             throws IOException {
+        return create(note, page, author, parent, title, millis, source, List.of());
+    }
+
+    static Proposal create(Identity note, UUID page, UUID author, UUID parent, String title, long millis, byte[] source,
+            List<RemarkableImages.Picture> attachments) throws IOException {
         var book = RemarkableNewNotebook.create(note, page, author, parent, title, millis, source);
-        var images = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
+        var images = new ArrayList<>(RemarkableDiagram.render(RemarkableSource.literalBody(note, source)));
+        var dependencies = new java.util.HashMap<Integer, UUID>();
+        for (var attachment : attachments) {
+            var image = attachment.raster();
+            require(dependencies.put(image.first(), attachment.dependency().entry()) == null);
+            require(JournalMarkdown.hash(image.png()).equals(attachment.dependency().hash()));
+            images.add(image);
+        }
+        require(images.size() <= 8 && images.stream().mapToLong(i -> (long) i.width() * i.height()).sum() <= 8_000_000);
+        images.sort(java.util.Comparator.comparingInt(RemarkableDiagram.Raster::first));
         if (images.isEmpty()) return new Proposal(book, List.of());
         var baseline = RemarkableText.read(book).bind(note, source);
         var doc = note.notebook();
@@ -69,7 +83,7 @@ final class RemarkableIllustrations {
             files.put(doc + "/" + id + "/" + name, image.png());
             figures.add(new Figure(image.kind(), image.first(), image.last(), start, end,
                     hash(source, baseline, image.first(), image.last()), id, asset,
-                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene)));
+                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependencies.get(image.first())));
         }
         content.put("pageCount", pages.size());
         files.put(doc + ".content", JsonValues.MAPPER.writeValueAsBytes(content));
@@ -77,6 +91,10 @@ final class RemarkableIllustrations {
         var proposal = RemarkableNotebook.assemble(files);
         require(RemarkableText.read(proposal).bind(note, source).equals(baseline));
         verify(proposal, baseline, source, figures);
+        for (var figure : figures) {
+            if (figure.kind == Kind.ATTACHMENT)
+                require(RemarkablePreview.render(proposal, figure.page).size() == 1);
+        }
         return new Proposal(proposal, figures);
     }
 
@@ -85,6 +103,7 @@ final class RemarkableIllustrations {
         int previous = -1;
         for (int index = 0; index < figures.size(); index++) {
             var figure = figures.get(index);
+            require((figure.kind == Kind.ATTACHMENT) == (figure.sourceAsset != null));
             require(figure.first > previous && figure.last >= figure.first && figure.last < baseline.spans().size());
             previous = figure.last;
             require(baseline.spans().get(figure.first).anchor().equals(figure.start)

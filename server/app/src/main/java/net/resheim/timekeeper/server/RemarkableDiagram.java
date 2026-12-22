@@ -25,7 +25,7 @@ import org.commonmark.parser.Parser;
 /** A small literal table and Mermaid chain renderer. Unsupported syntax stays editable as text. No URI or HTML input. */
 final class RemarkableDiagram {
     private RemarkableDiagram() {}
-    enum Kind { TABLE, FLOWCHART }
+    enum Kind { TABLE, FLOWCHART, ATTACHMENT }
     record Raster(Kind kind, int first, int last, byte[] png, int width, int height) {
         @Override public String toString() { return "Raster[" + kind + "]"; }
     }

@@ -63,6 +63,42 @@ class RemarkableIllustrationsTest {
         assertThrows(IOException.class, () -> RemarkableIllustrations.verify(changedBook, changedMap, changed, result.figures()));
     }
 
+    @Test void onlyStandaloneLocalPngsBecomeDependenciesAndTheirOrderMatchesTheSource() throws Exception {
+        String body = "![Photo](../images/City%20hall.png)\n\n" + TABLE + "\n\n![[Street.PNG]]";
+        var source = body.getBytes(UTF_8);
+        var links = RemarkableImages.references(note, source);
+        assertEquals(List.of(new RemarkableImages.Link(0, false, "../images/City%20hall.png"),
+                new RemarkableImages.Link(6, true, "Street.PNG")), links);
+        var image = RemarkableNotebookTest.image();
+        var pictures = links.stream().map(link -> new RemarkableImages.Picture(new RemarkableImages.Dependency(
+                UUID.randomUUID(), JournalMarkdown.hash(image), link), image)).toList();
+        var result = RemarkableIllustrations.create(note, page, author, parent, "Photos", 123, source, pictures);
+        var mapped = result.figures();
+        assertEquals(List.of(RemarkableDiagram.Kind.ATTACHMENT, RemarkableDiagram.Kind.TABLE, RemarkableDiagram.Kind.ATTACHMENT),
+                mapped.stream().map(RemarkableIllustrations.Figure::kind).toList());
+        assertNull(mapped.get(1).sourceAsset());
+        assertNotEquals(mapped.getFirst().asset(), mapped.getLast().asset());
+        var copy = RemarkableCopy.prepare(note, source, result.notebook(), RemarkablePanels.EMPTY, mapped);
+        assertEquals(pictures.stream().map(RemarkableImages.Picture::dependency).toList(), copy.images());
+        assertArrayEquals(source, copy.open().source());
+        image[0] = 0;
+        assertThrows(IOException.class, () -> RemarkableIllustrations.create(note, page, author, parent, "Photos", 123,
+                source, pictures));
+    }
+
+    @Test void noEmbeddedInstructionsInCodeFrontMatterOrExternalAddresses() throws Exception {
+        for (String literal : List.of("    ![[hidden.png]]", "~~~\n![[hidden.png]]\n~~~",
+                "![photo](https://example.invalid/secret.png)", "![](//server/image.png)", "![[/etc/config.png]]",
+                "![inline](image.png) with prose", "- ![[file.png]]", "![bad](file:///bad.png)",
+                "---\n![[header.png]]\n---\ntext", "![[file.png|caption]]", "![link](photo.png?account=test)",
+                "![icon](blob:secret.png)", "> ![[private.png]]", "![icon](data:image/png;base64,AAA)")) {
+            assertTrue(RemarkableImages.references(note, literal.getBytes(UTF_8)).isEmpty(), literal);
+        }
+        assertThrows(IOException.class, () -> RemarkableImages.references(note, "![[picture.png]]\n\n".repeat(9).getBytes(UTF_8)));
+        String preview = "![[remarkable-" + "a".repeat(64) + ".png]]";
+        assertThrows(IOException.class, () -> RemarkableImages.references(note, preview.getBytes(UTF_8)));
+    }
+
     @Test void limitsTheSupportedGrammarAndDoesNotInterpretCodeAsTablesOrLinksAsInstructions() throws Exception {
         for (String literal : List.of("```text\n" + TABLE + "\n```", TABLE.replace("---:", "---: | ---"),
                 "```mermaid\nflowchart TD\nA --> B\nclick A \"https://example.invalid/\"\n```",

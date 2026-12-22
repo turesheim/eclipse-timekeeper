@@ -169,8 +169,9 @@ final class RemarkableSync {
                 return publish(lease, proposal, null, Location.same(desired));
             }
             byte[] source = work.source(lease);
+            var attachments = work.images(lease, RemarkableImages.references(lease.note(), source));
             var drawing = RemarkableIllustrations.create(lease.note(), UUID.randomUUID(), lease.token(), desired.parent(),
-                    desired.title(), System.currentTimeMillis(), source);
+                    desired.title(), System.currentTimeMillis(), source, attachments);
             var book = drawing.notebook();
             var proposal = notebook(library, target, book).orElseThrow(() -> new Failure(Problem.UNSAFE));
             var copy = RemarkableCopy.prepare(lease.note(), source, book, RemarkablePanels.EMPTY, drawing.figures());
@@ -245,6 +246,7 @@ final class RemarkableSync {
             var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
             byte[] local = work.source(lease);
             var remote = library.download(document, metadata.revision());
+            if (known.imageChanged()) return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             RemarkablePanels panels;
             try {
                 panels = RemarkablePanels.render(remote, copy.figures());

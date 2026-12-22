@@ -23,17 +23,19 @@ final class RemarkableCopy {
     private final long bytes;
     private final RemarkablePublication.Fingerprint prepared;
     private final RemarkablePanels panels;
+    private final List<RemarkableImages.Dependency> images;
 
     private RemarkableCopy(Identity identity, ObjectNode payload, RemarkablePublication.Fingerprint prepared) {
-        this(identity, payload, prepared, RemarkablePanels.EMPTY);
+        this(identity, payload, prepared, RemarkablePanels.EMPTY, List.of());
     }
 
     private RemarkableCopy(Identity identity, ObjectNode payload, RemarkablePublication.Fingerprint prepared,
-            RemarkablePanels panels) {
+            RemarkablePanels panels, List<RemarkableImages.Dependency> images) {
         this.identity = identity;
         this.payload = payload;
         this.prepared = prepared;
         this.panels = panels;
+        this.images = images;
         bytes = payload.path("retainedBytes").asLong(-1);
     }
 
@@ -51,8 +53,12 @@ final class RemarkableCopy {
         if (source.length > RemarkableTextEdit.MAX_SOURCE_BYTES) throw new IOException("Source too large");
         var mapping = mapping(identity, source, notebook, panels.links(), figures);
         var record = payload(identity, source, notebook, MAPPER.writeValueAsBytes(mapping));
-        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook), panels);
+        var images = figures.isEmpty() ? List.<RemarkableImages.Dependency>of() :
+                RemarkableImages.dependencies(identity, RemarkablePanels.text(source, panels.links(), false), figures);
+        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook), panels, images);
     }
+
+    List<RemarkableImages.Dependency> images() { return images; }
 
     private static int version(List<RemarkablePanels.Link> previews, List<Figure> figures) {
         return !figures.isEmpty() ? 3 : previews.isEmpty() ? 1 : 2;

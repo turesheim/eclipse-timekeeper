@@ -45,6 +45,8 @@ final class RemarkableMerge {
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
             }
+            if (!copy.inkOnly() && !RemarkableImages.references(note, copy.typed(copy.source()))
+                    .equals(RemarkableImages.references(note, merged))) return review(Issue.LAYOUT);
             if (!copy.figures().isEmpty()) {
                 var candidate = change == null ? remote : change;
                 var rebound = RemarkableText.read(candidate).bind(note, merged);
