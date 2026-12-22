@@ -314,7 +314,7 @@ def main():
             # Optional on minimal hosts where only DejaVu is installed. Keep the font inside this test.
             if font := os.environ.get('DAGSVERK_RIG_EMOJI_FONT'):
                 require(Path(font).is_file(), 'Set DAGSVERK_RIG_EMOJI_FONT to a local Noto Color Emoji font file')
-                command.extend(['--ro-bind', Path(font).resolve(), '/usr/local/share/fonts/NotoColorEmoji.ttf'])
+                command.extend(['--ro-bind', Path(font).resolve(), '/tmp/.local/share/fonts/NotoColorEmoji.ttf'])
             command.extend(['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
                             '--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
                             '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
