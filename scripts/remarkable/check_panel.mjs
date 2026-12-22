@@ -123,6 +123,8 @@ try {
     if (!note.ok()) throw new Error('HTTP ' + note.status());
     const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
     stage = 'open imported drawing in Notes';
+    // The worker preserves the vertical separation between the original stroke and the table.
+    await page.setViewportSize({width:1440,height:1550});
     await page.goto('/web/');
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/(?:^| · )Ink and images\.md$/}).click();
@@ -164,6 +166,7 @@ try {
     const saved = await api.get(content,{headers});
     if (!saved.ok() || !(await saved.body()).equals(source)) throw new Error();
     stage = 'capture drawing';
+    await expect(image).toBeInViewport({ratio:1});
     await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
     console.log('PASS Desktop rendered every worker PNG pixel, stored PNG and Markdown bytes unchanged');
   }
