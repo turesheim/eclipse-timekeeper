@@ -15,7 +15,8 @@ import net.resheim.timekeeper.server.RemarkableSource.Identity;
 
 /** Deterministic offline proposal for a new one-page, plain typed notebook. No cloud operations. */
 final class RemarkableNewNotebook {
-    private static final Item ROOT = new Item(0, 1), LAYER = new Item(0, 11);
+    private static final Item ROOT = new Item(0, 1);
+    static final Item LAYER = new Item(0, 11);
     private RemarkableNewNotebook() {}
 
     /** All identities and the creation time are inputs so a retry can reproduce exactly the same archive. */
@@ -55,6 +56,10 @@ final class RemarkableNewNotebook {
         return book;
     }
 
+    static byte[] blank(UUID author) {
+        return scene(author, null, 0, 0);
+    }
+
     // The synthetic v6 fixture reserves IDs 1:1 to 1:15 for metadata and style. Each Unicode
     // scalar, including each explicit newline, gets the next ID in a single uninterrupted run.
     private static byte[] scene(UUID author, String literal, int characters, int lines) {
@@ -66,9 +71,10 @@ final class RemarkableNewNotebook {
         var child = new Bytes().octet(0x1f).id(ROOT).octet(0x2f).id(new Item(0, 13))
                 .octet(0x3f).id(END).octet(0x4f).id(END).octet(0x54).integer(0)
                 .block(0x6c, new Bytes().octet(2).octet(0x2f).id(LAYER));
-        return new Bytes().append(header()).record(0x09010100, new Bytes().count(1).author(author, 1))
-                .record(0x00010100, migration).record(0x0a010000, info).record(0x01010100, tree)
-                .record(0x07010100, text(literal)).record(0x02020100, group(ROOT, END, ""))
+        var page = new Bytes().append(header()).record(0x09010100, new Bytes().count(1).author(author, 1))
+                .record(0x00010100, migration).record(0x0a010000, info).record(0x01010100, tree);
+        if (literal != null) page.record(0x07010100, text(literal));
+        return page.record(0x02020100, group(ROOT, END, ""))
                 .record(0x02020100, group(LAYER, new Item(0, 12), "Layer 1")).record(0x04010100, child).array();
     }
 

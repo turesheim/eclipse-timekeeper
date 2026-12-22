@@ -1,0 +1,32 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+
+/** Fixed synthetic input. Pass only an empty output directory, never a personal notebook. */
+public final class FigureProbe {
+    public static void main(String[] args) throws Exception {
+        var directory = Path.of(args[0]);
+        var note = new RemarkableSource.Identity("fixture", UUID.randomUUID(), UUID.randomUUID());
+        var source = ("\ufeff---\r\nprivate: Test\r\n---\r\n# Field notes\r\n\r\n"
+                + "| Day | Distance | Temperature |\r\n| --- | ---: | ---: |\r\n"
+                + "| Monday | 8 km | 12 °C |\r\n| Tuesday | 5 km | 9 °C |\r\n\r\n"
+                + "```mermaid\r\nflowchart LR\r\nA[Measure] --> B[Check] --> C[Publish]\r\n```").getBytes(UTF_8);
+        var proposal = RemarkableIllustrations.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Field notes", 1000, source);
+        if (proposal.figures().size() != 2) throw new IllegalStateException("Missing fixture images");
+        var book = proposal.notebook();
+        Files.write(directory.resolve("source.md"), source, CREATE_NEW);
+        Files.write(directory.resolve("figures.rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
+        Files.write(directory.resolve("mapping.json"), JsonValues.MAPPER.writeValueAsBytes(proposal.figures()), CREATE_NEW);
+        for (var item : proposal.figures()) {
+            var panel = RemarkablePreview.render(book, item.page()).getFirst();
+            Files.write(directory.resolve(item.kind().name().toLowerCase(java.util.Locale.ROOT) + ".png"),
+                    RemarkableReview.bytes(panel.png()), CREATE_NEW);
+        }
+    }
+}

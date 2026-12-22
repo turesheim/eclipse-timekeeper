@@ -1,0 +1,137 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static net.resheim.timekeeper.server.RemarkableNotebook.require;
+import static net.resheim.timekeeper.server.RemarkableScene.*;
+import static net.resheim.timekeeper.server.RemarkableTextEdit.Bytes;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.TreeMap;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import net.resheim.timekeeper.server.RemarkableDiagram.Kind;
+import net.resheim.timekeeper.server.RemarkableSource.Anchor;
+import net.resheim.timekeeper.server.RemarkableSource.Baseline;
+import net.resheim.timekeeper.server.RemarkableSource.Identity;
+
+/** Candidate image pages for a newly created notebook. Keep the authored text and all page identities independent. */
+final class RemarkableIllustrations {
+    private RemarkableIllustrations() {}
+
+    record Figure(Kind kind, int first, int last, Anchor start, Anchor end, String sourceHash,
+            UUID page, UUID asset, String imageHash, String sceneHash) {
+        @Override public String toString() { return "Figure[" + kind + "]"; }
+    }
+
+    record Proposal(RemarkableNotebook notebook, List<Figure> figures) {
+        Proposal { figures = List.copyOf(figures); }
+        @Override public String toString() { return "Proposal[figures=" + figures.size() + "]"; }
+    }
+
+    private static String hash(byte[] source, Baseline baseline, int first, int last) {
+        return JournalMarkdown.hash(Arrays.copyOfRange(source, baseline.spans().get(first).start(),
+                baseline.spans().get(last).end()));
+    }
+
+    static Proposal create(Identity note, UUID page, UUID author, UUID parent, String title, long millis, byte[] source)
+            throws IOException {
+        var book = RemarkableNewNotebook.create(note, page, author, parent, title, millis, source);
+        var images = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
+        if (images.isEmpty()) return new Proposal(book, List.of());
+        var baseline = RemarkableText.read(book).bind(note, source);
+        var doc = note.notebook();
+        var files = new TreeMap<String, byte[]>();
+        for (String member : book.memberNames()) files.put(member, bytes(book.member(member)));
+        var content = (ObjectNode) JsonValues.MAPPER.readTree(files.get(doc + ".content"));
+        var pages = (ArrayNode) content.at("/cPages/pages");
+        var figures = new ArrayList<Figure>();
+        for (var image : images) {
+            var start = baseline.spans().get(image.first()).anchor();
+            var end = baseline.spans().get(image.last()).anchor();
+            // Never deduplicate by source bytes. Two identical blocks may have completely different annotations.
+            UUID id = ImportLedger.identifier("remarkable-page", doc.toString(), start.page().toString(),
+                    start.author().toString(), Long.toString(start.counter()));
+            UUID asset = ImportLedger.identifier("remarkable-picture", id.toString());
+            String name = asset + ".png";
+            int order = pages.size();
+            var manifest = pages.addObject().put("id", id.toString());
+            manifest.putObject("idx").put("timestamp", "1:" + (order * 2 + 2)).put("value", "b" + (char) ('a' + order));
+            manifest.putObject("template").put("timestamp", "1:" + (order * 2 + 3)).put("value", "Blank");
+            byte[] scene = scene(author, asset, name, image.width(), image.height());
+            require(files.putIfAbsent(doc + "/" + id + ".rm", scene) == null);
+            files.put(doc + "/" + id + "/" + name, image.png());
+            figures.add(new Figure(image.kind(), image.first(), image.last(), start, end,
+                    hash(source, baseline, image.first(), image.last()), id, asset,
+                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene)));
+        }
+        content.put("pageCount", pages.size());
+        files.put(doc + ".content", JsonValues.MAPPER.writeValueAsBytes(content));
+        files.put(doc + ".pagedata", "Blank\n".repeat(pages.size()).getBytes(UTF_8));
+        var proposal = RemarkableNotebook.assemble(files);
+        require(RemarkableText.read(proposal).bind(note, source).equals(baseline));
+        verify(proposal, baseline, source, figures);
+        return new Proposal(proposal, figures);
+    }
+
+    static void verify(RemarkableNotebook book, Baseline baseline, byte[] source, List<Figure> figures) throws IOException {
+        require(figures.size() <= 8 && figures.size() < book.pages().size());
+        int previous = -1;
+        for (int index = 0; index < figures.size(); index++) {
+            var figure = figures.get(index);
+            require(figure.first > previous && figure.last >= figure.first && figure.last < baseline.spans().size());
+            previous = figure.last;
+            require(baseline.spans().get(figure.first).anchor().equals(figure.start)
+                    && baseline.spans().get(figure.last).anchor().equals(figure.end)
+                    && hash(source, baseline, figure.first, figure.last).equals(figure.sourceHash));
+            var item = book.pages().get(index + 1);
+            require(item.id().equals(figure.page) && item.placements().size() == 1);
+            var placed = item.placements().getFirst();
+            String stem = book.document() + "/" + item.id();
+            require(placed.asset().equals(figure.asset) && placed.member().equals(stem + "/" + figure.asset + ".png"));
+            require(JournalMarkdown.hash(bytes(book.member(placed.member()))).equals(figure.imageHash));
+            // Keep moved, annotated, cropped and deleted objects for review until their association is proven.
+            require(JournalMarkdown.hash(bytes(book.member(stem + ".rm"))).equals(figure.sceneHash));
+        }
+    }
+
+    private static byte[] bytes(ByteBuffer buffer) {
+        var data = new byte[buffer.remaining()];
+        buffer.get(data);
+        return data;
+    }
+
+    private static Bytes value(Item stamp, Bytes contents) {
+        return new Bytes().octet(0x1f).id(stamp).block(0x2c, contents);
+    }
+
+    /** Image info 3/3 and image item 2/2 from the independently generated v6 fixture. */
+    private static byte[] scene(UUID author, UUID asset, String filename, int width, int height) {
+        var stamp = new Item(1, 600);
+        var picture = new Item(1, 601);
+        byte[] utf = filename.getBytes(UTF_8);
+        var name = value(stamp, new Bytes().count(utf.length).octet(1).append(utf));
+        var flags = value(stamp, new Bytes().octet(0x11).octet(0));
+        var entry = new Bytes().uuid(asset).block(0x1c, name).block(0x2c, flags);
+        var info = new Bytes().block(0x1c, new Bytes().count(1).block(0x0c, entry));
+        float scale = Math.min(1f, Math.min(936f / width, 1280f / height));
+        float x = width * scale / 2, y = 180, bottom = y + height * scale;
+        var vertices = new Bytes().count(16);
+        for (float v : new float[]{-x,y,0,0, x,y,1,0, x,bottom,1,1, -x,bottom,0,1})
+            vertices.integer(Float.floatToIntBits(v));
+        var indices = new Bytes().count(6);
+        for (int vertex : new int[]{0,1,2,2,3,0}) indices.integer(vertex);
+        var body = new Bytes().octet(7).block(0x1c, value(picture, new Bytes().uuid(asset)))
+                .octet(0x2f).id(picture).block(0x3c, vertices).block(0x4c, indices);
+        var item = new Bytes().octet(0x1f).id(RemarkableNewNotebook.LAYER).octet(0x2f).id(picture)
+                .octet(0x3f).id(END).octet(0x4f).id(END).octet(0x54).integer(0).block(0x6c, body);
+        return new Bytes().append(RemarkableNewNotebook.blank(author))
+                .record(0x0e030300, info).record(0x0f020200, item).array();
+    }
+}
