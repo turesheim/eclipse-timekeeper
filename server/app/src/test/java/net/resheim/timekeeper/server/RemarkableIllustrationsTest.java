@@ -63,6 +63,41 @@ class RemarkableIllustrationsTest {
         assertThrows(IOException.class, () -> RemarkableIllustrations.verify(changedBook, changedMap, changed, result.figures()));
     }
 
+    @Test void repaintOnlyTheChangedPristineRasterAndRejectResizeOrAnnotation() throws Exception {
+        var source = (TABLE + "\r\n\r\n" + DIAGRAM).getBytes(UTF_8);
+        var original = propose(source);
+        var copy = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
+        var edit = new String(source, UTF_8).replace("Søn | 2", "Søn | 9").getBytes(UTF_8);
+        var result = RemarkableMerge.compare(note, copy, edit, original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertNull(result.localEdit());
+        var changed = result.graphics().proposal();
+        assertSame(result.cloudEdit(), changed.notebook());
+        var first = original.figures().getFirst();
+        var refreshed = changed.figures().getFirst();
+        assertEquals(first.page(), refreshed.page());
+        assertEquals(first.asset(), refreshed.asset());
+        assertEquals(first.sceneHash(), refreshed.sceneHash());
+        assertNotEquals(first.imageHash(), refreshed.imageHash());
+        assertEquals(original.figures().getLast(), changed.figures().getLast());
+        String png = note.notebook() + "/" + first.page() + "/" + first.asset() + ".png";
+        var expected = RemarkableDiagram.render(RemarkableSource.literalBody(note, edit)).getFirst().png();
+        assertArrayEquals(expected, RemarkableReview.bytes(changed.notebook().member(png)));
+        for (var name : original.notebook().memberNames()) {
+            if (!name.equals(png) && !name.equals(note.notebook() + "/" + page + ".rm"))
+                assertEquals(original.notebook().member(name), changed.notebook().member(name));
+        }
+        var annotated = RemarkableNotebookTest.annotate(original.notebook(), first.page());
+        var blocked = RemarkableMerge.compare(note, copy, edit, annotated, UUID.randomUUID(),
+                RemarkablePanels.render(annotated, original.figures()));
+        assertEquals(RemarkableMerge.Issue.LAYOUT, blocked.issue());
+        assertNull(blocked.cloudEdit());
+        var large = new String(source, UTF_8).replace("Søn | 2", "Søn | 234567890123456").getBytes(UTF_8);
+        var resized = RemarkableMerge.compare(note, copy, large, original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.LAYOUT, resized.issue());
+        assertNull(resized.cloudEdit());
+    }
+
     @Test void onlyStandaloneLocalPngsBecomeDependenciesAndTheirOrderMatchesTheSource() throws Exception {
         String body = "![Photo](../images/City%20hall.png)\n\n" + TABLE + "\n\n![[Street.PNG]]";
         var source = body.getBytes(UTF_8);
