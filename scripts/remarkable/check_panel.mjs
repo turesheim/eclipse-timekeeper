@@ -55,7 +55,7 @@ async function exercise() {
   await scope.getByRole('button',{name:'Save selection'}).click();
   await expect(scope.getByRole('status')).toContainText('Selection saved',{timeout:30000});
   stage = 'future descendants';
-  const future = await createNote('Studio/Follow-up.md');
+  const future = await createNote(api,headers,'Studio/Follow-up.md');
   await page.reload();
   await scope.getByRole('button',{name:'Open folder Studio'}).click();
   await expect(scope.getByLabel('Include Workshop.md')).toBeChecked({timeout:30000});
@@ -112,15 +112,16 @@ async function prepareNotes(api,headers) {
     const reply = await api.post('/api/v1/notes/folders',{headers,data:{path}});
     if (!reply.ok()) throw new Error('HTTP ' + reply.status());
   }
-  async function createNote(path) {
-    const reply = await api.put('/api/v1/notes/files?' + new URLSearchParams({path}), {
-      headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'},data:Buffer.from('# Test note\n')
-    });
-    if (!reply.ok()) throw new Error('HTTP ' + reply.status());
-    return reply;
-  }
-  await createNote('Studio/Workshop.md');
-  await createNote('Studio/Private notes.md');
+  await createNote(api,headers,'Studio/Workshop.md');
+  await createNote(api,headers,'Studio/Private notes.md');
+}
+
+async function createNote(api,headers,path) {
+  const reply = await api.put('/api/v1/notes/files?' + new URLSearchParams({path}), {
+    headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'},data:Buffer.from('# Test note\n')
+  });
+  if (!reply.ok()) throw new Error('HTTP ' + reply.status());
+  return reply;
 }
 
 async function verifyImportedNotes(page,api,headers) {
