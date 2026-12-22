@@ -1,6 +1,7 @@
 // Only used inside check_application.py's private namespace with an empty browser profile.
 import {chromium, expect, request} from '@playwright/test';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 
 const origin = 'https://127.0.0.1:8443';
 const data = JSON.parse(readFileSync(0, 'utf8'));
@@ -98,14 +99,50 @@ try {
   await scope.getByRole('button',{name:'Open folder Studio'}).click();
   await expect(scope.getByLabel('Include Workshop.md')).toBeChecked({timeout:30000});
   if (await (await api.get(entry + '/content',{headers})).text() !== '# Test note\n') throw new Error();
-  await api.dispose();
-
   stage = 'local disconnect';
   await scope.getByRole('link',{name:'Back to reMarkable'}).click();
   page.once('dialog',dialog=>dialog.accept());
   await card.getByRole('button',{name:'Disconnect'}).click();
   await expect(input).toHaveValue('',{timeout:30000});
   console.log('PASS Desktop setup, sign-in, pairing, index, inheritance, move, stale draft, reload and disconnect');
+
+  if (existsSync('/desktop-fixture')) {
+    stage = 'worker preview transfer';
+    // Copy exactly the two public Notes artifacts into this separate packaged application through its normal APIs.
+    const source = readFileSync('/desktop-fixture/note.md');
+    const png = readFileSync('/desktop-fixture/panel.png');
+    const name = 'remarkable-' + createHash('sha256').update(png).digest('hex') + '.png';
+    if (!source.toString('utf8').endsWith('![[' + name + ']]')) throw new Error();
+    const add = {...headers,'If-None-Match':'*'};
+    const asset = await api.put('/api/v1/journal-assets/' + name,{headers:add,data:{data:png.toString('base64')}});
+    if (!asset.ok()) throw new Error('HTTP ' + asset.status());
+    const path = 'Ink and images.md';
+    const note = await api.put('/api/v1/notes/files?' + new URLSearchParams({path}),{
+      headers:{...add,'Content-Type':'application/octet-stream'},data:source
+    });
+    if (!note.ok()) throw new Error('HTTP ' + note.status());
+    const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
+    stage = 'open imported drawing in Notes';
+    await page.goto('/web/');
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/(?:^| · )Ink and images\.md$/}).click();
+    await expect(page.locator('#notes-formatted')).toContainText('Første avsnitt.');
+    stage = 'owned PNG preview';
+    const image = page.locator('#notes-formatted img[data-wiki-embed]');
+    await expect(image).toHaveCount(1);
+    await expect.poll(() => image.evaluate(img => img.naturalWidth),{timeout:30000}).toBeGreaterThan(0);
+    const observed = await image.evaluate(async img => {
+      const data = await (await fetch(img.src)).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),n=>n.toString(16).padStart(2,'0')).join('');
+    });
+    if (name !== 'remarkable-' + observed + '.png') throw new Error();
+    const saved = await api.get(content,{headers});
+    if (!saved.ok() || !(await saved.body()).equals(source)) throw new Error();
+    await image.scrollIntoViewIfNeeded();
+    await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
+    console.log('PASS Desktop rendered the worker PNG byte for byte and left its Markdown unchanged');
+  }
+  await api.dispose();
 } catch (error) {
   // Errors and Playwright traces can include login and code-bearing requests.
   const reason = /^HTTP [0-9]{3}$/.test(error.message) ? error.message :

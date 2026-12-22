@@ -49,7 +49,10 @@ disposable service and a private H2 file. It runs the packaged scheduler
 directly, reopens the database after an uncertain submission and checks
 that the next worker confirms the edit without retransmission. A second
 paired device changes another line and then the same line to exercise
-merging and conflict retention. The test supplies its own clock, owner
+merging and conflict retention. While the overlap is awaiting review,
+that device adds a mixed notebook under the mapped folder. The worker
+imports its text, pen preview and native data, then checks a second pass
+for duplicates. The test supplies its own clock, owner
 and synthetic key. It does not start a production background worker.
 Both environments are discarded.
 Expect PASS lines for startup, readback, restart, stale writes, H2 reopen
@@ -85,8 +88,14 @@ out and signs in via Desktop's existing token option over HTTPS. It pairs
 through the real form, checks the index, selects a folder and excludes one
 note. It verifies a new descendant, a concurrent move, a stale draft and
 local disconnect. No operator code or test-only authentication is needed.
-Success writes `remarkable-index.png` and `remarkable-scope.png` at
-1440 × 1000 px. Inspect them before attaching them to a PR. Keep them
+The disposable worker also passes its exact synthetic Markdown and PNG to
+the separate Desktop fixture through a temporary directory. The fixture
+adds both using the normal Notes and journal asset APIs. Chromium opens
+the note and checks the rendered PNG digest and unchanged Markdown. The
+production app never publishes a notebook during this check.
+
+Success writes `remarkable-index.png`, `remarkable-scope.png` and
+`remarkable-drawing.png` at 1440 × 1000 px. Inspect them before attaching them to a PR. Keep them
 outside the checkout. A failed run prints the failing stage and discards
 the screenshots. No browser traces are retained.
 
