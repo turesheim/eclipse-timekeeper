@@ -82,7 +82,10 @@ paired device changes another line and then the same line to exercise
 merging and conflict retention. While the overlap is awaiting review,
 that device adds a mixed notebook under the mapped folder. The worker
 imports its text, pen preview and native data, then checks a second pass
-for duplicates. The test supplies its own clock, owner
+for duplicates. With the image reader, the worker also publishes a note
+containing a table, a linked PNG and a flowchart. The peer checks the
+original photo bytes, each placement and the unchanged image pages after
+a prose edit. The test supplies its own clock, owner
 and synthetic key. It does not start a production background worker.
 Both environments are discarded.
 Expect PASS lines for startup, readback, restart, stale writes, H2 reopen

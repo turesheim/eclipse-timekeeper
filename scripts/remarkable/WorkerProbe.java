@@ -167,6 +167,53 @@ final class WorkerProbe implements AutoCloseable {
         System.out.println("PASS mixed notebook import, original members, portable Markdown, PNG and repeat pass");
     }
 
+    /** A linked PNG and generated pages must travel with a new note, never as unrelated notebooks. */
+    private void graphics(RemarkableCloud peer) throws Exception {
+        var png = Path.of("/notebook/foto.png");
+        if (!Files.isRegularFile(png)) return; // The wheel-only fixture has no placed images.
+        var photo = Files.readAllBytes(png);
+        var path = DIRECTORY.resolve("Field notes.md");
+        String source = "# Trip\n\n| City | Days |\n| --- | ---: |\n| Oslo | 2 |\n\n"
+                + "![Field photo](Photo.png)\n\n```mermaid\nflowchart LR\nA --> B\n```";
+        var entry = store.transaction(OWNER, () -> {
+            vault.put(DIRECTORY.resolve("Photo.png"), null, true, photo);
+            return VaultCollection.id(vault.put(path, null, true, source.getBytes(UTF_8)));
+        });
+        var previous = RemarkableLibrary.open(peer).entries();
+        int sent = writer.mutations;
+        pass(false, "ATTENTION");
+        var work = new RemarkableWork(store, limits, KEY);
+        var id = work.plan(OWNER).known().get(entry).remote();
+        var library = RemarkableLibrary.open(peer);
+        check(library.entries().size() == previous.size() + 1
+                && library.entries().entrySet().containsAll(previous.entrySet()), "Unrelated asset published");
+        var book = library.download(id, library.metadata(id).revision());
+        var lease = work.claim(OWNER, entry).orElseThrow();
+        var copy = work.baseline(lease).orElseThrow().open();
+        work.release(lease);
+        check(book.pages().size() == 4 && copy.figures().size() == 3 && copy.previews().isEmpty()
+                && Arrays.equals(copy.source(), source.getBytes(UTF_8)), "Missing source or unexpected preview");
+        for (var page : book.pages().subList(1, 4))
+            check(page.placements().size() == 1 && RemarkablePreview.render(book, page.id()).size() == 1,
+                    "Missing image placement");
+        var attachment = book.pages().get(2).placements().getFirst();
+        check(book.member(attachment.member()).equals(java.nio.ByteBuffer.wrap(photo)), "Changed original photo");
+        String updated = source.replace("Trip", "Journey");
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, updated.getBytes(UTF_8)));
+        pass(false, "ATTENTION");
+        pass(true, "ATTENTION");
+        var latest = RemarkableLibrary.open(peer);
+        var edited = latest.download(id, latest.metadata(id).revision());
+        var identity = new RemarkableSource.Identity(OWNER, entry, id);
+        RemarkableText.read(edited).bind(identity, updated.getBytes(UTF_8));
+        for (var name : book.memberNames()) {
+            if (!name.equals(id + "/" + book.pages().getFirst().id() + ".rm"))
+                check(book.member(name).equals(edited.member(name)), "Changed unrelated image page or member");
+        }
+        check(writer.mutations == sent + 2, "Repeat pass published or duplicated the photo");
+        System.out.println("PASS worker table, original photo, flowchart, prose edit and stable cloud members");
+    }
+
     static void run(Device device, Device other) throws Exception {
         var peer = connect(new CloudProbe.Writer(), other);
         var untouched = RemarkableLibrary.open(peer).entries();
@@ -213,6 +260,7 @@ final class WorkerProbe implements AutoCloseable {
                     "Changed an unrelated item or duplicated a document");
             System.out.println("PASS independent edits, Markdown byte preservation, overlap review and stable identities");
             reopened.incoming(peer);
+            reopened.graphics(peer);
         }
     }
 }
