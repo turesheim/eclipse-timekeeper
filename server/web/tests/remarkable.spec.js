@@ -382,7 +382,8 @@ test('cloud progress, review pagination and a keyboard Sync now request use the 
   await expect(card).not.toContainText(first.entryId);
   await expect(card).not.toContainText('OVERLAP');
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
-  await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  await card.getByRole('button',{name:'Sync now'}).focus();
+  await page.evaluate(() => window.scrollTo({top:0,behavior:'instant'}));
   await captureScreenshot(page,{path:'test-results/remarkable-progress.png',fullPage:true});
   expect(changes).toEqual([]);
   const sync = card.getByRole('button',{name:'Sync now'});

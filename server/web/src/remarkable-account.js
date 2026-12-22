@@ -23,8 +23,10 @@ export async function renderRemarkable(view) {
   const status = node('span', t('remarkable.loading'), 'remarkable-status');
   status.setAttribute('role', 'status');
   header.append(status);
+  const columns = node('div', undefined, 'remarkable-columns');
   const content = node('div');
-  card.append(content);
+  columns.append(content);
+  card.append(columns);
   let current, code, pairing, progress, timeZone, generation = 0;
   const clear = () => {
     if (code) code.value = '';
@@ -155,10 +157,10 @@ export async function renderRemarkable(view) {
       content.append(node('p', t('remarkable.last', {when, total}), 'mt-3 mb-0'));
     }
     if (state.available && state.paired && !state.reconnect && !state.busy) {
-      const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-primary mt-3');
+      const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-secondary mt-3');
       choose.prepend(icon('folder'), ' ');
       content.append(choose);
-      progress = remarkableProgress(view, content, timeZone, {enabled:state.automaticWrites});
+      progress = remarkableProgress(view, columns, timeZone, {enabled:state.automaticWrites});
     }
     if (!view.canWrite) return;
     const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
