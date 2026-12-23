@@ -117,4 +117,38 @@ class RemarkableSourceTest {
         assertThrows(Conflict.class, () -> patch(note, rule, header, List.of(
                 new Line(first.anchor(), "---"), extra, new Line(keys.get(2), "---"))));
     }
+
+    @Test void nativeInsertionUsesTheSurroundingSeparatorAndRetainsRepeatedParagraphIdentities() {
+        var ids = anchors(5);
+        var source = "\ufeff---\nprivate: yes\n---\nSame\r\nSame\nLast".getBytes(UTF_8);
+        var baseline = bind(note, source, ids.subList(0, 3));
+        var prior = project(note, source, baseline);
+        var incoming = List.of(prior.getFirst(), new Line(ids.get(3), "Same"), new Line(ids.get(4), "Ny 🐦"),
+                prior.get(1), prior.getLast());
+        var result = patch(note, source, baseline, incoming).orElseThrow();
+        assertArrayEquals("\ufeff---\nprivate: yes\n---\nSame\r\nSame\r\nNy 🐦\r\nSame\nLast".getBytes(UTF_8), result);
+        var saved = bind(note, result, incoming.stream().map(Line::anchor).toList());
+        var next = new ArrayList<>(incoming);
+        next.set(3, new Line(ids.get(1), "Original"));
+        assertArrayEquals("\ufeff---\nprivate: yes\n---\nSame\r\nSame\r\nNy 🐦\r\nOriginal\nLast".getBytes(UTF_8),
+                patch(note, result, saved, next).orElseThrow());
+    }
+
+    @Test void anInsertionCannotHideASplitReorderForeignPageOrSecondGap() {
+        var ids = anchors(5);
+        var source = "first\nsecond\nthird".getBytes(UTF_8);
+        var baseline = bind(note, source, ids.subList(0, 3));
+        var a = new Line(ids.getFirst(), "first");
+        var b = new Line(ids.get(1), "second");
+        var c = new Line(ids.get(2), "third");
+        var extra = new Line(ids.get(3), "new");
+        for (var invalid : List.of(List.of(a, extra, c, b), List.of(a, b, b, c),
+                List.of(a, extra, b, new Line(ids.get(4), "another"), c),
+                List.of(a, new Line(ids.get(3), "sec"), new Line(b.anchor(), "ond"), c),
+                List.of(a, new Line(new Anchor(UUID.randomUUID(), author, 1), "other"), b, c)))
+            assertThrows(Conflict.class, () -> patch(note, source, baseline, invalid));
+        var other = new Line(new Anchor(UUID.randomUUID(), author, 0), "second");
+        var boundary = bind(note, source, List.of(a.anchor(), other.anchor(), c.anchor()));
+        assertThrows(Conflict.class, () -> patch(note, source, boundary, List.of(a, extra, other, c)));
+    }
 }

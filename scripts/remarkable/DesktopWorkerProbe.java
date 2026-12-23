@@ -155,6 +155,14 @@ public final class DesktopWorkerProbe {
             var updated = store.transaction(OWNER, () -> vault.read(vault.get(local)));
             check(Arrays.equals(updated, appended.getBytes(UTF_8)), "Changed peer append or trailing line");
             System.out.println("PASS peer append following a final newline, original WebDAV edit and no echo");
+            String inserted = appended.replace("Shared plan", "Bring the trail map\n\nShared plan");
+            WorkerProbe.peerEdit(peer, note, appended, inserted);
+            var accepted = peer.root();
+            reconcile(store, limits, binding, schedule);
+            check(exchange.mutations == 2 && accepted.equals(peer.root()), "Replayed a peer insertion");
+            var latest = store.transaction(OWNER, () -> vault.read(vault.get(local)));
+            check(Arrays.equals(latest, inserted.getBytes(UTF_8)), "Lost an inserted paragraph or an existing edit");
+            System.out.println("PASS peer insertion above WebDAV edit, blank paragraph and original suffix preserved");
             layout(store, limits, binding, schedule, work, peer);
         }
     }

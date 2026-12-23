@@ -122,7 +122,10 @@ publish a local change once without a manual request. A second paired
 device changes another line and then the same line to exercise
 merging and conflict retention. The clients also append after a
 CRLF while an earlier link is edited, then check a second append in
-the opposite direction for a duplicate write. While the overlap is awaiting review,
+the opposite direction for a duplicate write. They insert paragraphs
+in both directions, including a blank line, while a separate wikilink
+changes. The worker checks exact line endings and the notebook ID.
+While the overlap is awaiting review,
 that device adds a mixed notebook under the mapped folder. The worker
 imports its text, pen preview and native data, then checks a second pass
 for duplicates. With the image reader, the worker also publishes a note
@@ -257,10 +260,12 @@ merge the text edits, import the drawing once and leave all six other
 cloud entries unchanged. The second device reopens both tasks and appends
 a line after the final newline of the merged note. Two more worker passes
 must restore the original checklist and import the new line without
-sending either edit back. After another restart, Chromium checks both
-tasks and their work history, the merged source including the final line
-break, the stored Markdown and attachment bytes, and every decoded pixel
-of the drawing against the independent worker run.
+sending either edit back. The peer then inserts a reminder and a blank
+paragraph above the existing WebDAV edit. After another restart,
+Chromium checks both tasks and their work history, the inserted and
+merged source including the final line break, the stored Markdown and
+attachment bytes, and every decoded pixel of the drawing against the
+independent worker run.
 
 The worker also publishes a route with an embedded PNG. Resizing the
 linked file must leave the cloud notebook intact and open a layout
