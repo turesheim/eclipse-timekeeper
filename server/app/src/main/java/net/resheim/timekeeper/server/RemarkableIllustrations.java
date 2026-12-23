@@ -32,7 +32,7 @@ final class RemarkableIllustrations {
 
         /** Every original row must still be adjacent, even when two tables have identical bytes. */
         Figure locate(Baseline before, Baseline after) throws IOException {
-            int at = first;
+            int at = 0;
             while (at < after.spans().size() && !start.equals(after.spans().get(at).anchor())) at++;
             int length = last - first + 1;
             require(at + length <= after.spans().size());

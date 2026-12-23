@@ -42,25 +42,26 @@ final class RemarkableTextEdit {
             Baseline baseline, byte[] revised, UUID operation) throws IOException {
         if (original.length > MAX_SOURCE_BYTES || revised.length > MAX_SOURCE_BYTES || baseline.spans().size() > 65_536)
             throw new Conflict(note, "text edit exceeds the supported size");
-        if (!RemarkableText.read(book).bind(note, original).equals(baseline))
+        var previous = RemarkableText.read(book);
+        if (!previous.bind(note, original).equals(baseline))
             throw new Conflict(note, "stale native source map");
         var before = RemarkableSource.project(note, original, baseline);
         var body = RemarkableSource.literalBody(note, revised);
         if (body.codePointCount(0, body.length()) > 1_048_576 || body.chars().filter(c -> c == '\n').count() >= 65_536)
             throw new Conflict(note, "text edit exceeds the supported size");
         var after = List.of(body.split("\n", -1));
-        if (after.size() < before.size()) throw new Conflict(note, "missing paragraph");
         // The editor supplies bytes, not native anchors. Multiple changed lines can also be a move or
         // a split paired with a join. Do not give a different paragraph another paragraph's annotations.
         int added = after.size() - before.size();
         boolean grows = added > 0;
-        int at = grows ? RemarkableSource.localInsertion(note, before, after) : -1;
+        int at = grows ? RemarkableSource.localInsertion(note, before, after)
+                : added < 0 ? RemarkableSource.localDeletion(note, before, after) : -1;
         boolean append = at == before.size();
-        UUID changed = grows ? before.get(at - 1).anchor().page() : null;
+        UUID changed = at >= 0 ? before.get(at - 1).anchor().page() : null;
         int changes = 0;
         if (append && !book.pages().getLast().id().equals(changed))
             throw new Conflict(note, "ambiguous append");
-        for (int i = 0; !grows && i < before.size(); i++) {
+        for (int i = 0; added == 0 && i < before.size(); i++) {
             if (before.get(i).text().equals(after.get(i))) continue;
             if (changed != null && !changed.equals(before.get(i).anchor().page()))
                 throw new Conflict(note, "ambiguous paragraph mapping");
@@ -76,9 +77,13 @@ final class RemarkableTextEdit {
             var patch = new RemarkableTextEdit();
             for (int i = 0; i < before.size(); i++) {
                 var prior = before.get(i);
+                if (added < 0 && i == at) {
+                    patch.remove(prior.text());
+                    continue;
+                }
                 anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), grows ? prior.text() : after.get(i));
-                if (i + 1 == at) {
+                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), added == 0 ? after.get(i) : prior.text());
+                if (grows && i + 1 == at) {
                     String lead = append && prior.text().isEmpty() ? after.get(i) : "";
                     patch.insert(lead, after.subList(at, at + added), changed, operation, anchors);
                 }
@@ -86,8 +91,10 @@ final class RemarkableTextEdit {
             var target = RemarkableSource.bind(note, revised, anchors);
             var scene = book.member(book.document() + "/" + changed + ".rm");
             var result = book.replacePage(changed, patch.apply(scene, operation));
-            // Every original newline ID must still start the same paragraph, including repeated and empty lines.
-            require(RemarkableText.read(result).bind(note, revised).equals(target));
+            // Every surviving newline ID must still start the same paragraph, including repeated and empty lines.
+            var reader = RemarkableText.read(result);
+            require(reader.bind(note, revised).equals(target));
+            if (added < 0) require(reader.patch(note, original, baseline, previous).isPresent());
             return Optional.of(result);
         } catch (BufferUnderflowException | IllegalArgumentException | IOException failure) {
             throw new Conflict(note, "unsupported native text edit");
@@ -114,6 +121,14 @@ final class RemarkableTextEdit {
             expected.setCharAt(a.marker() + 1, after.charAt(b.marker() + 1));
         }
         return after.contentEquals(expected);
+    }
+
+    private void remove(String text) {
+        int start = length;
+        line(text, text);
+        edits.add(new Edit(start, length, ""));
+        delta = start - length;
+        addedLines = -1;
     }
 
     private void insert(String lead, List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
@@ -242,6 +257,8 @@ final class RemarkableTextEdit {
         while (applied < edits.size()) {
             var edit = edits.get(applied);
             if (edit.start >= end && end != length) break;
+            // The LF and the paragraph must occupy one contiguous range of IDs in a single text run.
+            if (addedLines < 0) require(edit.start >= offset && edit.end <= end);
             int start = Math.max(edit.start - offset, 0), stop = Math.min(size, edit.end - offset);
             require(cursor <= start && start <= stop && stop <= size);
             if (cursor < start) result.add(new Piece(at(run, cursor), new String(points, cursor, start - cursor), 0));
