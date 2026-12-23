@@ -1,7 +1,7 @@
 import { t as i18nText } from "./i18n.js";import { Api, ApiError } from './api.js';
 import { savedToken, forgetToken, isSecureOrigin } from './credentials.js';
 import { emailRecovery } from './email-recovery.js';
-import { refreshAfterSignIn, finishSignInRefresh } from './sign-in-refresh.js';
+import { refreshAfterSignIn, finishSignInRefresh, takeSignInRetry } from './sign-in-refresh.js';
 import { takeBootstrapSession } from './bootstrap-session.js';
 import { PasskeyCeremony, passkeysSupported, canceledPasskey } from './webauthn.js';
 
@@ -49,10 +49,10 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
   function capabilities(status) {
     passkeysEnabled = status.passkeysEnabled === true;$('login-build').textContent = status.spkVersion ? i18nText("ui.spk_61eb05", { value0: status.spkVersion }) : '';mode();return status;
   }
-  function signedIn(current) {
+  function signedIn(current, method = 'login') {
     if (current !== generation) return;
     forgetToken();
-    refreshAfterSignIn();
+    refreshAfterSignIn(method);
   }
   async function attach(data, current, profile) {
     if (current !== generation) return;
@@ -102,7 +102,7 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
     capabilities(await loadStatus());
     if (current !== generation) return;
     const bearer = new Api(token);
-    try {await bearer.request('/auth/token-login', { method: 'POST' });signedIn(current);}
+    try {await bearer.request('/auth/token-login', { method: 'POST' });signedIn(current, 'token');}
     catch (error) {if (error.status === 401) forgetToken(token);throw error;} finally
     {bearer.close();}
   }
@@ -183,6 +183,7 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
   window.addEventListener('hashchange', () => {void recovery.initializeFromLocation();});
   return { clear: clearSession, suspend: () => reset('', null, {restoring: true}), async initialize() {
       const current = ++generation;
+      const retry = takeSignInRetry();
       if (await recovery.initializeFromLocation()) {takeBootstrapSession();return;}
       if (current !== generation) return;
       const bootstrap=takeBootstrapSession();
@@ -202,6 +203,17 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
         // Bootstrap may have loaded a profile just before the session expired.
         // A failed restore must leave the public sign-in page at default sizes.
         window.timekeeperTypography?.disconnect();
+        if (retry) {
+          // The server completed sign-in, but the new document has no usable session.
+          // Never replay a legacy token or switch to first-administrator setup here.
+          $('login-form').reset();
+          $('auth-mode').value = retry;
+          mode();
+          $('login-error').textContent = error.status === 401 && error.code !== 'OWNER_CHANGED'
+            ? i18nText(location.protocol === 'http:' ? 'ui.session_use_https' : 'ui.session_cookie_required')
+            : errorText(error);
+          return;
+        }
         const token = savedToken();
         if (token) {try {await exchange(token, current);return;} catch (failure) {$('login-error').textContent = errorText(failure);}}
         try {
@@ -213,7 +225,14 @@ export function authentication({ connect, clear, mountAccount, unmountAccount, b
         } catch {/* The sign-in form remains usable during an outage. */}
       } finally {
         submit.disabled = false;
-        if (current === generation) {$('startup').hidden = true;if (!active) $('login').hidden = false;}
+        if (current === generation) {
+          $('startup').hidden = true;
+          if (!active) {
+            $('login').hidden = false;
+            finishSignInRefresh();
+            if (retry) $('login-error').focus();
+          }
+        }
       }
     } };
 }

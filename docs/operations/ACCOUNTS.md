@@ -132,6 +132,14 @@ Use HTTPS outside loopback. For Tailscale Serve or another TLS reverse proxy, se
 The server does not implicitly trust forwarded headers. Direct loopback HTTP is
 supported for development by browsers that accept Secure cookies on loopback.
 
+If the sign-in page returns immediately after exchanging a token, check
+the browser address. A forwarded HTTP port can accept the token while
+the browser drops the Secure session cookie. Open the server's HTTPS
+address and select **Existing API token** again. Desktop and Mobile
+keep this option selected when the new session cannot be restored.
+The token field is cleared. This error alone does not indicate that
+you need to create another administrator or issue a replacement token.
+
 **My Account** opens a dedicated page with **Profile**, **Password** and
 **API tokens** sections. Profile includes the username, optional display name
 (blank uses the username), and time zone with a local-time preview and a

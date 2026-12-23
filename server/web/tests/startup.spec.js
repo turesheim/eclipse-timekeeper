@@ -2,6 +2,51 @@ import {returnToWorkspace} from './navigation.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {browserRequest} from './browser-request.js';
+import {captureScreenshot} from './screenshots.js';
+
+for(const client of ['web','mobile'])test(`${client} keeps token sign-in available if the session cookie is lost`,async({page})=>{
+  const mobile=client==='mobile';
+  await page.setViewportSize(mobile?{width:390,height:844}:{width:1280,height:800});
+  const path=mobile?'/mobile?day=2026-05-04#today':'/web/?day=2026-05-04#account/profile';
+  await page.goto(path);
+  const form=page.locator('#login-form'),method=form.locator('#auth-mode'),token=form.locator('#token');
+  const submit=form.locator('button[type="submit"]');
+  await method.selectOption('token');
+  await expect(submit).toBeEnabled();
+  let exchanges=0;
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/api/v1/auth/token-login')exchanges++;});
+  // Discard only the issued session. Keep the real exchange, browser binding and subsequent HTTP 401.
+  await page.route('**/api/v1/auth/token-login',async route=>{
+    const response=await route.fetch();
+    expect(response.status()).toBe(200);
+    await page.context().clearCookies({name:'__Host-timekeeper-session'});
+    const headers=response.headers();
+    delete headers['set-cookie'];
+    await route.fulfill({response,headers});
+  },{times:1});
+  await token.fill(process.env.TIMEKEEPER_WEB_TOKEN);
+  const lost=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/auth/session'&&response.status()===401);
+  await token.press('Enter');
+  await lost;
+  await expect(submit).toBeEnabled();
+  await captureScreenshot(page,{path:`test-results/${client}-lost-session.png`});
+  await expect(page.locator('#sign-in-refresh')).toBeHidden();
+  await expect(method).toHaveValue('token');
+  await expect(token).toBeEmpty();
+  await expect(page.locator('#login-error')).toContainText('secure session cookie');
+  if(new URL(page.url()).protocol==='http:') await expect(page.locator('#login-error')).toContainText('HTTPS');
+  await expect(page).toHaveURL(new URL(path,page.url()).href);
+  expect(exchanges).toBe(1);
+  expect(await page.evaluate(secret=>[location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)]
+    .some(text=>text.includes(secret)),process.env.TIMEKEEPER_WEB_TOKEN)).toBe(false);
+  await token.fill(process.env.TIMEKEEPER_WEB_TOKEN);
+  await token.press('Enter');
+  await expect(page.locator(mobile?'#mobile-workspace':'#account-page')).toBeVisible();
+  await expect(page).toHaveURL(new URL(path,page.url()).href);
+  await expect(page.locator('#sign-in-refresh')).toBeHidden();
+  await expect(page.locator('#login-error')).toBeEmpty();
+  expect(exchanges).toBe(2);
+});
 
 for(const method of ['login','token-login'])test(`a new ${method} session reloads the interface and waits for workspace data`,async({page,request})=>{
   const username='refresh-'+randomUUID().slice(0,8),password='Disposable browser refresh passphrase';
