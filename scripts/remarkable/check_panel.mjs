@@ -4,7 +4,9 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 
 const origin = 'https://127.0.0.1:8443';
-const data = JSON.parse(readFileSync(0, 'utf8'));
+const check = process.argv[2] === '--check';
+const data = check ? {} : JSON.parse(readFileSync(0, 'utf8'));
+if (check && !process.versions.node.startsWith('24.')) throw new Error('Use Node 24 for the Desktop fixture');
 const browser = await chromium.launch({args:['--disable-dev-shm-usage']});
 let stage = 'account setup';
 
@@ -332,7 +334,7 @@ async function resolveLayout(page,api,headers) {
 }
 
 try {
-  await exercise();
+  if (!check) await exercise();
 } catch (error) {
   // Errors and Playwright traces can include login and code-bearing requests.
   const reason = /^HTTP [0-9]{3}$/.test(error.message) ? error.message :
