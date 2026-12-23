@@ -499,6 +499,26 @@ class RemarkableNotebookTest {
         assertThrows(IOException.class, () -> RemarkableNotebook.read(file));
     }
 
+    @Test void aLocalComparisonBoundsTheImageAndRemovesPrivateMetadata() throws Exception {
+        var original = new java.awt.image.BufferedImage(1536, 384, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(original, "png", bytes));
+        byte[] data = bytes.toByteArray();
+        byte[] comment = "tEXtComment\0private document metadata".getBytes(UTF_8);
+        var crc = new java.util.zip.CRC32();
+        crc.update(comment);
+        var file = ByteBuffer.allocate(data.length + comment.length + 8);
+        file.put(data, 0, 33).putInt(comment.length - 4).put(comment).putInt((int) crc.getValue());
+        file.put(data, 33, data.length - 33);
+        var png = RemarkableReview.bytes(RemarkablePreview.thumbnail(file.array()));
+        var decoded = ImageIO.read(new ByteArrayInputStream(png));
+        assertEquals(512, decoded.getWidth());
+        assertEquals(128, decoded.getHeight());
+        assertFalse(new String(png, java.nio.charset.StandardCharsets.ISO_8859_1).contains("private document metadata"));
+        file.put(46, (byte) (file.get(46) ^ 1));
+        assertThrows(IOException.class, () -> RemarkablePreview.thumbnail(file.array()));
+    }
+
     @Test void refusesMissingOrCorruptPngAndInvalidPlacement() throws Exception {
         var map = members();
         map.put(SECOND + "/table.png", map.remove(FIRST + "/table.png"));

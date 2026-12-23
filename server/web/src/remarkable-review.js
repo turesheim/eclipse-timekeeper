@@ -18,16 +18,18 @@ function source(label, value) {
 
 function previews(label, layout, index) {
   const column = node('div');
+  const local = label === 'local_graphic';
   column.append(node('h4', message(label), 'h6'));
   if (index >= layout.pages) column.append(node('p', message('no_page'), 'hint'));
   else if (!layout.panels.length && !layout.unavailable) column.append(node('p', message('no_graphics'), 'hint'));
   for (const data of layout.panels) {
     const image = node('img');
     image.src = 'data:image/png;base64,' + data;
-    image.alt = message('panel_alt', {name:message(label),page:index + 1});
+    image.alt = local ? message('local_graphic_alt', {page:index + 1})
+      : message('panel_alt', {name:message(label),page:index + 1});
     column.append(image);
   }
-  if (layout.unavailable) column.append(node('p', message('preview_issue'), 'hint'));
+  if (layout.unavailable) column.append(node('p', message(local ? 'local_graphic_issue' : 'preview_issue'), 'hint'));
   return column;
 }
 
@@ -121,7 +123,7 @@ export async function renderRemarkableReview(view, entryId) {
     const index = data.page;
     const total = Math.max(data.originalLayout.pages, data.cloudLayout.pages);
     const displays = [data.originalLayout,data.cloudLayout];
-    if (total > 1 || displays.some(layout => layout.panels.length || layout.unavailable) || data.reason === 'LAYOUT') {
+    if (data.localLayout || total > 1 || displays.some(layout => layout.panels.length || layout.unavailable) || data.reason === 'LAYOUT') {
       const layout = node('div', undefined, 'remarkable-layout');
       const title = node('h3', message('page_number',{page:index + 1,total}), 'h5');
       title.tabIndex = -1;
@@ -133,7 +135,9 @@ export async function renderRemarkableReview(view, entryId) {
           () => void view.run(() => load(next)), 'btn btn-sm btn-outline-secondary'));
       }
       const panels = node('div', undefined, 'remarkable-sources');
-      panels.append(previews('common_text', displays[0], index), previews('cloud_text', displays[1], index));
+      panels.append(previews('common_text', displays[0], index));
+      if (data.localLayout) panels.append(previews('local_graphic', data.localLayout, index));
+      panels.append(previews('cloud_text', displays[1], index));
       layout.append(navigation, panels, node('p', message('preview_help'), 'hint'));
       content.append(layout);
       if (pageOnly) title.focus();
@@ -153,12 +157,19 @@ export async function renderRemarkableReview(view, entryId) {
 
   async function reconcile(error) {
     if (error.status === 401) throw error;
-    const reason = error.uncertain ? 'decision_unknown' : 'decision_stale';
+    const index = current?.data.page;
+    const reason = error.uncertain ? 'decision_unknown'
+      : current?.data.reason === 'LAYOUT' && !changed ? 'layout_stale' : 'decision_stale';
     current = undefined;
     choice = '';
     try {
-      const fresh = await view.session.request(resource,{timeout:210000});
+      let fresh = await view.session.request(resource,{timeout:210000});
       if (!valid()) return;
+      // Return to the graphic under review only after obtaining the new comparison validator.
+      if (index > 0 && index < Math.max(fresh.data.originalLayout.pages, fresh.data.cloudLayout.pages)) {
+        fresh = await view.session.request(resource + '?page=' + index,{etag:fresh.etag,timeout:210000});
+        if (!valid()) return;
+      }
       paint(fresh);
       notice(message(reason), true);
     } catch (failure) {

@@ -8,12 +8,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import net.resheim.timekeeper.server.RemarkableCopy.Contents;
+import net.resheim.timekeeper.server.RemarkableImages.Dependency;
+import net.resheim.timekeeper.server.RemarkableImages.Picture;
 import net.resheim.timekeeper.server.RemarkableSource.Conflict;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
 import net.resheim.timekeeper.server.RemarkableSource.Line;
@@ -28,9 +32,10 @@ final class RemarkableReview {
     private final byte[] incoming;
     private final String tag;
     private final boolean online;
+    private final Function<Dependency, Optional<Picture>> attachment;
 
     RemarkableReview(Identity note, Contents base, Contents retained, byte[] local, RemarkableNotebook remote,
-            String tag, boolean online) {
+            String tag, boolean online, Function<Dependency, Optional<Picture>> attachment) {
         this.note = note;
         this.base = base;
         this.retained = retained;
@@ -38,6 +43,7 @@ final class RemarkableReview {
         this.remote = remote;
         this.tag = tag;
         this.online = online;
+        this.attachment = attachment;
         incoming = applyRemote();
     }
 
@@ -97,6 +103,36 @@ final class RemarkableReview {
         return result;
     }
 
+    /** Show the current authored graphic for this mapped page without applying the notebook's ink to it. */
+    private void localLayout(ObjectNode result, int index) {
+        if (index >= base.notebook().pages().size() || base.figures().isEmpty()) return;
+        var page = base.notebook().pages().get(index).id();
+        var figure = base.figures().stream().filter(item -> item.page().equals(page)).findFirst().orElse(null);
+        if (figure == null) return;
+        var layout = result.putObject("localLayout").put("pages", base.notebook().pages().size()).put("unavailable", true);
+        var panels = layout.putArray("panels");
+        try {
+            byte[] source = base.typed(local);
+            byte[] graphic;
+            if (figure.sourceAsset() != null) {
+                var previous = RemarkableImages.dependencies(note, base.typed(base.source()), List.of(figure)).getFirst();
+                if (!RemarkableImages.references(note, source).contains(previous.link())) return;
+                var picture = attachment.apply(previous);
+                if (picture.isEmpty()) return;
+                graphic = picture.get().png();
+            } else {
+                var rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
+                graphic = figure.match(rendered).png();
+            }
+            var preview = RemarkablePreview.thumbnail(graphic);
+            if (preview.remaining() > 1024 * 1024) return;
+            panels.add(Base64.getEncoder().encodeToString(bytes(preview)));
+            layout.put("unavailable", false);
+        } catch (IOException | Conflict | IllegalArgumentException | IndexOutOfBoundsException unsupported) {
+            // Keep the two original previews and native downloads available. Never guess a new mapping.
+        }
+    }
+
     private String body(byte[] source) {
         try {
             return RemarkableSource.literalBody(note, source);
@@ -137,6 +173,7 @@ final class RemarkableReview {
                 .put("canUseCloud", online && incoming != null).put("canUseLocal", online && supported(local))
                 .put("page", index);
         result.set("originalLayout", page(base.notebook(), index));
+        localLayout(result, index);
         result.set("cloudLayout", page(remote, index));
         return new ApiReplies(200, result, tag, null);
     }
