@@ -87,7 +87,9 @@ imports its text, pen preview and native data, then checks a second pass
 for duplicates. With the image reader, the worker also publishes a note
 containing a table, a linked PNG and a flowchart. The peer checks the
 original photo bytes, each placement and the unchanged image pages after
-a prose edit. The test supplies its own clock, owner
+a prose edit. A separate edit to one colour swatch in the linked PNG must
+change only that image member, with one root update across two passes.
+The test supplies its own clock, owner
 and synthetic key. It does not start a production background worker.
 Both environments are discarded.
 Expect PASS lines for startup, readback, restart, stale writes, H2 reopen

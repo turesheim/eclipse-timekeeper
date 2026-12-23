@@ -6,6 +6,8 @@ import static net.resheim.timekeeper.server.JsonValues.object;
 import static net.resheim.timekeeper.server.RemarkableCloud.*;
 import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +20,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
@@ -261,6 +264,39 @@ final class WorkerProbe implements AutoCloseable {
         }
         check(writer.mutations == sent + 2, "Repeat pass published or duplicated the photo");
         System.out.println("PASS worker table, original photo, flowchart, prose edit and stable cloud members");
+
+        // Change one swatch in the synthetic banner independently of the Markdown.
+        var image = ImageIO.read(new ByteArrayInputStream(photo));
+        for (int y = 0; y < image.getHeight() / 4; y++)
+            for (int x = 0; x < image.getWidth() / 4; x++) image.setRGB(x, y, 0xffad376e);
+        var out = new ByteArrayOutputStream();
+        check(ImageIO.write(image, "PNG", out), "No PNG writer");
+        var replacement = out.toByteArray();
+        var file = DIRECTORY.resolve("Photo.png");
+        store.transaction(OWNER, () -> vault.put(file, vault.tag(vault.get(file)), false, replacement));
+        pass(false, "ATTENTION");
+        pass(true, "ATTENTION");
+        var refreshed = RemarkableLibrary.open(peer);
+        var result = refreshed.download(id, refreshed.metadata(id).revision());
+        check(writer.mutations == sent + 3 && refreshed.root().generation() == latest.root().generation() + 1
+                && refreshed.entries().size() == latest.entries().size()
+                && refreshed.entries().entrySet().containsAll(previous.entrySet()), "Unexpected image publication");
+        check(edited.pages().equals(result.pages()) && edited.memberNames().equals(result.memberNames()),
+                "Changed page, placement or file identity");
+        for (var name : edited.memberNames()) {
+            var expected = name.equals(attachment.member()) ? java.nio.ByteBuffer.wrap(replacement) : edited.member(name);
+            check(expected.equals(result.member(name)), "Incorrect member after photo refresh");
+        }
+        check(Arrays.equals(updated.getBytes(UTF_8), store.transaction(OWNER, () -> vault.read(vault.get(path)))),
+                "Attachment edit rewrote Markdown");
+        var output = Path.of("/desktop-fixture");
+        if (Files.isDirectory(output)) {
+            Files.write(output.resolve("photo-before.png"), RemarkableReview.bytes(edited.member(attachment.member())),
+                    StandardOpenOption.CREATE_NEW);
+            Files.write(output.resolve("photo-after.png"), RemarkableReview.bytes(result.member(attachment.member())),
+                    StandardOpenOption.CREATE_NEW);
+        }
+        System.out.println("PASS one new PNG, original placement, unchanged Markdown and all other members, no echo");
     }
 
     static void run(Device device, Device other) throws Exception {

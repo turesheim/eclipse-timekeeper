@@ -161,7 +161,26 @@ final class RemarkableWork {
         if (lease.folder || lease.revision != null || lease.pending != null) throw stale();
         if (links.isEmpty()) return List.of();
         return checked(lease, true, current ->
-                RemarkableImages.capture(store, limits, current.scope, current.entry, links));
+                RemarkableImages.capture(store, limits, current.scope, current.entry, links, List.of())
+                        .orElseThrow(() -> new RemarkableCloud.Failure(RemarkableCloud.Problem.INCOMPLETE)));
+    }
+
+    /** Both the durable work row and the decoded common copy must authorize the same local files. */
+    Optional<List<RemarkableImages.Picture>> changedImages(Lease lease, List<RemarkableImages.Link> links,
+            List<RemarkableImages.Dependency> previous) {
+        if (lease.folder || lease.revision == null || lease.pending != null) throw stale();
+        if (previous.isEmpty()) return Optional.empty();
+        return checked(lease, true, current -> {
+            if (!MAPPER.valueToTree(previous).equals(current.state.get("images"))) return Optional.empty();
+            try {
+                return RemarkableImages.capture(store, limits, current.scope, current.entry, links, previous);
+            } catch (ApiFailure failure) {
+                // Missing, ambiguous or oversized dependencies keep the old native version for review.
+                if (failure.status == 404 || failure.status == 409 || failure.status == 413 || failure.status == 422)
+                    return Optional.empty();
+                throw failure;
+            }
+        });
     }
 
     Optional<RemarkableCopy> baseline(Lease lease) {

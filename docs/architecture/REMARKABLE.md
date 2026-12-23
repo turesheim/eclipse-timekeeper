@@ -353,9 +353,17 @@ Resolving a reference does not select its folder or any other file.
 The private map records the source asset ID separately from the image
 ID used by the tablet. The worker rechecks the owner, selection,
 resolution and content hash during staging and before the root update.
-The pending receipt keeps the original dependencies across a restart.
-A later independent image change or an added link in a mapped paragraph
-requires review. A new notebook received from the peer can contain
+The pending receipt records the exact dependencies sent so a newer
+local edit remains pending after a restart and readback.
+
+For a later PNG edit, the accepted source map and the private work record
+must agree. Resolve only the original links and check each file ID before
+reading the bytes. The isolated worker replaces a changed PNG only when
+the link, source file identity, dimensions and original unannotated
+placement still match. It first verifies the new image can be rendered.
+A different file at the old path, a changed link, a malformed image,
+resizing or annotation retains the previous layout for review.
+A new notebook received from the peer can contain
 literal links, but the worker never follows them to publish local bytes.
 Generated preview names are reserved for their original source map.
 Local dependencies share a 16 MB input budget with a 5 MB limit per
