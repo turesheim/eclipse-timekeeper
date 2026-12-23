@@ -25,9 +25,12 @@ the separate About prototype and its scratchpad controls have been retired.
   account changes. Ordinary prose edits preserve banner metadata; automatic capture
   and explicit daily actions use the guarded full-file updates described below.
 - `editor/milkdown.js` provides the shared Milkdown/ProseMirror schema, history,
-  keyboard behavior and semantic admission guard. `tracked-document.js` reuses
-  unchanged top-level Markdown spans after a rich edit. Unfamiliar blocks remain
-  inert editable source fragments rather than being discarded or executed.
+  keyboard behavior and semantic admission guard. `editor/markdown-source.js`
+  reuses unchanged top-level Markdown spans after a rich edit. When only task
+  checkboxes change, it patches the parsed markers in the original source.
+  This retains list numbering, bullet style, indentation and line endings.
+  The patched document must have the same meaning as the current rich document.
+  Unfamiliar blocks remain inert editable source fragments.
 - Markdown source is a native textarea. There is no enhanced-source editor,
   source-tools toolbar or split-preview renderer. Switching modes retains the
   rich document/history when it can be reconciled. Notes and Today provide a

@@ -11,6 +11,24 @@ async function open(page,source){
 }
 async function download(page){const pending=page.waitForEvent('download');await page.locator('#markdown-download').click();return readFile(await(await pending).path(),'utf8');}
 
+test('formatted checkbox edits change only the authored markers across nested and ordered lists',async({page})=>{
+  const source='\ufeff---\r\ncustom: yes\r\n---\r\n# Fieldwork 🫐\r\n- [ ] **Follow up**\r\n  - [X] Send _report_\r\n\r\n1) [ ] Follow up\r\n2) [X] Keep [ ] literal\r\n\r\n```md\r\n- [ ] Example\r\n```\r\n';
+  await open(page,source);
+  const boxes=page.locator('#markdown-formatted').getByRole('checkbox');
+  await expect(boxes).toHaveCount(4);
+  await boxes.nth(0).check();await boxes.nth(1).uncheck();await boxes.nth(2).check();
+  const changed=source.replace('[ ] **','[x] **').replace('[X] Send','[ ] Send').replace('1) [ ]','1) [x]');
+  expect(await download(page)).toBe(changed);
+  await page.locator('#markdown-source').click();await page.locator('#markdown-rich').click();
+  expect(await download(page)).toBe(changed);
+  await boxes.nth(0).uncheck();
+  await appendEditorText(page.locator('#markdown-formatted h1'),' revised');
+  const revised=await download(page);
+  expect(revised).toContain('Fieldwork 🫐 revised');
+  expect(revised).toContain('[ ] **Follow up**');
+  expect(revised).toContain('- [ ] Example');
+});
+
 test('redundant nested bold preserves its outer range and exact unchanged source',async({page})=>{
   const source='# Upgrade plan\r\n\r\n- [x] Prepare the platform\r\n  - [x] Review policy\r\n\r\n| Environment | Version |\r\n| --- | --- |\r\n| TEST | **1.2.3** |\r\n\r\n1. Add **the namespace **`controller` and its policies.\r\n\r\n   **Wait before activating **ControllerConfig**.**\r\n\r\n   ==Prepare the subscription, but **do not approve** the plan yet.==\r\n\r\n1) [Preparation](https\\://example.invalid/pull/100)\r\n2) [Migration](https\\://example.invalid/pull/101)\r\n';
   await open(page,source);const rich=page.locator('#markdown-formatted');
