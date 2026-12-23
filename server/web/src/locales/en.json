@@ -1174,6 +1174,8 @@
   "notes.file_count": "Notes and recovery files",
   "notes.refresh": "Refresh",
   "notes.discard": "Discard the unsaved changes?",
+  "notes.save_unconfirmed": "Save unconfirmed",
+  "notes.check_save": "Your draft is still here. Choose “Check saved result” to see whether the server saved your changes.",
   "notes.uncertain": "The change could not be confirmed. Your draft is kept. Reload this item to review the saved version before editing again.",
   "notes.settings": "Notes settings",
   "notes.settings_help": "Changing a special folder moves its existing notes and preserves their calendar associations. Choose a destination without conflicting files.",

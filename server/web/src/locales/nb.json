@@ -1174,6 +1174,8 @@
   "notes.file_count": "Notat- og gjenopprettingsfiler",
   "notes.refresh": "Oppdater",
   "notes.discard": "Forkaste endringene som ikke er lagret?",
+  "notes.save_unconfirmed": "Lagringen er ikke bekreftet",
+  "notes.check_save": "Utkastet er her fortsatt. Velg «Kontroller lagringen» for å se om serveren lagret endringene.",
   "notes.uncertain": "Endringen kunne ikke bekreftes. Utkastet beholdes. Last inn elementet på nytt for å kontrollere den lagrede versjonen før du redigerer videre.",
   "notes.settings": "Notatinnstillinger",
   "notes.settings_help": "Når du endrer en spesialmappe, flyttes de eksisterende notatene og kalendertilknytningene bevares. Velg en målmappe uten filer som er i konflikt.",
