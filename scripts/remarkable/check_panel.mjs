@@ -231,6 +231,7 @@ async function verifyJournal(page,navigation,api,headers) {
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Journal\/2026-W44\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Route confirmed');
   await expect(page.locator('#notes-formatted')).toContainText('Report submitted');
+  await expect(page.locator('#notes-outline').getByRole('button',{name:'Expedition',exact:true})).toBeVisible();
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({path:'/evidence/journal-week.png',fullPage:true});
