@@ -395,6 +395,22 @@ independent reader.
 
 ## Comparing exports
 
+The [packaged export checker](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
+reconstructs the saved paragraph mapping through JSON at each step,
+rebinds the changed Markdown and checks for a no-op on repeat read.
+It checks notebook identity, the existing page sequence and the same
+author slot assignments. An additional author is permitted. It compares
+the ordered native record bodies, including unknown records, styles and
+geometry. The root text sequence and the character and paragraph count
+fields are allowed to change. The check covers paragraph anchors and
+decoded text within that sequence. It cannot certify character-level
+editing history or author allocation on other devices.
+
+Any difference in the rendered group panels, additional pages, other
+scene data or other archive members requires review. This includes
+metadata and unreferenced files. ZIP compression and entry timestamps
+are outside this comparison. Keep all originals.
+
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on
 two exports of the same synthetic notebook after an intended text-only edit.
 
