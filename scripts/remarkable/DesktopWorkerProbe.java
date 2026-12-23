@@ -9,8 +9,12 @@ import java.net.NetworkInterface;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 /** Exercise the selection saved by Desktop. The PostgreSQL application remains open during worker passes. */
 public final class DesktopWorkerProbe {
@@ -19,6 +23,44 @@ public final class DesktopWorkerProbe {
     private static final VaultPath FOLDER = new VaultPath("Studio");
     private static final UUID MIXED = UUID.fromString("8d781595-c810-416c-9185-41e3b5502d6e");
     private static final String OPEN = "# Fieldwork\n\n- [ ] Check field notes\n- [ ] Send report\n";
+    // Dagsverk, Studio, Research, Journal and Meetings, plus Workshop, Checklist, day, week and event.
+    private static final int PUBLISHED = 10;
+    private static final int LIBRARY = 2 + PUBLISHED + 1; // Original fixtures and the peer's mixed notebook.
+
+    private static RemarkableSource.Identity identity(RemarkableInventory inventory, JsonNode note) {
+        var local = UUID.fromString(note.path("id").asText());
+        return new RemarkableSource.Identity(OWNER, local, inventory.known().get(local).remote());
+    }
+
+    /** Change native text on a second device, checking that the event metadata stayed in Dagsverk. */
+    private static void editJournal(RemarkableInventory published, RemarkableCloud peer, JsonNode notes) throws Exception {
+        var books = new HashSet<UUID>();
+        for (var note : notes) {
+            var id = identity(published, note);
+            check(books.add(id.notebook()), "Two journal entries share a notebook");
+            var library = RemarkableLibrary.open(peer);
+            var book = library.download(id.notebook(), library.metadata(id.notebook()).revision());
+            var body = note.path("original").asText();
+            var visible = RemarkableText.read(book).initialSource(id).orElseThrow();
+            check(Arrays.equals(visible, body.replace("\r\n", "\n").getBytes(UTF_8)), "Unexpected journal projection");
+            var header = note.path("frontmatter").asText("");
+            WorkerProbe.peerEdit(peer, id, header + body, header + note.path("peer").asText());
+        }
+        check(books.size() == 3, "Missing daily, weekly or event notebook");
+    }
+
+    private static void verifyJournal(RemarkableInventory before, RemarkableInventory after, RemarkableLibrary library,
+            JsonNode notes, Set<String> changed) throws Exception {
+        for (var note : notes) {
+            var id = identity(before, note);
+            check(id.equals(identity(after, note)), "Journal notebook was replaced");
+            var book = library.download(id.notebook(), library.metadata(id.notebook()).revision());
+            var merged = note.path("frontmatter").asText("") + note.path("merged").asText();
+            RemarkableText.read(book).bind(id, merged.getBytes(UTF_8));
+            if (note.has("local")) changed.add(id.notebook().toString());
+        }
+        System.out.println("PASS separate daily, weekly and event notebooks with independent edits");
+    }
 
     /** Use real periodic sweeps to observe committed edits from the running packaged server. */
     private static void automatic(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
@@ -96,6 +138,7 @@ public final class DesktopWorkerProbe {
             check(nic.isLoopback(), "Test requires a loopback-only network");
         check(Files.isDirectory(Path.of("/desktop-fixture")), "Missing test directory");
         var input = JsonValues.MAPPER.readTree(System.in);
+        var journal = JsonValues.MAPPER.readTree(Path.of("/tmp/journal.json").toFile());
         var key = Optional.of(input.path("key").textValue());
         var exchange = new CloudProbe.Writer();
         var other = new CloudProbe.Writer();
@@ -106,7 +149,7 @@ public final class DesktopWorkerProbe {
         if (publish) {
             check(original.entries().size() == 2 && original.root().generation() == 1, "Expected a fresh disposable library");
         } else {
-            check(original.entries().size() == 8 && original.entries().containsKey(MIXED.toString()),
+            check(original.entries().size() == LIBRARY && original.entries().containsKey(MIXED.toString()),
                     "Expected the prepared peer library");
         }
         var store = new ServerStore();
@@ -121,14 +164,15 @@ public final class DesktopWorkerProbe {
             var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Workshop.md"))));
             var tasks = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Checklist.md"))));
             var selected = work.plan(OWNER);
-            check(selected.items().size() == 5 && selected.known().size() == (publish ? 0 : 5)
+            check(selected.items().size() == PUBLISHED && selected.known().size() == (publish ? 0 : PUBLISHED)
                     && selected.items().stream().anyMatch(item -> item.local().equals(local))
                     && selected.items().stream().anyMatch(item -> item.local().equals(tasks)), "Unexpected Desktop selection");
             if (publish) {
                 if (WorkerProbe.POSTGRES) automatic(store, limits, binding, key, exchange);
                 else schedule.execute(schedule.claim(OWNER).orElseThrow());
                 var published = work.plan(OWNER);
-                check(exchange.mutations == 5 && published.known().size() == 5, "Unexpected publication count");
+                check(exchange.mutations == PUBLISHED && published.known().size() == PUBLISHED, "Unexpected publication count");
+                editJournal(published, peer, journal);
                 var note = new RemarkableSource.Identity(OWNER, local, published.known().get(local).remote());
                 WorkerProbe.peerEdit(peer, note, "# Test note\nPlan\n", "# Field notes\nPlan\n");
                 var library = RemarkableLibrary.open(peer);
@@ -160,12 +204,15 @@ public final class DesktopWorkerProbe {
             var originalText = store.transaction(OWNER, () -> vault.read(vault.get(id)));
             check(Arrays.equals(originalText, Files.readAllBytes(Path.of("/desktop-fixture/note.md"))), "Changed drawing text");
             var current = RemarkableLibrary.open(peer);
-            check(exchange.mutations == 2 && current.root().generation() == original.root().generation() + 2
-                    && current.entries().size() == 8, "Unexpected or duplicate publication " + exchange.mutations +
+            var changed = new HashSet<>(Set.of(note.notebook().toString(), checklist.notebook().toString()));
+            verifyJournal(selected, work.plan(OWNER), current, journal, changed);
+            check(changed.size() == 4 && exchange.mutations == changed.size()
+                    && current.root().generation() == original.root().generation() + changed.size()
+                    && current.entries().size() == LIBRARY, "Unexpected or duplicate publication " + exchange.mutations +
                     " changes for " + current.entries().size() + " entries");
             for (var entry : original.entries().entrySet()) {
-                if (!entry.getKey().equals(note.notebook().toString()) && !entry.getKey().equals(checklist.notebook().toString()))
-                    check(entry.getValue().equals(current.entries().get(entry.getKey())), "Unrelated cloud change");
+                boolean replaced = !entry.getValue().equals(current.entries().get(entry.getKey()));
+                check(changed.contains(entry.getKey()) == replaced, "Unexpected set of cloud changes");
             }
             var merged = current.download(note.notebook(), current.metadata(note.notebook()).revision());
             RemarkableText.read(merged).bind(note, source);
@@ -179,7 +226,7 @@ public final class DesktopWorkerProbe {
             WorkerProbe.peerEdit(peer, note, new String(source, UTF_8), appended);
             var reopened = peer.root();
             reconcile(store, limits, binding, schedule);
-            check(exchange.mutations == 2 && reopened.equals(peer.root()), "Replayed the peer edit");
+            check(exchange.mutations == changed.size() && reopened.equals(peer.root()), "Replayed the peer edit");
             var saved = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
             check(Arrays.equals(saved, OPEN.getBytes(UTF_8)), "Changed checklist bytes after reopening");
             System.out.println("PASS one checklist update, peer reopened both tasks, no echo or change to original Markdown");
@@ -190,7 +237,7 @@ public final class DesktopWorkerProbe {
             WorkerProbe.peerEdit(peer, note, appended, inserted);
             var accepted = peer.root();
             reconcile(store, limits, binding, schedule);
-            check(exchange.mutations == 2 && accepted.equals(peer.root()), "Replayed a peer insertion");
+            check(exchange.mutations == changed.size() && accepted.equals(peer.root()), "Replayed a peer insertion");
             var latest = store.transaction(OWNER, () -> vault.read(vault.get(local)));
             check(Arrays.equals(latest, inserted.getBytes(UTF_8)), "Lost an inserted paragraph or an existing edit");
             System.out.println("PASS peer insertion above WebDAV edit, blank paragraph and original suffix preserved");
@@ -198,7 +245,7 @@ public final class DesktopWorkerProbe {
             WorkerProbe.peerEdit(peer, note, inserted, shorter);
             var removed = peer.root();
             reconcile(store, limits, binding, schedule);
-            check(exchange.mutations == 2 && removed.equals(peer.root()), "Replayed a peer deletion");
+            check(exchange.mutations == changed.size() && removed.equals(peer.root()), "Replayed a peer deletion");
             var result = store.transaction(OWNER, () -> vault.read(vault.get(local)));
             check(Arrays.equals(result, shorter.getBytes(UTF_8)), "Removing a blank paragraph changed its neighbours");
             System.out.println("PASS peer removed just the blank paragraph without changing the WebDAV edit");

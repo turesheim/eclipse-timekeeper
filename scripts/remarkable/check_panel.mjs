@@ -33,7 +33,9 @@ async function exercise() {
     const navigation = page.locator('#notes-navigation');
     await navigation.getByRole('button',{name:'Studio',exact:true}).click();
     await checkTasks(page,navigation,api,headers);
+    if (data.complete) await editJournal(api,headers);
     if (data.reopen) {
+      await verifyJournal(page,navigation,api,headers);
       await verifyImportedNotes(page,navigation,api,headers);
       await resolveLayout(page,api,headers);
     }
@@ -126,6 +128,7 @@ async function prepareNotes(api,headers) {
   }
   await createNote(api,headers,'Studio/Workshop.md','# Test note\nPlan\n');
   await createNote(api,headers,'Studio/Private notes.md');
+  if (data.checklist) await prepareJournal(api,headers);
 }
 
 async function createNote(api,headers,path,source = '# Test note\n') {
@@ -134,6 +137,104 @@ async function createNote(api,headers,path,source = '# Test note\n') {
   });
   if (!reply.ok()) throw new Error('HTTP ' + reply.status());
   return reply;
+}
+
+const journal = '/tmp/journal.json';
+const dayLabel = '/api/v1/day-labels/2026-10-26';
+
+async function resource(api,headers,path) {
+  const response = await api.get(path,{headers});
+  if (!response.ok()) throw new Error('HTTP ' + response.status());
+  const tag = response.headers().etag;
+  expect(tag).toBeTruthy();
+  return {value:await response.json(),tag};
+}
+
+async function replace(api,headers,path,tag,value,status=200) {
+  const response = await api.put(path,{headers:{...headers,'If-Match':tag},data:value});
+  if (response.status() !== status) throw new Error('HTTP ' + response.status());
+}
+
+async function prepareJournal(api,headers) {
+  stage = 'configure selected journal and events folders';
+  const settings = '/api/v1/notes/settings';
+  await replace(api,headers,settings,(await resource(api,headers,settings)).tag,
+    {journalFolder:'Studio/Journal',eventsFolder:'Studio/Meetings',assetsFolder:'assets'});
+  // Monday and its week have the same canonical source UUID, but need distinct notebook bindings.
+  const subscriptionId = randomUUID(), eventKey = 'ad'.repeat(32);
+  const event = {uid:'field-team',recurrenceId:'2026-10-26T09:00:00Z',title:'Weekly meeting'};
+  const frontmatter = '\uFEFF---\r\n# Keep the comment\r\ntimekeeper-event: ' +
+    JSON.stringify({subscriptionId,eventKey,event}) + '\r\n---\r\n';
+  const notes = [
+    {path:'Studio/Journal/2026-10-26.md',api:'/api/v1/day-notes/2026-10-26/content',
+      original:'Field notes\r\n',peer:'Checked the northern trail\r\n',merged:'Checked the northern trail\r\n'},
+    {path:'Studio/Journal/2026-W44.md',api:'/api/v1/week-notes/2026-W44',
+      original:'# Expedition\r\nCheck the route\r\nPrepare report  \r\n',
+      peer:'# Expedition\r\nRoute confirmed\r\nPrepare report  \r\n',
+      local:'# Expedition\r\nCheck the route\r\nReport submitted  \r\n',
+      merged:'# Expedition\r\nRoute confirmed\r\nReport submitted  \r\n'},
+    {path:'Studio/Meetings/event-' + subscriptionId + '-' + eventKey + '.md',
+      api:'/api/v1/event-notes/' + subscriptionId + '/' + eventKey,event,frontmatter,
+      original:'Minutes\r\nNext steps\r\n',peer:'Decisions\r\nNext steps\r\n',
+      local:'Minutes\r\nActions\r\n',merged:'Decisions\r\nActions\r\n'}
+  ];
+  for (const note of notes) {
+    stage = 'create ' + note.path;
+    const created = await createNote(api,headers,note.path,(note.frontmatter || '') + note.original);
+    note.id = (await created.json()).id;
+    const {value,tag} = await resource(api,headers,note.api);
+    expect(value.body).toBe(note.original);
+    note.tag = tag;
+  }
+  expect(new Set(notes.map(note=>note.id)).size).toBe(3);
+  writeFileSync(journal,JSON.stringify(notes),{flag:'wx',mode:0o600});
+}
+
+async function editJournal(api,headers) {
+  stage = 'edit the day label independently of the daily text';
+  await replace(api,headers,dayLabel,(await resource(api,headers,dayLabel)).tag,{text:'Travel'});
+  for (const note of JSON.parse(readFileSync(journal,'utf8'))) {
+    if (!note.local) continue;
+    stage = 'independent edit and stale retry for ' + note.path;
+    await replace(api,headers,note.api,note.tag,{body:note.local});
+    await replace(api,headers,note.api,note.tag,{body:note.original},412);
+  }
+  console.log('PASS local day label, independent week and event edits and rejected stale retries');
+}
+
+async function verifyJournal(page,navigation,api,headers) {
+  stage = 'read back the day label and journal history';
+  expect((await resource(api,headers,dayLabel)).value.text).toBe('Travel');
+  const history = await api.get('/api/v1/day-notes/2026-10-26/history',{headers});
+  if (!history.ok()) throw new Error('HTTP ' + history.status());
+  const {items,current} = await history.json();
+  expect(current).toMatchObject({noteVersion:2,labelVersion:1,label:'Travel'});
+  expect(items.map(item=>item.resource)).toEqual(['NOTE','LABEL','NOTE']);
+  expect(items[2].build).toEqual(items[0].build);
+  expect(items[2].client.authentication).toBe('INTERNAL');
+  for (const note of JSON.parse(readFileSync(journal,'utf8'))) {
+    stage = 'verify merged journal source for ' + note.path;
+    const {value,tag} = await resource(api,headers,note.api);
+    expect(tag).not.toBe(note.tag);
+    expect(value.body).toBe(note.merged);
+    const bytes = Buffer.from((note.frontmatter || '') + note.merged);
+    const file = await api.get('/api/v1/notes/entries/' + note.id + '/content',{headers});
+    if (!file.ok() || !(await file.body()).equals(bytes)) throw new Error();
+    if (note.event) {
+      expect(value.event).toEqual(note.event);
+      const download = await api.get(note.api + '/markdown',{headers});
+      if (!download.ok() || download.headers().etag !== tag || !(await download.body()).equals(bytes)) throw new Error();
+    }
+  }
+  stage = 'open the merged week in Notes';
+  await navigation.getByRole('button',{name:/(?:^| · )Studio\/Journal$/}).click();
+  await navigation.getByRole('button',{name:/(?:^| · )Studio\/Journal\/2026-W44\.md$/}).click();
+  await expect(page.locator('#notes-formatted')).toContainText('Route confirmed');
+  await expect(page.locator('#notes-formatted')).toContainText('Report submitted');
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/journal-week.png',fullPage:true});
+  console.log('PASS daily body and label, weekly merge, event identity and exact frontmatter in the packaged application');
 }
 
 const titles = ['Check field notes','Send report'];
