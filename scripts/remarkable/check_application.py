@@ -242,8 +242,18 @@ def exercise():
             desktop(complete=True)
         worker('reconcile')
         with server(key):
+            status, _ = call(path=API + '/sync')
+            require(status['phase'] == 'UNAVAILABLE' and status['review'] == 1
+                    and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
+                    'Expected a held image and no live publisher')
+            review = API + '/reviews/' + status['issues'][0]['entryId']
+            comparison, tag = call(path=review, role='reader')
+            require(comparison['online'] and not comparison['updated'], 'Expected a fresh comparison')
+            call('PUT', review, tag=tag, role='reader', body=dict(choice='BOTH'), status=403)
             desktop(reopen=True)
-            require(call(path=API + '/sync')[0]['phase'] == 'UNAVAILABLE', 'Unexpected live publisher')
+            status, _ = call(path=API + '/sync')
+            require(status['phase'] == 'UNAVAILABLE' and not status['review'], 'Unexpected publisher or pending conflict')
+            call(path=review, status=404)
     with server(base64.b64encode(secrets.token_bytes(32)).decode()):
         state, tag = call()
         require(state['reconnect'], 'Changed device key was not detected')
@@ -336,7 +346,8 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png'])
+            captures.extend(['remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
+                             'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
