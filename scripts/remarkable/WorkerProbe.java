@@ -8,6 +8,8 @@ import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,14 +22,19 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
 
-/** Runs only in CloudProbe's disposable namespace. Uses the packaged schema, vault and worker with a real H2 file. */
+/** Runs the packaged schema, vault and worker only in CloudProbe's disposable namespace. */
 final class WorkerProbe implements AutoCloseable {
-    private static final String URL = "jdbc:h2:file:/tmp/worker";
+    private static final boolean POSTGRES = Boolean.getBoolean("dagsverk.rig.postgres");
+    private static final int INTERRUPTED_AFTER_ACCEPTANCE = 73;
+    private static final String URL = POSTGRES
+            ? "jdbc:postgresql://127.0.0.1:5432/postgres?user=fixture"
+            : "jdbc:h2:file:/tmp/worker";
     private static final String OWNER = UUID.randomUUID().toString();
     private static final Optional<String> KEY = Optional.of(Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32)));
     private static final VaultPath DIRECTORY = new VaultPath("Workshop");
@@ -91,6 +98,46 @@ final class WorkerProbe implements AutoCloseable {
         store.transaction(OWNER, () -> vault.put(NOTE, vault.tag(vault.get(NOTE)), false, updated.getBytes(UTF_8)));
     }
 
+    /** Only the disposable child JVM exits here. Its receipt and lease must already be durable. */
+    public static void main(String[] args) throws Exception {
+        CloudProbe.checkLoopback();
+        check(POSTGRES && args.length == 1 && args[0].equals("interrupt-after-acceptance"),
+                "Requires the isolated PostgreSQL rehearsal");
+        var input = new DataInputStream(System.in);
+        String owner = input.readUTF();
+        var key = Optional.of(input.readUTF());
+        var child = new ServerStore();
+        var bounds = new VaultLimits();
+        try (var schema = open(URL, 0, child, bounds); var pool = child.datasource) {
+            var client = new CloudProbe.Writer();
+            client.afterAcceptance = () -> Runtime.getRuntime().halt(INTERRUPTED_AFTER_ACCEPTANCE);
+            var replica = new RemarkableSchedule(child, bounds, key, client);
+            replica.execute(replica.claim(owner).orElseThrow());
+            throw new IllegalStateException("Replica returned without a successful root update");
+        }
+    }
+
+    private void interruptReplica(RemarkableCloud peer) throws Exception {
+        var before = peer.root();
+        var process = new ProcessBuilder("/jdk/bin/java", "-XX:ActiveProcessorCount=2", "-Xmx384m",
+                "-Duser.home=/tmp", "-Ddagsverk.rig.postgres=true", "-Djava.awt.headless=true",
+                "-cp", "/client:/client/*", WorkerProbe.class.getName(), "interrupt-after-acceptance")
+                .redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(ProcessBuilder.Redirect.INHERIT).start();
+        try {
+            try (var out = new DataOutputStream(process.getOutputStream())) {
+                out.writeUTF(OWNER);
+                out.writeUTF(KEY.orElseThrow());
+            }
+            check(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == INTERRUPTED_AFTER_ACCEPTANCE,
+                    "Replica did not stop after cloud acceptance");
+        } finally {
+            if (process.isAlive()) process.destroyForcibly().waitFor();
+        }
+        check(peer.root().generation() == before.generation() + 1, "Unexpected root change after interruption");
+        check(schedule.claim(OWNER).isEmpty(), "Another worker stole the unexpired replica lease");
+        System.out.println("PASS PostgreSQL replica JVM stopped after cloud acceptance and retained its lease");
+    }
+
     private RemarkableRefresh background() {
         var refresh = new RemarkableRefresh();
         refresh.store = store;
@@ -103,7 +150,7 @@ final class WorkerProbe implements AutoCloseable {
         return refresh;
     }
 
-    /** Real periodic sweeps, two pools on the same H2 file, no manual request or direct scheduler call. */
+    /** Real periodic sweeps, two pools on the same database, no manual request or direct scheduler call. */
     private void automatic(RemarkableCloud peer, String updated) throws Exception {
         var id = identity();
         var before = peer.root();
@@ -311,18 +358,23 @@ final class WorkerProbe implements AutoCloseable {
             first.checkSource(SOURCE);
             check(first.writer.mutations == 3, "Expected only a root, a selected folder and a notebook");
             first.change(updated);
-            first.writer.lose = true;
-            first.pass(false, "RETRYING");
-            check(first.writer.mutations == 4, "Repeated an uncertain request");
+            if (POSTGRES) {
+                first.interruptReplica(peer);
+            } else {
+                first.writer.lose = true;
+                first.pass(false, "RETRYING");
+                check(first.writer.mutations == 4, "Repeated an uncertain request");
+            }
         }
         var accepted = peer.root();
-        // Advance only the isolated store's test clock past backoff, then reopen the same database from disk.
+        // Advance only the isolated store's clock past the lease or retry delay, then reopen the same database.
         try (var reopened = new WorkerProbe(600)) {
             reopened.pass(false, "UP_TO_DATE");
             check(reopened.writer.mutations == 0 && accepted.equals(peer.root()), "Recovery rewrote the root");
             check(id.equals(reopened.identity()), "Document identity changed after restart");
             reopened.checkSource(updated);
-            System.out.println("PASS packaged worker, recursive selection, exclusion, H2 reopen and no replay");
+            System.out.println("PASS packaged worker, recursive selection, exclusion, "
+                    + (POSTGRES ? "PostgreSQL" : "H2") + " reopen and no replay");
 
             peerEdit(peer, id, updated, updated.replace("[ ]", "[x]"));
             reopened.change(updated.replace("Andre", "Tredje"));

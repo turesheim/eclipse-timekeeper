@@ -13,6 +13,7 @@ import venv
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256
 from cloud_rig import PYTHON, RELEASE, ROOT, SERVER_SHA256, check_user_manager, namespace, verify
+from postgres_rig import launcher
 
 
 HERE = Path(__file__).resolve().parent
@@ -45,6 +46,10 @@ def prerequisites(args):
     jdk = Path(java).resolve().parents[1]
     probe([*isolated, '--ro-bind', jdk, '/jdk', '/jdk/bin/java', '--version'],
           'Cannot run JDK 21 in the test namespace.', rb'^(openjdk|java) 21[.\s]')
+    if args.postgres:
+        with tempfile.TemporaryDirectory() as work:
+            probe([*isolated, *launcher(args.postgres, Path(work))],
+                  'Cannot start an isolated PostgreSQL cluster. Check the package and its runtime libraries.')
     if args.application or args.evidence:
         if not os.access(jdk / 'bin/keytool', os.X_OK):
             raise SystemExit('Install the complete JDK 21 including keytool.')
@@ -108,6 +113,7 @@ def main():
     sources.add_argument('--save-downloads', type=Path, help='New directory for the pinned wheels, image reader and server')
     sources.add_argument('--offline', type=Path, help='Use a previously saved set of downloads without network access')
     parser.add_argument('--application', action='store_true', help='Also run the packaged application with synthetic owners')
+    parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--evidence', type=Path, help='Include the Chromium Desktop test in a new screenshot directory')
     parser.add_argument('--install', action='store_true', help='After rehearsal, install or restart the systemd user service')
     args = parser.parse_args()
@@ -145,6 +151,8 @@ def main():
         inputs = ['--distribution', distribution, '--images', images]
         subprocess.run([python, '-B', HERE / 'check_figures.py', *inputs, '--output', work / 'figures'], check=True)
         extra = ['--application'] if args.application else []
+        if args.postgres:
+            extra.extend(['--postgres', args.postgres.resolve()])
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve()])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
