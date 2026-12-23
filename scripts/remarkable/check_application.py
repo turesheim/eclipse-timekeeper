@@ -72,8 +72,10 @@ def server(key):
                '-Djavax.net.ssl.trustStorePassword=changeit', '-Dquarkus.http.host=127.0.0.1',
                '-Dquarkus.http.port=8080', '-jar', 'timekeeper-server/quarkus-run.jar']
     if POSTGRES:
-        require(WORKER.is_dir() and Path('/tmp/.pgpass').is_file(), 'Missing isolated PostgreSQL fixture')
-        env.update(DAGSVERK_SERVER_DB_URL='jdbc:postgresql://127.0.0.1:5432/postgres', DAGSVERK_SERVER_DB_USER='fixture')
+        require(WORKER.is_dir() and Path('/tmp/secret').is_file(), 'Missing isolated PostgreSQL fixture')
+        # The recovery helper supplies an explicit JDBC password before Quarkus starts.
+        env.update(DAGSVERK_SERVER_DB_URL='jdbc:postgresql://127.0.0.1:5432/postgres', DAGSVERK_SERVER_DB_USER='fixture',
+                   DAGSVERK_SERVER_DB_PASSWORD_FILE='/tmp/secret')
         command[1:1] = ['-Duser.home=/tmp', '-Dquarkus.profile=postgresql']
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as process:

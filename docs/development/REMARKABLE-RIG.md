@@ -204,7 +204,9 @@ python3.13 -B scripts/remarkable/provision_rig.py \
 ```
 
 The server and test worker open separate pools in a fresh PostgreSQL
-cluster. They share a loopback-only namespace. The test worker's periodic
+cluster. They share a loopback-only namespace. The startup recovery
+helper reads the disposable database password through
+`DAGSVERK_SERVER_DB_PASSWORD_FILE` inside the private tmpfs. The test worker's periodic
 sweep picks up the saved selection and later the committed WebDAV and
 Desktop edits. No Sync now request is made for those passes. The worker
 checks the exact number of cloud changes. Later fixture steps request
