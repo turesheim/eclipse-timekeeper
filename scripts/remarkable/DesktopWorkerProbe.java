@@ -250,6 +250,16 @@ public final class DesktopWorkerProbe {
             check(Arrays.equals(result, shorter.getBytes(UTF_8)), "Removing a blank paragraph changed its neighbours");
             System.out.println("PASS peer removed just the blank paragraph without changing the WebDAV edit");
             layout(store, limits, binding, schedule, work, peer);
+
+            // Keep a genuinely unconfirmed operation beside the unresolved layout conflict for a backup.
+            var pending = store.transaction(OWNER, () -> VaultCollection.id(vault.put(
+                    FOLDER.resolve("Return.md"), null, true, "Return to base\n".getBytes(UTF_8))));
+            var generation = peer.root().generation();
+            exchange.lose = true;
+            schedule.execute(schedule.claim(OWNER).orElseThrow());
+            check(work.plan(OWNER).known().get(pending).pending() && peer.root().generation() == generation + 1,
+                    "Expected a lost receipt after acceptance");
+            System.out.println("PASS unconfirmed creation retained for account recovery");
         }
     }
 }
