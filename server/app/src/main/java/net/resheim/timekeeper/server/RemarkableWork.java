@@ -402,7 +402,9 @@ final class RemarkableWork {
                 variant.put(store, limits, lease.token, lease.note);
                 current.state.put("variant", lease.token.toString());
             }
-            current.state.put("problem", reason).put("problemTag", lease.tag).put("problemRevision", revision);
+            var tag = variant == null ? lease.tag
+                    : RemarkableImages.reviewTag(store, current.scope, current.entry, current.state);
+            current.state.put("problem", reason).put("problemTag", tag).put("problemRevision", revision);
             finish(current);
             return null;
         });
