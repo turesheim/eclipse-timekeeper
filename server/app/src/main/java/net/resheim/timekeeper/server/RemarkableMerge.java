@@ -97,15 +97,13 @@ final class RemarkableMerge {
             if (ours.size() < prior.size()) return review(Issue.STRUCTURE);
 
             byte[] merged;
-            if (ours.size() > prior.size()) {
+            boolean appended = ours.size() > prior.size();
+            if (appended && theirs.size() > prior.size()) {
                 // Never invent an order for concurrent appends. Recognize an already accepted one.
-                if (!ours.equals(theirs.stream().map(Line::text).toList())) {
-                    if (!theirs.equals(prior)) return review(Issue.OVERLAP);
-                    for (int i = 0; i < prior.size(); i++)
-                        if (!ours.get(i).equals(prior.get(i).text())) return review(Issue.STRUCTURE);
-                }
+                if (!ours.equals(theirs.stream().map(Line::text).toList())) return review(Issue.OVERLAP);
                 merged = local;
             } else {
+                if (appended && !RemarkableSource.appendOnly(prior, ours)) return review(Issue.STRUCTURE);
                 var combined = new ArrayList<>(theirs);
                 for (int i = 0; i < prior.size(); i++) {
                     var common = prior.get(i);
@@ -116,8 +114,12 @@ final class RemarkableMerge {
                     combined.set(i, new Line(common.anchor(), ours.get(i)));
                 }
                 // Patch against the current source so local BOM, frontmatter and line endings win.
-                var localMap = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
-                merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);
+                if (appended) {
+                    merged = RemarkableSource.patchBeforeAppend(note, local, combined);
+                } else {
+                    var localMap = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
+                    merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);
+                }
             }
             var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation);
             if (candidate.isPresent() && touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
