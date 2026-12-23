@@ -225,6 +225,10 @@ test('Tasks nests projects by client and keeps same-name and unassigned projects
   const {api,clientB}=await setup(page,request,{remoteCount:0});
   const folders=page.locator('#tasks-navigation > details');
   await expect(folders.locator('summary')).toHaveText(['Categories','Clients/Projects']);
+  const summary=folders.last().locator('summary'),clientToggle=filter(page,'Projects for Client A');
+  await expect(summary.locator('.bi-chevron-right')).toBeVisible();
+  await summary.press('Enter');await expect(clientToggle).toBeHidden();
+  await summary.press('Space');await expect(clientToggle).toBeVisible();
   await expect(folders.first().getByRole('button')).toHaveText([/^Today/,/^All/,/^Time critical/]);
   for(const [clientId,summary] of [[clientB.id,'Client B project task'],[undefined,'General project task']]){
     const project=await(await api('POST','/projects',{name:'Mylyn category',clientId,icon:'code'})).json();
@@ -283,7 +287,11 @@ test('read-only tasks remain browsable and sign-out clears every source before a
 });
 
 for(const locale of ['en-GB','nb-NO'])test(`Tasks supports keyboard/mobile browsing and all themes in ${locale}`,async({page,request})=>{
+  test.setTimeout(90000);
   await setup(page,request,{locale});
+  const name=locale==='nb-NO'?'Oppgaver':'Tasks',panel=page.locator('#tasks-panel');
+  await expect(panel).toHaveAccessibleName(name);
+  await expect(panel.getByRole('heading',{name,exact:true})).toHaveCount(0);
   for(const width of [1440,320]){
     await page.setViewportSize({width,height:900});
     for(const theme of ['timekeeper','timekeeper-dark']){
@@ -366,7 +374,6 @@ test('opening a planned Today task retains the full Tasks navigation selection',
   const {api,native}=await setup(page,request,{remoteCount:0});
   const created=await api('POST','/clients',{name:'Retained task client',color:'#176653'}),client=await created.json();
   await api('POST','/tasks',{summary:'Unscheduled retained task',clientId:client.id,projectId:null,parentTaskId:null,url:null});
-  await api('PUT','/clients/'+client.id,{name:client.name,color:client.color,retired:true},{'If-Match':created.headers().etag});
   await page.locator('#refresh').click();
   await expect(row(page,'Unscheduled retained task')).toBeVisible();
   await filter(page,client.name).click();
@@ -380,4 +387,10 @@ test('opening a planned Today task retains the full Tasks navigation selection',
   await expect(page.locator('#tasks-list-title')).toHaveText(client.name);
   await expect(row(page,'Unscheduled retained task')).toBeVisible();
   await expect(page.locator('#tasks-list > li')).toHaveCount(1);
+  await api('PUT','/clients/'+client.id,{name:client.name,color:client.color,retired:true},{'If-Match':created.headers().etag});
+  await page.locator('#refresh').click();
+  await expect(page.locator('#tasks-list-title')).toHaveText('All');
+  await expect(filter(page,client.name)).toHaveCount(0);
+  await expect(row(page,'Unscheduled retained task')).toBeVisible();
+  await expect(row(page,'Unscheduled retained task')).not.toContainText(client.name);
 });
