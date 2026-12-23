@@ -44,6 +44,7 @@ The options determine which additional checks run.
 | `--distribution` | The ZIP matches its adjacent SHA-256 checksum. |
 | `--offline` | Both pinned downloads and both Python wheels match their required hashes. |
 | `--postgres DIR` | A disposable PostgreSQL 17 or 18 cluster starts and stops inside the isolated namespace. |
+| `--postgres-desktop` | Both `--postgres` and `--evidence` are present. The rehearsal checks the server profile at startup. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
 | `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
 | `--exports` | The new output path has an existing parent and is separate from screenshots and downloads. |
@@ -73,6 +74,9 @@ temporary library when finished.
 
 - Add [`--postgres /usr/lib/postgresql/18`](#exercise-worker-recovery-on-postgresql)
   to repeat the worker scenario on a disposable PostgreSQL cluster.
+- Add [`--postgres-desktop`](#keep-desktop-running-on-postgresql) with
+  `--postgres`, `--evidence` and a PostgreSQL-profile package to exercise
+  the browser while the worker writes through a separate process.
 - Add `--application` for the packaged HTTPS and account tests or
   `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
   and its extra prerequisites.
@@ -183,6 +187,35 @@ Markdown were recovered without another root update. Look for
 The two periodic workers then repeat the remaining scenarios with
 separate connection pools in one JVM.
 
+### Keep Desktop running on PostgreSQL
+
+By default `--postgres` adds the worker recovery checks and leaves
+the packaged Desktop test on H2. For a live handoff, use a separate
+clean checkout of the same commit. Follow the
+[Desktop prerequisites](#exercise-the-packaged-application) and build a
+PostgreSQL-profile ZIP there. This keeps the normal H2 package intact.
+
+```sh
+./mvnw -B -ntp -f server/pom.xml clean package -DskipTests -Dquarkus.profile=postgresql
+python3.13 server/scripts/package_server.py --output server/target/distribution --commit "$(git rev-parse HEAD)"
+python3.13 -B scripts/remarkable/provision_rig.py \
+  --distribution server/target/distribution/timekeeper-server.zip \
+  --postgres /usr/lib/postgresql/18 --postgres-desktop --evidence /path/to/new-evidence
+```
+
+The server and test worker open separate pools in a fresh PostgreSQL
+cluster. They share a loopback-only namespace. The test worker's periodic
+sweep picks up the saved selection and later the committed WebDAV and
+Desktop edits. No Sync now request is made for those passes. The worker
+checks the exact number of cloud changes. Later fixture steps request
+extra passes for deterministic peer edits.
+
+The same server process that accepts both edits serves the resulting
+layout comparison and the final note. Its own transport stays read-only.
+Only the test worker has a publisher, and it requires a disposable home,
+fixture and private socket. The temporary database is independent of the
+worker recovery cluster and is discarded when the test ends.
+
 ## Compare native exports locally
 
 To keep a complete test set, choose a new location outside the checkout.
@@ -270,7 +303,7 @@ note. It verifies a new descendant, a concurrent move, a stale draft and
 local disconnect. No operator code or test-only authentication is needed.
 
 After re-pairing, the test restores the rules selected in Desktop.
-The temporary application stops so [the test worker](../../scripts/remarkable/DesktopWorkerProbe.java)
+On H2 the temporary application stops so [the test worker](../../scripts/remarkable/DesktopWorkerProbe.java)
 can open the same H2 database with the original ephemeral encryption key.
 It uses the paired device to publish to the disposable library. A second
 device edits a heading and adds a mixed notebook under the selected folder.
@@ -289,7 +322,7 @@ must restore the original checklist and import the new line without
 sending either edit back. The peer then inserts a reminder and a blank
 paragraph above the existing WebDAV edit. Another two passes must
 accept the peer's explicit removal of just the blank paragraph.
-After another restart, Chromium checks both tasks and their work history,
+After the H2 restart or directly on PostgreSQL, Chromium checks both tasks and their work history,
 the merged source including the final line break, the stored Markdown and
 attachment bytes, and every decoded pixel of the drawing against the
 independent worker run.
@@ -305,7 +338,7 @@ latest local PNG and Markdown and save a separate native file that
 matches the cloud download byte for byte.
 
 This handoff is limited to the new home and socket created by
-`check_rig.py`. The server stays stopped during worker writes. Its bundled
+`check_rig.py`. On H2 the server stays stopped during worker writes. Its bundled
 HTTP client cannot publish, even in the test. The standalone application
 check and the installed user service never run this worker.
 

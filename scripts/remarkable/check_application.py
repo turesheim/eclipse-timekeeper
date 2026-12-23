@@ -28,6 +28,7 @@ LOCAL = ('127.0.0.1', 8080)
 HOSTS = ('webapp-prod.cloud.remarkable.engineering', 'eu.tectonic.remarkable.com')
 PANEL = Path('/web/check_panel.mjs')
 WORKER = Path('/worker')
+POSTGRES = Path(__file__).resolve() == Path('/probes/check_application.py') and Path('/postgres_rig.py').is_file()
 
 
 def require(condition, message):
@@ -70,12 +71,17 @@ def server(key):
                '-Djdk.net.hosts.file=/tmp/hosts', '-Djavax.net.ssl.trustStore=/tmp/fixture.p12',
                '-Djavax.net.ssl.trustStorePassword=changeit', '-Dquarkus.http.host=127.0.0.1',
                '-Dquarkus.http.port=8080', '-jar', 'timekeeper-server/quarkus-run.jar']
+    if POSTGRES:
+        require(WORKER.is_dir() and Path('/tmp/.pgpass').is_file(), 'Missing isolated PostgreSQL fixture')
+        env.update(DAGSVERK_SERVER_DB_URL='jdbc:postgresql://127.0.0.1:5432/postgres', DAGSVERK_SERVER_DB_USER='fixture')
+        command[1:1] = ['-Duser.home=/tmp', '-Dquarkus.profile=postgresql']
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as process:
         try:
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
-                require(process.poll() is None, 'Packaged server exited during startup')
+                require(process.poll() is None, 'Check the PostgreSQL-profile distribution and database startup'
+                        if POSTGRES else 'Packaged server exited during startup')
                 conn = HTTPConnection(*LOCAL, timeout=3)
                 try:
                     conn.request('GET', '/q/health/ready')
@@ -191,6 +197,29 @@ def exercise():
                 and not state['automaticWrites'], 'Expected the seeded read-only library')
         return tag
 
+    def worker(stage):
+        # Only the disposable test exchange can publish. Both processes open the same database.
+        command = ['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true']
+        if POSTGRES:
+            command.extend(['-Duser.home=/tmp', '-Ddagsverk.rig.postgres=true'])
+        command.extend(['-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage])
+        result = subprocess.run(command, input=json.dumps(dict(key=key, code=code())).encode(), timeout=150)
+        require(result.returncode == 0, 'Desktop worker did not complete')
+
+    def review_layout():
+        status, _ = call(path=API + '/sync')
+        require(status['phase'] == 'UNAVAILABLE' and status['review'] == 1
+                and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
+                'Expected a held image and no live publisher')
+        review = API + '/reviews/' + status['issues'][0]['entryId']
+        comparison, tag = call(path=review, role='reader')
+        require(comparison['online'] and not comparison['updated'], 'Expected a fresh comparison')
+        call('PUT', review, tag=tag, role='reader', body=dict(choice='BOTH'), status=403)
+        desktop(reopen=True)
+        status, _ = call(path=API + '/sync')
+        require(status['phase'] == 'UNAVAILABLE' and not status['review'], 'Unexpected publisher or pending conflict')
+        call(path=review, status=404)
+
     selection = API + '/selection'
     if PANEL.exists():
         from configure_accounts import create_challenge
@@ -227,33 +256,25 @@ def exercise():
             require(len(saved['included']) == len(saved['excluded']) == 1 and not saved['paused'],
                     'Expected a folder and exclusion from Desktop')
             call('PUT', selection, tag=validator, body=saved)
+            if POSTGRES:
+                worker('publish')
+                require(call()[0]['paired'], 'Lost pairing during the first worker pass')
         print('PASS Dagsverk restart, device reuse, local disconnect, re-pair and stale selection fence', flush=True)
-    def worker(stage):
-        # The app is stopped. Only the disposable test exchange can publish. No copy of the database is involved.
-        result = subprocess.run(['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true',
-                                 '-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage],
-                                input=json.dumps(dict(key=key, code=code())).encode(), timeout=120)
-        require(result.returncode == 0, 'Desktop worker did not complete')
 
     if WORKER.is_dir():
-        worker('publish')
+        if not POSTGRES:
+            worker('publish')
         with server(key):
             webdav_change(tokens)
             desktop(complete=True)
-        worker('reconcile')
-        with server(key):
-            status, _ = call(path=API + '/sync')
-            require(status['phase'] == 'UNAVAILABLE' and status['review'] == 1
-                    and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
-                    'Expected a held image and no live publisher')
-            review = API + '/reviews/' + status['issues'][0]['entryId']
-            comparison, tag = call(path=review, role='reader')
-            require(comparison['online'] and not comparison['updated'], 'Expected a fresh comparison')
-            call('PUT', review, tag=tag, role='reader', body=dict(choice='BOTH'), status=403)
-            desktop(reopen=True)
-            status, _ = call(path=API + '/sync')
-            require(status['phase'] == 'UNAVAILABLE' and not status['review'], 'Unexpected publisher or pending conflict')
-            call(path=review, status=404)
+            if POSTGRES:
+                worker('reconcile')
+                review_layout()
+                print('PASS Desktop, WebDAV, worker and review on one running PostgreSQL application', flush=True)
+        if not POSTGRES:
+            worker('reconcile')
+            with server(key):
+                review_layout()
     with server(base64.b64encode(secrets.token_bytes(32)).decode()):
         state, tag = call()
         require(state['reconnect'], 'Changed device key was not detected')
@@ -333,7 +354,10 @@ def main():
     parser.add_argument('--distribution', required=True, type=Path)
     parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write synthetic screenshots')
     parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--postgres', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.postgres and not args.desktop_fixture:
+        parser.error('PostgreSQL Desktop requires the disposable worker fixture')
     if args.desktop_fixture and not args.evidence:
         parser.error('A Desktop fixture requires --evidence')
     if args.desktop_fixture:
@@ -372,6 +396,9 @@ def main():
             command.extend(browser_mounts())
             command.extend(['--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
                             '--bind', screenshots, '/evidence'])
+        if args.postgres:
+            from postgres_rig import launcher
+            command.extend(launcher(args.postgres, Path(work)))
         command.extend([PYTHON, '-E', '-s', '-B', '/probes/check_application.py'])
         result = subprocess.run(command, timeout=660)
         require(result.returncode == 0, 'Packaged application test failed')

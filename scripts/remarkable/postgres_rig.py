@@ -9,6 +9,11 @@ import subprocess
 import sys
 
 
+def check_desktop(parser, args):
+    if args.postgres_desktop and not (args.postgres and args.evidence):
+        parser.error('--postgres-desktop requires --postgres and --evidence with a PostgreSQL-profile distribution')
+
+
 def launcher(package, work):
     """Mount only a trusted Debian-style server installation, never a data directory."""
     package = package.resolve()
@@ -63,7 +68,8 @@ def isolated(version, command):
     try:
         print(f'PASS isolated cluster started with {summary}', flush=True)
         if command:
-            subprocess.run(command, check=True, timeout=150)
+            timeout = 600 if Path('/probes/check_application.py').is_file() else 150
+            subprocess.run(command, check=True, timeout=timeout)
     finally:
         run('pg_ctl', '-D', 'cluster', '-m', 'fast', '-w', 'stop')
 
