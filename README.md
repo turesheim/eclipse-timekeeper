@@ -7,10 +7,11 @@
 
 [![Build](https://github.com/turesheim/eclipse-timekeeper/actions/workflows/build.yml/badge.svg)](https://github.com/turesheim/eclipse-timekeeper/actions/workflows/build.yml)
 
-Dagsverk (formerly Timekeeper) is a self-hosted time-tracking application with a web client and
-Eclipse plugins. Use the browser to track work for clients and projects, or
-track tasks from Eclipse with optional Mylyn integration. Eclipse can use local
-storage or connect to the same server account as the browser.
+Dagsverk (formerly Timekeeper) is a self-hosted application for time tracking,
+task management and Markdown note-taking. In the browser, you can write meeting
+notes, turn checklist items into tasks and track time on each task. The Eclipse
+plugins support local storage or the same server account as the browser, with
+optional Mylyn integration.
 
 **Dagsverk 2.0 is under development.** Current development builds are available
 through the testing update site and GitHub Actions artifacts described below.
@@ -28,27 +29,62 @@ for compatibility. See the [naming transition](docs/development/BRANDING.md).
 
 ## Web client
 
-A work session records time for one client, with an optional project and summary.
-Labels classify Activities and are configured under My Account. Clients have
-colors; projects belong to clients and can have optional icons. Task activities
-are tracked independently of work sessions; their time overlap provides context.
+Open **Desktop** at `/web/` for the full workspace. For quick access to your
+daily journal, calendar events, tasks and timers, sign in to
+[**Mobile**](docs/operations/WEB-CLIENT.md) at `/mobile/` with the same account.
 
-- **Calendar** shows monthly work-session totals by client and day. Open a daily
-  entry to edit its session, or choose one when several sessions contribute.
-- **Workweek** groups sessions by client and project, with editable start/end
-  times in daily cells. **Week** supports creating, moving, resizing and
-  copying sessions. Dates and times use your account's time zone. Work-session
-  edits and deletions show a temporary **Undo** notification.
-- **Activities** contains the project/task/activity table and its daily and weekly
-  totals. Start a task timer or record time manually, including taskless work.
+### Notes, journals and diagrams
+
+- **Today** puts your daily journal alongside work sessions, calendar events,
+  planned tasks and recent notes. Select a week number in the mini calendar to
+  open your weekly journal. You can also take notes on individual calendar events.
+- **Notes** organizes Markdown files and attachments in folders. Switch between
+  formatted editing and Markdown source, link notes with `[[wikilinks]]`, and
+  search across notes and journals. Associate a note with a client or project
+  so new checklist tasks inherit that assignment.
+- **Diagrams** render alongside your notes. Preview Mermaid and PlantUML code
+  blocks locally, or create an editable drawing on Desktop with
+  **Insert options → Insert diagram (draw.io)**. See the
+  [Markdown editor guide](docs/user/MARKDOWN-EDITOR.md) for examples and
+  [draw.io instructions](docs/user/MARKDOWN-EDITOR.md#drawio-diagrams).
+
+### Import Markdown or an Obsidian vault
+
+In **My Account → Notes → Import notes**, select **Choose vault folder** and
+pick the folder containing your Markdown files and attachments. Review the
+files and conflicts before importing. Dagsverk keeps relative paths and leaves
+existing files unchanged by default. Obsidian plugins do not run in Dagsverk.
+
+For Markdown checklists, you can create tasks that match the checkbox states,
+mark all imported tasks complete, or keep the checkboxes without creating tasks.
+You can also export your notes as a ZIP or synchronize a local folder over
+WebDAV. See the [import and synchronization guide](docs/operations/NOTES-WEBDAV.md).
+
+### Tasks and time tracking
+
+- **Tasks** brings together tasks from notes, tasks you create directly and
+  calendar to-dos. Filter by client or select **Time critical** to find urgent
+  tasks and those due today or overdue. You can also
+  [connect Google or Microsoft calendars and task lists](docs/operations/TASK-PROVIDERS.md).
+- **Work sessions** record time for a client, optionally with a project and
+  summary. In **Activities**, run a task timer independently of the session,
+  enter time manually with or without a task, and review daily and weekly totals.
+- **Calendar** shows monthly work-session totals by client and day. In **Week**,
+  create, move, resize or copy sessions alongside calendar events. Dates and
+  times use your account's time zone. After editing or deleting a session,
+  use **Undo** in the notification to reverse the change.
+
+### Account and data
+
 - **Clients and projects** under **My Account** organize your work with client
-  colors and searchable project icons.
+  colors and searchable project icons. Use **Labels** to classify activities.
 - **Themes** are Dagsverk (light) and Nattverk (dark). Choose a theme under
   **My Account → Profile**.
 - **Toggl Track import** maps source clients and projects to new or existing
   records and supports undoing a whole import. Prefer the Legacy CSV export
-  because it includes client names. Duration is calculated from Start/End times;
-  the exported Duration column is ignored. See the [import guide](docs/user/TOGGL-IMPORT.md).
+  because it includes client names. Dagsverk calculates duration from the start
+  and end times, ignoring the exported Duration column. See the
+  [Toggl Track import guide](docs/user/TOGGL-IMPORT.md).
 - **My Account** manages your profile, time zone, password, passkeys, recovery
   email addresses and personal API tokens. Download or restore your work through
   [Your data](docs/user/ACCOUNT-DATA.md).
@@ -58,7 +94,7 @@ Administrators manage account access without access to other users' work records
 
 ## Run the server
 
-The server exposes API v1 at `/api/v1` and includes the web interface at `/web/`.
+The server provides API v1 at `/api/v1` and serves both web clients.
 
 Each server process requires **at least 2 GiB of Java heap**, plus native JVM,
 database and operating-system memory. Container defaults use `-Xmx2g`; see the
