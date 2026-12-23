@@ -2,6 +2,7 @@ import {activeClients,clientChoices,projectChoices} from './client-state.js';
 import {configureSnippets,bindTextareaSnippets} from './snippets.js';
 import {updateNoteClientDirectory} from './note-client.js';
 import {editorPreferences} from './editor-preferences.js';
+import {PlannedTasks} from './planned-tasks.js';
 import {RecentNotes} from './recent-notes.js';
 import {vaultNoteNavigation} from './vault-editor-resources.js';
 import {hashtagKey,tagNavigation} from './hashtags.js';
@@ -82,14 +83,14 @@ const calendar = new WeekCalendar($('calendar-panel'), {
 });
 const track = new MonthTrack($('track-panel'), { onPeriodChanged:refreshPeriod, onUnauthorized:error=>auth.clear(errorText(error)), onChanged:()=>void refresh({selective:true}).catch(()=>{}), onEditSession: (id) => void openRecord('work-sessions', id).catch((error) => setStatus(errorText(error))) });
 const recentNotes=new RecentNotes($('today-recent-notes'),{onUnauthorized:error=>auth.clear(errorText(error))},{section:$('today-recent-notes').closest('section')});
+const plannedTasks=new PlannedTasks($('today-planned-tasks'),(id,origin)=>void tasks.openTask(id,origin));
 const today = new TodayView($('today-panel'), {
   canWrite:()=>canWrite,
   onPeriodChanged:refreshPeriod,
-  onOpenTask:(id,origin)=>void tasks.openTask(id,origin),
   onUnauthorized:error=>auth.clear(errorText(error)),
   onNotesChanged:()=>void refresh({selective:true}).catch(()=>{}),
   onEditSession:id=>void openRecord('work-sessions',id).catch(error=>setStatus(errorText(error)))
-});
+},plannedTasks);
 const noteSearch=new NotesSearch($('titlebar-notes-search'),{onUnauthorized:error=>auth.clear(errorText(error))});
 const notes = new NotesView($('notes-panel'),{onUnauthorized:error=>auth.clear(errorText(error)),onChanged:()=>void refresh({selective:true}).catch(()=>{}),onRefreshRecentNotes:()=>void recentNotes.refresh(true)});
 const notePopup=new NotePopup($('workspace'),{onUnauthorized:error=>auth.clear(errorText(error)),onNotesChanged:()=>document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'))});
@@ -161,15 +162,23 @@ function sessionWindow(first,end,zone) {
   // collection a nonempty interval; the day view still clips to zero exactly.
   return {from,to:from===to?boundary(addDays(end,1)):to};
 }
+function currentDayRange(zone){
+  const first=dateInZone(Date.now(),zone);
+  return {week:false,first,end:addDays(first,1)};
+}
+// Stored deadlines can be up to two civil days away from the account date.
+function plannedWindow({first,end}){
+  return {plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+}
+function showNotesTasks(data){
+  plannedTasks.showAfter($('notes-outline'),data,currentDayRange(data.profile.data.zoneId));
+}
 function workspaceScope(zone) {
   const view=$('workspace').dataset.view;
   let sessions,planned=null;
   if(view==='today'){
     const date=openingAccount?(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),zone)):today.date;
-    const {first,end}=openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange();
-    // The raw stored deadline may be in another civil zone, up to two days
-    // away. Today still applies its exact account-zone date predicate.
-    planned={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+    planned=plannedWindow(openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange());
     const month=date.slice(0,7);
     sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
   }else if(view==='track'){
@@ -180,7 +189,8 @@ function workspaceScope(zone) {
   }else{
     sessions=snapshot?.profile.data.zoneId===zone?snapshot.scope?.sessions??null:null;
   }
-  if(view!=='today'&&view!=='tasks'&&snapshot?.profile.data.zoneId===zone)planned=snapshot.scope?.planned??null;
+  if(view==='notes')planned=plannedWindow(currentDayRange(zone));
+  else if(view!=='today'&&view!=='tasks'&&snapshot?.profile.data.zoneId===zone)planned=snapshot.scope?.planned??null;
   return {sessions,planned,allTasks:view==='tasks'};
 }
 function refreshPeriod(){
@@ -282,7 +292,12 @@ async function tab(name) {
   if(name==='today')recentNotes.show($('today-contents'),'today-recent-notes');else if(name==='notes')recentNotes.show(notes.recentHost,'notes-recent-notes');else if(name==='tasks')recentNotes.show(tasks.recentHost,'tasks-recent-notes');else recentNotes.hide();
   markActiveWorkspaceTab();
   let reading;
-  if(snapshot){const current=focusedSnapshot(snapshot,currentFocus());renderLegacyViews(current,current.profile.data.zoneId);reading=refreshPeriod();}
+  if(snapshot){
+    const current=focusedSnapshot(snapshot,currentFocus());
+    if(name==='notes')showNotesTasks(current);
+    renderLegacyViews(current,current.profile.data.zoneId);
+    reading=refreshPeriod();
+  }
   if(name==='tasks')tasks.show();
   await reading;
 }
@@ -399,7 +414,7 @@ const auth = authentication({
     focusMenu.open=false;delete focusMenu.dataset.active;$('focus-selection').textContent='';delete $('owner').dataset.initials;
     focusButton.setAttribute('aria-label',i18nText('focus.control'));focusButton.title=i18nText('focus.control');
     $('server-info').close();
-    ++calendarNavigation;closeDesktopGuide();calendar.reset();track.reset();today.reset();notes.reset();recentNotes.reset();noteSearch.reset();notePopup.reset();calendarSearchPopup.reset();calendarSearchWorkspace.reset();tasks.reset();collapsed.clear();expandedClients.clear();legacyRenderKeys.clear();showRetiredClients.checked=false;canWrite = false;
+    ++calendarNavigation;closeDesktopGuide();calendar.reset();track.reset();today.reset();plannedTasks.reset();notes.reset();recentNotes.reset();noteSearch.reset();notePopup.reset();calendarSearchPopup.reset();calendarSearchWorkspace.reset();tasks.reset();collapsed.clear();expandedClients.clear();legacyRenderKeys.clear();showRetiredClients.checked=false;canWrite = false;
     $('period-announcement').textContent = '';
     deleteCandidate = null;$('editor-delete-confirm').close();$('editor').close();$('fields').replaceChildren();$('editor-error').textContent = '';$('editor-notice').textContent = '';
     for (const id of ['clients', 'projects', 'labels', 'activities', 'days']) $(id).replaceChildren();
@@ -668,6 +683,7 @@ function renderTimeViews(s) {
   calendar.update(s, connected, api);
   track.update(s, activeAsOf, displayNanos, connected && canWrite, api);
   today.update(s, connected, api);
+  if(notes.visible)showNotesTasks(s);
 }
 function renderChangedList(id,records,paint){
   const key=JSON.stringify([getLocale(),records]);

@@ -28,6 +28,7 @@ async function today(page){await page.reload();await expect(page.locator('#statu
 const card=(page,id)=>page.locator('[data-today-task="'+id+'"]');
 
 test('daily right sidebar combines planned and time-critical tasks once',async({page,request})=>{
+  test.setTimeout(90000);
   const {api,create}=await setup(page,request);
   await page.clock.setFixedTime(new Date(date+'T12:00:00Z'));
   const dueTask=async(summary,deadline,scheduledDate=null)=>{
@@ -51,6 +52,24 @@ test('daily right sidebar combines planned and time-critical tasks once',async({
   await chooseTodayDate(page,'2026-11-17');
   await expect(tasks.locator('[data-today-task]')).toHaveCount(1);
   await expect(card(page,late)).toBeVisible();
+
+  // Notes always uses the account day, even after viewing another journal date.
+  await page.locator('[data-tab=notes]').click();
+  const notesTasks=page.locator('#notes-contents').getByRole('region',{name:'Planned tasks',exact:true});
+  await expect(notesTasks.getByRole('button')).toHaveCount(4);
+  await expect(notesTasks.locator('.bi-alarm')).toHaveCount(3);
+  const action=notesTasks.getByRole('button',{name:'Open task Planned only',exact:true});
+  await action.focus();await action.press('Enter');
+  const popup=page.locator('#task-details');await expect(popup).toBeVisible();
+  await expect(page.locator('#notes-panel')).toBeVisible();
+  await popup.getByRole('button',{name:'Close',exact:true}).click();await expect(action).toBeFocused();
+  await captureScreenshot(page,{path:'test-results/notes-planned-tasks.png',fullPage:false});
+  await page.locator('[data-tab=today]').click();
+  await expect(tasks.locator('[data-today-task]')).toHaveCount(1);
+  await expect(card(page,late)).toBeVisible();
+  await page.locator('[data-tab=tasks]').click();
+  await page.locator('[data-tab=notes]').click();
+  await expect(notesTasks.getByRole('button')).toHaveCount(4);
 });
 
 for(const format of ['TEXT','HTML'])test('planned task details show safe links and private images from '+format,async({page,request})=>{
