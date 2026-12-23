@@ -197,7 +197,7 @@ def exercise():
         setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
     with server(key):
         if PANEL.exists():
-            desktop(setup=setup, password=secrets.token_urlsafe(32), code=code())
+            desktop(setup=setup, password=secrets.token_urlsafe(32), code=code(), checklist=WORKER.is_dir())
         state, before = call()
         require(state['available'] and not state['paired'], 'Unexpected initial state')
         tag = scan(pair(before))
@@ -239,6 +239,7 @@ def exercise():
         worker('publish')
         with server(key):
             webdav_change(tokens)
+            desktop(complete=True)
         worker('reconcile')
         with server(key):
             desktop(reopen=True)
@@ -335,7 +336,7 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.append('remarkable-drawing.png')
+            captures.extend(['remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
