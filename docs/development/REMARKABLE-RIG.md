@@ -46,6 +46,7 @@ The options determine which additional checks run.
 | `--postgres DIR` | A disposable PostgreSQL 17 or 18 cluster starts and stops inside the isolated namespace. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
 | `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
+| `--exports` | The new output path has an existing parent and is separate from screenshots and downloads. |
 | `--install` | The normal home path fits a Unix socket and the systemd user manager responds. |
 
 The check never downloads the kit, starts the service or creates the
@@ -75,6 +76,9 @@ temporary library when finished.
 - Add `--application` for the packaged HTTPS and account tests or
   `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
   and its extra prerequisites.
+- Add `--exports /new/directory` to keep both
+  [synthetic device samples](REMARKABLE-DEVICE.md) after a successful
+  rehearsal. This works offline. No tablet connection is required.
 - Add `--install` to install the [persistent user service](#keep-a-library-across-sessions)
   **after** a successful rehearsal. Use a stable Python 3.13 interpreter.
   A new rig is seeded once. Repeating the command restarts the service and
@@ -180,6 +184,20 @@ The two periodic workers then repeat the remaining scenarios with
 separate connection pools in one JVM.
 
 ## Compare native exports locally
+
+To keep a complete test set, choose a new location outside the checkout.
+
+```sh
+python3.13 -B scripts/remarkable/provision_rig.py \
+  --distribution server/target/distribution/timekeeper-server.zip \
+  --offline /path/to/downloads --exports /path/to/exports
+```
+
+Each run assigns fresh notebook and page IDs. The set contains seven
+native archives, their exact typed Markdown, two server previews, two
+private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
+Only the initial archive of each notebook is a candidate for testing
+on a disposable tablet. Keep the other versions for local comparisons.
 
 The clean rehearsal generates four synthetic archives with a literal
 Markdown page, table and flowchart. It edits the heading twice, inserts

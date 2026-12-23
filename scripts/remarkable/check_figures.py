@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import tempfile
 from uuid import UUID
 from zipfile import ZipFile
 
-from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, verify
+from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, fixture, verify
 from check_exports import compare
 
 
@@ -102,11 +103,29 @@ def check_sequence(classes, directory, scratch):
     print('PASS wrong final source rejected and hidden member and scene changes flagged for review')
 
 
+def check_mixed(classes, scratch, images, output):
+    # Give each set its own document and page. Never reuse the persistent rig's notebook identity.
+    directory = fixture(scratch, images.resolve(), fresh=True)
+    output.mkdir(mode=0o700)
+    exports = []
+    for index, name in enumerate(('original', 'first-edit', 'second-edit')):
+        archive = directory / (f'java-{index}.rmdoc' if index else 'original.rmdoc')
+        text = directory / (f'typed-{index}.md' if index else 'typed.md')
+        exports.append(output / f'{name}.rmdoc')
+        shutil.copyfile(archive, exports[-1])
+        expected = output / f'{name}.md'
+        shutil.copyfile(text, expected)
+        if index and compare(classes, exports, output / 'original.md', expected) != 0:
+            raise ValueError('Could not verify the mixed notebook and both image placements')
+    print('PASS mixed notebook, two successive prose edits, ink and placed images')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', type=Path, required=True)
     parser.add_argument('--images', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New directory for synthetic files')
+    parser.add_argument('--mixed', action='store_true', help='Include a fresh mixed notebook and both checked edits')
     args = parser.parse_args()
     os.umask(0o077)
     verify(args.images, IMAGE_SHA256)
@@ -118,6 +137,8 @@ def main():
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)
         check_sequence(classes, args.output, Path(work))
+        if args.mixed:
+            check_mixed(classes, Path(work), args.images, args.output / 'mixed')
 
 
 if __name__ == '__main__':

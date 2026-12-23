@@ -162,7 +162,8 @@ class CloudRigTest(unittest.TestCase):
     def test_rehearsal_failure_cannot_install_or_restart_a_user_service(self):
         setup = self.provisioning()
         self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
-        self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary), '--install']))
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary), '--install',
+                                                    '--exports', str(self.folder)]))
         self.enterContext(patch.object(setup, 'prerequisites'))
         self.enterContext(patch.object(setup, 'obtain', return_value=('server', 'images')))
         self.enterContext(patch.object(setup, 'environment', return_value='python'))
@@ -172,6 +173,53 @@ class CloudRigTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'test failed'):
                 setup.main()
         install.assert_not_called()
+        self.assertFalse(self.folder.exists())
+
+    def test_export_set_excludes_unrelated_files_and_checksums_every_sample(self):
+        setup = self.provisioning()
+        generated = self.folder.with_name('generated')
+        (generated / 'mixed').mkdir(parents=True)
+        for name in setup.SAMPLES:
+            (generated / name).write_bytes(name.encode())
+        (generated / 'login.json').write_bytes(b'private')
+        (generated / 'mixed/device').write_bytes(b'private')
+        setup.save_exports(generated, self.folder, 'b' * 64)
+        actual = {path.relative_to(self.folder).as_posix() for path in self.folder.rglob('*') if path.is_file()}
+        self.assertEqual(len([name for name in actual if name.endswith('.rmdoc')]), 7)
+        self.assertNotIn('login.json', actual)
+        self.assertNotIn('mixed/device', actual)
+        expected = set()
+        for line in (self.folder / 'SHA256SUMS').read_text().splitlines():
+            checksum, name = line.split('  ', 1)
+            expected.add(name)
+            self.assertEqual(checksum, hashlib.sha256((self.folder / name).read_bytes()).hexdigest())
+        self.assertEqual(actual - {'SHA256SUMS'}, expected)
+        self.assertEqual((self.folder / 'SERVER.sha256').read_text().split(), ['b' * 64, 'timekeeper-server.zip'])
+        self.assertFalse(any(path.stat().st_mode & 0o077 for path in self.folder.rglob('*')))
+        with self.assertRaises(FileExistsError):
+            setup.save_exports(generated, self.folder, 'c' * 64)
+        sample = generated / 'figures.rmdoc'
+        sample.unlink()
+        sample.symlink_to(generated / 'login.json')
+        target = self.folder.with_name('other')
+        with self.assertRaisesRegex(SystemExit, 'Incomplete synthetic'):
+            setup.save_exports(generated, target, 'b' * 64)
+        self.assertFalse(target.exists())
+
+    def test_export_directory_must_be_new_and_separate_even_in_check_mode(self):
+        setup = self.provisioning()
+        dangling = self.folder.with_name('dangling')
+        dangling.symlink_to(self.folder)
+        for path, extra in ((self.binary, []), (dangling, []), (self.folder, ['--evidence', str(self.folder)]),
+                            (self.folder, ['--offline', str(self.folder.parent)]),
+                            (self.folder, ['--save-downloads', str(self.folder)])):
+            with self.subTest(path=path, extra=extra), patch.object(setup, 'prerequisites') as check, \
+                    patch.object(sys, 'argv', ['provision', '--check', '--exports', str(path), *extra]), \
+                    patch.object(sys, 'stderr'), self.assertRaises(SystemExit) as error:
+                setup.main()
+            self.assertEqual(error.exception.code, 2)
+            check.assert_not_called()
+        self.assertFalse(self.folder.exists())
 
     def test_denied_network_namespace_stops_setup_before_creating_a_cache_or_contacting_upstream(self):
         setup = self.provisioning()
@@ -192,7 +240,9 @@ class CloudRigTest(unittest.TestCase):
 
     def test_check_can_run_before_a_build_and_never_installs_or_downloads(self):
         setup = self.provisioning()
+        exports = self.folder.with_name('exports')
         self.enterContext(patch.object(sys, 'argv', ['provision', '--check', '--install',
+                                                     '--exports', str(exports),
                                                      '--save-downloads', str(self.folder)]))
         self.enterContext(patch.object(setup, 'probe'))
         self.enterContext(patch.object(setup.shutil, 'which', return_value='/jdk/bin/java'))
@@ -204,6 +254,7 @@ class CloudRigTest(unittest.TestCase):
             setup.main()
         manager.assert_called_once_with()
         self.assertFalse(self.folder.exists())
+        self.assertFalse(exports.exists())
 
     def test_incomplete_python_installation_never_creates_a_download_directory(self):
         setup = self.provisioning()

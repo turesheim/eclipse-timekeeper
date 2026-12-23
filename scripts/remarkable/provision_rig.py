@@ -1,6 +1,7 @@
 """Rehearse a clean reMarkable rig, then optionally install a private persistent fixture."""
 
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,35 @@ from postgres_rig import launcher
 
 HERE = Path(__file__).resolve().parent
 IMAGES = f'https://codeload.github.com/ricklupton/rmscene/zip/{IMAGE_REVISION}'
+SAMPLES = (
+    'figures.rmdoc', 'source.md', 'mapping.json', 'table.png', 'flowchart.png',
+    'first-edit.rmdoc', 'first-edit.md', 'second-edit.rmdoc', 'second-edit.md',
+    'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json',
+    'mixed/original.rmdoc', 'mixed/original.md', 'mixed/first-edit.rmdoc', 'mixed/first-edit.md',
+    'mixed/second-edit.rmdoc', 'mixed/second-edit.md',
+)
+
+
+def save_exports(generated, destination, digest):
+    # Never copy the working directory. It also holds disposable server state and client credentials.
+    files = {}
+    for name in SAMPLES:
+        source = generated / name
+        if source.resolve() != generated.resolve() / name or not source.is_file():
+            raise SystemExit('Incomplete synthetic export set')
+        files[name] = source.read_bytes()
+    files['README.md'] = (HERE.parents[1] / 'docs/development/REMARKABLE-DEVICE.md').read_bytes()
+    files['SERVER.sha256'] = f'{digest}  timekeeper-server.zip\n'.encode()
+    destination.mkdir(mode=0o700)
+    (destination / 'mixed').mkdir(mode=0o700)
+    checksums = []
+    for name, data in sorted(files.items()):
+        with (destination / name).open('xb') as out:
+            out.write(data)
+        checksums.append(f'{sha256(data).hexdigest()}  {name}\n')
+    with (destination / 'SHA256SUMS').open('x', encoding='ascii') as out:
+        out.writelines(checksums)
+    print('PASS retained both synthetic notebooks, checked edits and expected Markdown')
 
 
 def probe(command, failure, expected=None):
@@ -115,6 +145,7 @@ def main():
     parser.add_argument('--application', action='store_true', help='Also run the packaged application with synthetic owners')
     parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--evidence', type=Path, help='Include the Chromium Desktop test in a new screenshot directory')
+    parser.add_argument('--exports', type=Path, help='Keep verified synthetic device samples in a new directory')
     parser.add_argument('--install', action='store_true', help='After rehearsal, install or restart the systemd user service')
     args = parser.parse_args()
     os.umask(0o077)
@@ -128,11 +159,18 @@ def main():
         fields = checksum.read_text().split()
         if not fields:
             parser.error('Empty distribution checksum')
-        verify(distribution, fields[0])
+        digest = verify(distribution, fields[0])
     if args.evidence and args.evidence.exists():
         parser.error('--evidence needs a new directory')
     if args.save_downloads and args.save_downloads.exists():
         parser.error('--save-downloads needs a new directory')
+    if args.exports:
+        if args.exports.exists() or args.exports.is_symlink() or not args.exports.parent.is_dir():
+            parser.error('--exports needs a new directory under an existing parent')
+        for other in (args.evidence, args.save_downloads, args.offline):
+            if other and (args.exports.resolve().is_relative_to(other.resolve())
+                          or other.resolve().is_relative_to(args.exports.resolve())):
+                parser.error('Keep --exports separate from downloads and screenshots')
     prerequisites(args)
     with tempfile.TemporaryDirectory(prefix='dv-setup-') as tmp:
         work = Path(tmp)
@@ -149,13 +187,18 @@ def main():
         server, images = obtain(downloads, bool(args.offline))
         wheels(python, downloads, bool(args.offline))
         inputs = ['--distribution', distribution, '--images', images]
-        subprocess.run([python, '-B', HERE / 'check_figures.py', *inputs, '--output', work / 'figures'], check=True)
+        figures = [python, '-B', HERE / 'check_figures.py', *inputs, '--output', work / 'figures']
+        if args.exports:
+            figures.append('--mixed')
+        subprocess.run(figures, check=True)
         extra = ['--application'] if args.application else []
         if args.postgres:
             extra.extend(['--postgres', args.postgres.resolve()])
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve()])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
+        if args.exports:
+            save_exports(work / 'figures', args.exports, digest)
         if args.install:
             install(python, distribution, server, images)
         print('PASS clean installation and readback' if args.install else 'PASS clean rehearsal without installation')
