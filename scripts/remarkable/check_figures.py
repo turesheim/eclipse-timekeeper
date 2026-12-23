@@ -17,13 +17,13 @@ from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, verify
 from check_exports import compare
 
 
-def check(directory, notebook='figures.rmdoc', markdown='source.md'):
+def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='mapping.json'):
     import rmscene as rm
     from rmscene.scene_items import Image
     from rmscene.text import TextDocument
 
     source = (directory / markdown).read_bytes().split(b'---\r\n', 2)[2]
-    figures = json.loads((directory / 'mapping.json').read_bytes())
+    figures = json.loads((directory / mapping).read_bytes())
     if [figure['kind'] for figure in figures] != ['TABLE', 'FLOWCHART']:
         raise ValueError('Missing table or Mermaid flowchart')
     with ZipFile(directory / notebook) as archive:
@@ -69,6 +69,15 @@ def check_sequence(classes, directory, scratch):
         check(directory, item.name, item.with_suffix('.md').name)
     if compare(classes, exports, source, expected) != 0:
         raise ValueError('Could not verify both typed edits')
+    check(directory, 'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json')
+    shifted = json.loads((directory / 'mapping.json').read_bytes())
+    for figure in shifted:
+        figure['first'] += 1
+        figure['last'] += 1
+    if shifted != json.loads((directory / 'inserted-mapping.json').read_bytes()):
+        raise ValueError('Insertion changed an anchor, image or placement')
+    if compare(classes, [*exports, directory / 'inserted.rmdoc'], source, directory / 'inserted.md') != 0:
+        raise ValueError('Could not verify the insertion above both graphics')
     if compare(classes, exports, source, source, quiet=True) != 1:
         raise ValueError('Accepted the wrong final Markdown')
     # The visible content and PNGs have not changed. A new opaque member still needs review.
