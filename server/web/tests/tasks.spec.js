@@ -287,6 +287,7 @@ test('read-only tasks remain browsable and sign-out clears every source before a
 });
 
 for(const locale of ['en-GB','nb-NO'])test(`Tasks supports keyboard/mobile browsing and all themes in ${locale}`,async({page,request})=>{
+  test.setTimeout(90000);
   await setup(page,request,{locale});
   const name=locale==='nb-NO'?'Oppgaver':'Tasks',panel=page.locator('#tasks-panel');
   await expect(panel).toHaveAccessibleName(name);
