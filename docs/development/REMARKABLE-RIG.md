@@ -136,10 +136,16 @@ device edits a heading and adds a mixed notebook under the selected folder.
 
 Before the next worker pass the application restarts. A WebDAV client
 changes the second line. The test expects a read-only write to fail and
-a stale retry to leave the edit intact. Two worker passes must merge both
-edits into the original notebook with exactly one root update, import the
-drawing once and leave every other cloud entry unchanged. After another
-restart, Chromium opens both notes in a fresh context. The test checks
+a stale retry to leave the edit intact. In the same session, Desktop
+checks two tasks in a different note. The rig compares the authored
+Markdown, the original task IDs and a five-minute work record.
+
+Two worker passes must publish exactly once for each changed notebook,
+merge the text edits, import the drawing once and leave all six other
+cloud entries unchanged. The second device reopens both tasks. Two
+more worker passes must restore the original Markdown without sending
+the edit back. After another restart, Chromium opens all three notes in
+a fresh context. The test checks both tasks and their work history,
 the merged text, the stored Markdown and attachment bytes, and every
 decoded pixel against the independent worker run.
 
@@ -148,8 +154,9 @@ This handoff is limited to the new home and socket created by
 HTTP client cannot publish, even in the test. The standalone application
 check and the installed user service never run this worker.
 
-Success writes `remarkable-index.png` and `remarkable-scope.png` at 1440 × 1000 px
-and `remarkable-drawing.png` at 1440 × 1550 px. Inspect them before
+Success writes `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`,
+`tasks-markdown.png` and `tasks-reopened.png` at 1440 × 1000 px and
+`remarkable-drawing.png` at 1440 × 1550 px. Inspect them before
 attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces
 are retained.
