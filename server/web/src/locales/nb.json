@@ -1589,7 +1589,7 @@
   "remarkable.sync_unknown": "Forespørselen kunne ikke bekreftes. Kontroller gjeldende status før du prøver igjen.",
   "remarkable.more_issues": "Vis flere elementer",
   "remarkable.review_choice": "Utvalg",
-  "remarkable.review_named": "Se gjennom utvalget for {{name}}",
+  "remarkable.review_named": "Utvalg for {{name}}",
   "remarkable.review_trash": "Ligger i papirkurven i Notater. Gjenopprett elementet der for å fortsette. Kopien i skyen beholdes.",
   "remarkable.review_deleted": "Flyttet til papirkurven på reMarkable. Kopien i Dagsverk beholdes.",
   "remarkable.review_missing": "Fant ikke kopien i skyen. Ingenting er slettet i Dagsverk.",

@@ -415,7 +415,7 @@ for (const failure of ['lost','stale']) test('refresh after ' + failure + ' sync
 
 for (const [language, width, warning, link, refresh, current] of [
   ['en-GB',1440,'Could not add the linked PNG','Review selection for Route','Refresh status','Up to date in the cloud'],
-  ['nb-NO',390,'Kunne ikke legge til den lenkede PNG-filen','Se gjennom utvalget for Route','Oppdater status','Oppdatert i skyen']
+  ['nb-NO',390,'Kunne ikke legge til den lenkede PNG-filen','Utvalg for Route','Oppdater status','Oppdatert i skyen']
 ]) test('a linked PNG warning clears after the next sync in ' + language, async ({page,request}) => {
   await page.setViewportSize({width,height:width === 390 ? 844 : 1000});
   await login(page,request,{language});
