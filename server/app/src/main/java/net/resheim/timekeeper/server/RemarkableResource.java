@@ -21,6 +21,7 @@ public class RemarkableResource {
     @Inject ContractInputs inputs;
     @Inject VaultLimits limits;
     @Inject RemarkableCloud.Exchange http;
+    @Inject RemarkableRefresh refresh;
     @ConfigProperty(name = "timekeeper.remarkable.device-key") Optional<String> key;
     @Context UriInfo uri;
 
@@ -40,6 +41,27 @@ public class RemarkableResource {
     private RemarkableSelection selection() {
         var auth = new RemarkableConnections(store, key);
         return new RemarkableSelection(store, limits, auth.binding());
+    }
+
+    private RemarkableStatus sync() {
+        return new RemarkableStatus(store, limits, new RemarkableConnections(store, key).binding(), refresh.scheduler());
+    }
+
+    @GET @Path("/sync")
+    public Response progress(@HeaderParam("If-Match") String match,
+            @QueryParam("offset") String offset, @QueryParam("limit") String limit) {
+        ContractInputs.queries(uri.getQueryParameters(), "offset", "limit");
+        int start = ContractInputs.number(offset, 0, 0, Integer.MAX_VALUE);
+        int count = ContractInputs.number(limit, limits.pageSize(), 1, limits.pageSize());
+        return tx(() -> sync().page(match, start, count)).response();
+    }
+
+    @POST @Path("/sync")
+    public Response request(@HeaderParam("If-Match") String match) {
+        ContractInputs.queries(uri.getQueryParameters());
+        var response = tx(() -> sync().request(match, limits.pageSize()));
+        refresh.wake();
+        return response.response();
     }
 
     @GET @Path("/selection")

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,11 +26,23 @@ final class RemarkableWork {
     private final ServerStore store;
     private final VaultLimits limits;
     private final Optional<String> key;
+    private final Consumer<RemarkableSelection> gate;
 
     RemarkableWork(ServerStore store, VaultLimits limits, Optional<String> key) {
+        this(store, limits, key, scope -> {});
+    }
+
+    RemarkableWork(ServerStore store, VaultLimits limits, Optional<String> key, Consumer<RemarkableSelection> gate) {
         this.store = store;
         this.limits = limits;
         this.key = key;
+        this.gate = gate;
+    }
+
+    RemarkableSelection scope(RemarkableConnections.Binding binding) {
+        var scope = new RemarkableSelection(store, limits, binding);
+        gate.accept(scope);
+        return scope;
     }
 
     record Lease(Identity note, String account, UUID job, UUID token, String tag, String revision,
@@ -57,7 +70,7 @@ final class RemarkableWork {
     RemarkableInventory plan(String owner) {
         return store.transaction(owner, () -> {
             var binding = new RemarkableConnections(store, key).workerBinding();
-            return RemarkableInventory.read(store, binding, new RemarkableSelection(store, limits, binding));
+            return RemarkableInventory.read(store, binding, scope(binding));
         });
     }
 
@@ -65,7 +78,7 @@ final class RemarkableWork {
         return store.transaction(plan.owner(), () -> {
             var auth = new RemarkableConnections(store, key);
             var binding = auth.workerBinding();
-            var scope = new RemarkableSelection(store, limits, binding);
+            var scope = scope(binding);
             if (!binding.account().equals(plan.account()) || !plan.valid(scope) || plan.items().isEmpty()
                     || !scope.activeForWork(new VaultIndex(store).get(VaultIndex.ROOT))) throw stale();
             return auth.workerDevice();
@@ -85,7 +98,7 @@ final class RemarkableWork {
         return store.transaction(owner, () -> {
             var auth = new RemarkableConnections(store, key);
             var binding = auth.workerBinding();
-            var scope = new RemarkableSelection(store, limits, binding);
+            var scope = scope(binding);
             var entry = new VaultIndex(store).get(local);
             if (!scope.activeForWork(entry)) return Optional.empty();
             UUID id = key(binding.account(), scope.collection(), local);
@@ -123,7 +136,7 @@ final class RemarkableWork {
     private <T> T checked(Lease lease, boolean unchanged, Function<Current, T> action) {
         return store.transaction(lease.note.owner(), () -> {
             var binding = new RemarkableConnections(store, key).workerBinding();
-            var scope = new RemarkableSelection(store, limits, binding);
+            var scope = scope(binding);
             var entry = new VaultIndex(store).get(lease.note.entry());
             if (!binding.account().equals(lease.account) || !scope.activeForWork(entry)
                     || !key(lease.account, scope.collection(), lease.note.entry()).equals(lease.job)

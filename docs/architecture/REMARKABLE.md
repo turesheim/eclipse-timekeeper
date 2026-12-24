@@ -475,6 +475,48 @@ private companion and accepted mapping atomically. A date-shaped title
 never implicitly acquires a journal binding. Ambiguous, unsupported or
 over-quota documents remain in the cloud.
 
+### Background coordination
+
+Only an explicitly publication-capable exchange can start the worker.
+The packaged HTTP exchange is read-only. There is no production
+configuration switch that opts into an unverified combination.
+
+The coordinator visits bounded batches of owners and permits two
+concurrent passes per replica. Each pass claims a six-minute owner
+lease, in addition to the shorter entry leases. Entry claims, cloud
+access and acceptance check the current owner lease and selection.
+Changing the connection, changing the scope or restoring the instance
+fences earlier work. Network access never holds the scheduling lock.
+
+A committed change to the vault generation or selection wakes work on
+the next sweep. Sync now records a durable, coalesced request. A request
+during a pass survives its completion. An idle library backs off to ten
+minutes. Failed attempts wait at least 15 seconds and respect the
+provider's retry delay. A rejected credential requires a new pairing.
+
+A deleted selected entry stays in the Notes trash with its stable
+identity and private mapping. Review uses the retained parent IDs,
+including for recursive deletion. Restoring the entry can reuse the
+existing notebook. Pausing, excluding or disconnecting suspends work.
+There is no cross-system delete request.
+
+### Progress and manual refresh
+
+`GET /api/v1/remarkable/sync` reports the paired owner's current selection.
+It uses the vault and private work records without opening notebooks or
+contacting the provider. The queued count includes folders and notes, and
+excludes the private destination. Review items have local names and entry
+IDs when available. The blocked count covers incoming notebooks that
+could not be imported. A successful pass records cloud acceptance only.
+
+Use the response ETag for later pages and `POST /api/v1/remarkable/sync`.
+The command records the request before waking the scheduler. A new claim,
+scope change, local edit or expired lease invalidates the earlier snapshot.
+After an uncertain response, read the current status before deciding
+whether to request another pass. A read-only session can examine progress.
+The packaged application reports publishing as unavailable and rejects
+requests to start a pass.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

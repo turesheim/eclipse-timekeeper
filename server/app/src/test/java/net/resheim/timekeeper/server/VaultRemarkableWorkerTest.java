@@ -26,6 +26,7 @@ class VaultRemarkableWorkerTest {
     private static final byte[] SOURCE = "\uFEFF---\r\nkeep: yes\r\n---\r\n- [ ] Check\r\nFørste 🐦".getBytes(UTF_8);
     @Inject ServerStore store;
     @Inject VaultLimits limits;
+    @Inject RemarkableRefresh refresh;
 
     private class Fixture {
         final String owner = UUID.randomUUID().toString();
@@ -82,6 +83,17 @@ class VaultRemarkableWorkerTest {
 
         Lease claim() { return work.claim(owner, note).orElseThrow(); }
         RemarkableSync.Result run() { return new RemarkableSync(work, service).run(owner); }
+        RemarkableSchedule schedule() { return new RemarkableSchedule(store, limits, KEY, service); }
+        RemarkableStatus status() { return new RemarkableStatus(store, limits, auth.binding(), Optional.of(schedule())); }
+        ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
+        ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
+        void request() {
+            store.transaction(owner, () -> {
+                var binding = auth.workerBinding();
+                schedule().request(binding, new RemarkableSelection(store, limits, binding));
+                return null;
+            });
+        }
         RemarkableInventory current() { return work.plan(owner); }
         RemarkableLibrary library() { return RemarkableLibrary.open(connect(service, work.device(current()))); }
         RemarkableLibrary open(Lease lease) { return RemarkableLibrary.open(connect(service, work.device(lease))); }
@@ -205,6 +217,161 @@ class VaultRemarkableWorkerTest {
                 return null;
             });
         }
+    }
+
+    @Test void aManualRequestIsDurableAndStatusTracksTheActualScopeAndLease() {
+        var f = new Fixture(false);
+        var other = new Fixture(false);
+        int reads = f.service.reads.rootReads;
+        var initial = f.progress();
+        assertEquals(2, initial.body().path("queued").asInt());
+        assertEquals("QUEUED", initial.body().path("phase").asText());
+        assertTrue(initial.body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> other.syncNow(initial.etag())).status);
+        var queued = f.syncNow(initial.etag());
+        assertFalse(queued.body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(initial.etag())).status);
+        var scheduler = f.schedule();
+        var manual = scheduler.claim(f.owner).orElseThrow();
+        assertEquals("SYNCING", f.progress().body().path("phase").asText());
+        assertEquals(reads, f.service.reads.rootReads);
+        scheduler.execute(manual);
+        var accepted = f.progress();
+        assertEquals("UP_TO_DATE", accepted.body().path("phase").asText());
+        assertEquals(0, accepted.body().path("queued").asInt());
+        assertTrue(accepted.body().hasNonNull("lastSuccess"));
+        f.write("Next".getBytes(UTF_8));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(accepted.etag())).status);
+        assertEquals(1, f.progress().body().path("queued").asInt());
+        f.select(true, false);
+        var paused = f.progress();
+        assertEquals("PAUSED", paused.body().path("phase").asText());
+        assertEquals(0, paused.body().path("queued").asInt());
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(paused.etag())).status);
+    }
+
+    @Test void onlyAPublisherCanRunAndTwoSchedulersCoalesceLocalWritesAndManualRequests() throws Exception {
+        assertFalse(refresh.capable(), "An ordinary read-only exchange cannot start the worker");
+        var f = new Fixture(false);
+        var a = f.schedule();
+        var b = f.schedule();
+        var initial = a.claim(f.owner).orElseThrow();
+        assertTrue(b.claim(f.owner).isEmpty());
+        a.execute(initial);
+        assertEquals(3, f.service.puts.stream().filter("root"::equals).count());
+        // Storing the first native copies changes the vault generation. A fresh pass sees them as clean.
+        f.service.puts.clear();
+        b.execute(b.claim(f.owner).orElseThrow());
+        assertTrue(a.claim(f.owner).isEmpty());
+        f.request();
+        f.request();
+        var manual = b.claim(f.owner).orElseThrow();
+        assertTrue(a.claim(f.owner).isEmpty());
+        f.request();
+        b.execute(manual);
+        a.execute(a.claim(f.owner).orElseThrow());
+        assertTrue(b.claim(f.owner).isEmpty());
+        assertTrue(f.service.puts.isEmpty());
+        f.write(new String(SOURCE, UTF_8).replace("Første", "Midtre").getBytes(UTF_8));
+        var dirty = a.claim(f.owner).orElseThrow();
+        f.write(new String(SOURCE, UTF_8).replace("Første", "Siste").getBytes(UTF_8));
+        a.execute(dirty);
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        var lease = f.claim();
+        assertArrayEquals(f.read(), f.work.baseline(lease).orElseThrow().open().source());
+        f.work.release(lease);
+    }
+
+    @Test void expiredOwnerClaimAndPausedScopeCannotStartARequestOrAcknowledgeTheNextClaim() {
+        var f = new Fixture(false);
+        var schedule = f.schedule();
+        var old = schedule.claim(f.owner).orElseThrow();
+        store.transaction(f.owner, () -> {
+            var row = new RemarkableState(store, RemarkableSchedule.TYPE, old.id());
+            row.save(row.read().put("until", store.now().minusSeconds(1).toString()));
+            return null;
+        });
+        var replacement = schedule.claim(f.owner).orElseThrow();
+        int reads = f.service.reads.rootReads;
+        schedule.execute(old);
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertEquals(reads, f.service.reads.rootReads);
+        f.select(true, false);
+        schedule.execute(replacement);
+        assertEquals(reads, f.service.reads.rootReads);
+        assertTrue(f.service.puts.isEmpty());
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertThrows(ApiFailure.class, f::request);
+        f.select(false, false);
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertEquals(3, f.current().known().size());
+    }
+
+    @Test void deletingAnEnrolledTreeKeepsItsNativeCopiesAndRestoringItNeverCreatesDuplicates() {
+        var f = new Fixture(false);
+        f.run();
+        var documents = f.current().known();
+        long bytes = f.retained();
+        f.service.puts.clear();
+        store.transaction(f.owner, () -> {
+            var parent = f.vault.get(f.folder);
+            f.vault.delete(parent, f.vault.tag(parent));
+            return null;
+        });
+        int reads = f.service.reads.rootReads;
+        assertEquals(new RemarkableSync.Result(0, 0, 2, 0), f.run());
+        var first = f.progress();
+        assertEquals("ATTENTION", first.body().path("phase").asText());
+        assertEquals(2, first.body().path("review").asInt());
+        assertEquals(1, first.body().path("nextOffset").asInt());
+        assertEquals("LOCAL_DELETED", first.body().at("/issues/0/reason").asText());
+        var second = store.transaction(f.owner, () -> f.status().page(first.etag(), 1, 1));
+        assertNotEquals(first.body().at("/issues/0/entryId"), second.body().at("/issues/0/entryId"));
+        assertFalse(second.body().has("nextOffset"));
+        assertEquals(reads, f.service.reads.rootReads);
+        assertEquals(bytes, f.retained());
+        store.transaction(f.owner, () -> {
+            var parent = f.vault.get(f.folder);
+            return f.vault.restore(parent, f.vault.tag(parent));
+        });
+        assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner,
+                () -> f.status().page(first.etag(), 1, 1))).status);
+        assertEquals(0, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        for (var mapping : documents.entrySet())
+            assertEquals(mapping.getValue().remote(), f.current().known().get(mapping.getKey()).remote());
+        assertArrayEquals(SOURCE, f.read());
+    }
+
+    @Test void rateLimitBlocksNewWritesAndManualRequestsAndRevocationRequiresPairing() {
+        var f = new Fixture(false);
+        var schedule = f.schedule();
+        var attempt = schedule.claim(f.owner).orElseThrow();
+        f.service.reads.intercept = request -> request.url().toString().endsWith("v4/root")
+                ? new Reply(429, "120", new byte[0]) : null;
+        schedule.execute(attempt);
+        var limited = f.progress();
+        assertEquals("RETRYING", limited.body().path("phase").asText());
+        assertEquals("RATE_LIMITED", limited.body().path("problem").asText());
+        assertTrue(limited.body().hasNonNull("retryAt"));
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(limited.etag())).status);
+        f.write("Later".getBytes(UTF_8));
+        f.request();
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        store.transaction(f.owner, () -> {
+            var row = new RemarkableState(store, RemarkableSchedule.TYPE, attempt.id());
+            var state = row.read();
+            assertEquals("RATE_LIMITED", state.path("error").asText());
+            assertTrue(java.time.Instant.parse(state.path("retryAt").asText()).isAfter(store.now().plusSeconds(90)));
+            row.save(state.put("retryAt", store.now().minusSeconds(1).toString()));
+            return null;
+        });
+        f.service.reads.intercept = request -> request.url().toString().endsWith("user/new")
+                ? new Reply(401, null, new byte[0]) : null;
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertTrue(store.transaction(f.owner, () -> f.auth.status().body().path("reconnect").asBoolean()));
+        assertEquals("REMARKABLE_RECONNECT", assertThrows(ApiFailure.class, () -> schedule.claim(f.owner)).code);
+        assertTrue(f.service.puts.isEmpty());
     }
 
     @Test void onlyEnabledFolderChildrenBecomeOrdinaryNotesAndDiscoveryNeverReimportsAnExcludedPeer() throws Exception {
@@ -450,6 +617,13 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(ours, f.read());
         var current = f.current();
         assertEquals("OVERLAP", current.known().get(f.note).problem());
+        var progress = f.progress().body();
+        assertEquals("ATTENTION", progress.path("phase").asText());
+        assertTrue(progress.at("/issues/0/comparison").asBoolean());
+        assertEquals(f.note.toString(), progress.at("/issues/0/entryId").asText());
+        assertEquals("OVERLAP", progress.at("/issues/0/reason").asText());
+        assertFalse(progress.toString().contains("Tredje"));
+        assertFalse(progress.toString().contains(current.known().get(f.note).remote().toString()));
         var conflict = f.claim();
         var copy = store.transaction(f.owner, () -> {
             var row = store.find(RemarkableWork.TYPE, conflict.job()).orElseThrow();
