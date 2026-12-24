@@ -18,7 +18,11 @@ final class RemarkableMerge {
     enum Issue { NONE, STALE_BASE, OVERLAP, STRUCTURE, LAYOUT, UNSUPPORTED, DELETE_REVIEW }
 
     /** Null means no change to that side. On conflict neither candidate may escape. */
-    record Result(Issue issue, byte[] localEdit, RemarkableNotebook cloudEdit, boolean remember) {
+    record Result(Issue issue, byte[] localEdit, RemarkableNotebook cloudEdit, boolean remember,
+            RemarkableIllustrations.Refresh graphics) {
+        Result(Issue issue, byte[] localEdit, RemarkableNotebook cloudEdit, boolean remember) {
+            this(issue, localEdit, cloudEdit, remember, null);
+        }
         Result {
             if (localEdit != null) localEdit = localEdit.clone();
         }
@@ -47,15 +51,15 @@ final class RemarkableMerge {
             }
             if (!copy.inkOnly() && !RemarkableImages.references(note, copy.typed(copy.source()))
                     .equals(RemarkableImages.references(note, merged))) return review(Issue.LAYOUT);
+            RemarkableIllustrations.Refresh graphics = null;
             if (!copy.figures().isEmpty()) {
-                var candidate = change == null ? remote : change;
-                var rebound = RemarkableText.read(candidate).bind(note, merged);
-                RemarkableIllustrations.verify(candidate, rebound, merged, copy.figures());
+                graphics = RemarkableIllustrations.refresh(note, copy, change == null ? remote : change, merged);
+                if (graphics.changed()) change = graphics.proposal().notebook();
             }
             byte[] common = panels.append(merged);
             if (common.length == 0) return review(Issue.LAYOUT);
             return new Result(Issue.NONE, Arrays.equals(local, common) ? null : common, change,
-                    !Arrays.equals(copy.source(), common) || !sameMembers(copy.notebook(), remote));
+                    !Arrays.equals(copy.source(), common) || !sameMembers(copy.notebook(), remote), graphics);
         } catch (Conflict | IOException unsafe) {
             return review(Issue.LAYOUT);
         }
