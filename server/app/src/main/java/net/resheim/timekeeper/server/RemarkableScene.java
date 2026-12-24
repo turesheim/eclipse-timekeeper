@@ -105,6 +105,7 @@ final class RemarkableScene {
         boolean pixels = false;
         var crc = new CRC32();
         for (int i = 0; i < 100_000 && data.hasRemaining(); i++) {
+            require(data.remaining() >= 12);
             int length = data.getInt();
             require(length >= 0 && length <= data.remaining() - 8);
             crc.reset();

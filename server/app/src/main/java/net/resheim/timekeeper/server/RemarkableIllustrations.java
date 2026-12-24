@@ -54,7 +54,6 @@ final class RemarkableIllustrations {
         for (var attachment : attachments) {
             var image = attachment.raster();
             require(dependencies.put(image.first(), attachment.dependency().entry()) == null);
-            require(JournalMarkdown.hash(image.png()).equals(attachment.dependency().hash()));
             images.add(image);
         }
         require(images.size() <= 8 && images.stream().mapToLong(i -> (long) i.width() * i.height()).sum() <= 8_000_000);
@@ -101,7 +100,7 @@ final class RemarkableIllustrations {
 
     private record Replacement(String original, String revised, String scene, String layout) {}
 
-    /** The only authority to replace a generated PNG. Scoped to one source mapping, layout and byte pair. */
+    /** The only authority to replace a mapped PNG. Scoped to one source mapping, layout and byte pair. */
     static final class Refresh {
         private final Proposal proposal;
         private final Map<String, Replacement> changed;
@@ -123,12 +122,29 @@ final class RemarkableIllustrations {
         }
     }
 
-    /** Repaint a generated raster only when every placement byte and both native scenes are still pristine. */
-    static Refresh refresh(Identity note, RemarkableCopy.Contents base, RemarkableNotebook candidate, byte[] source)
-            throws IOException {
+    private static Map<Integer, RemarkableImages.Picture> changedPictures(Identity note, byte[] source,
+            List<Figure> figures, List<RemarkableImages.Picture> attachments) throws IOException {
+        if (attachments.isEmpty()) return Map.of();
+        var originals = RemarkableImages.dependencies(note, source, figures);
+        require(originals.size() == attachments.size());
+        var changes = new TreeMap<Integer, RemarkableImages.Picture>();
+        for (int i = 0; i < originals.size(); i++) {
+            var old = originals.get(i);
+            var picture = attachments.get(i);
+            var next = picture.dependency();
+            require(old.entry().equals(next.entry()) && old.link().equals(next.link()));
+            if (!old.hash().equals(next.hash())) changes.put(old.link().line(), picture);
+        }
+        return changes;
+    }
+
+    /** Replace a mapped raster only when every placement byte and both native scenes are still pristine. */
+    static Refresh refresh(Identity note, RemarkableCopy.Contents base, RemarkableNotebook candidate, byte[] source,
+            List<RemarkableImages.Picture> attachments) throws IOException {
         var baseline = RemarkableText.read(candidate).bind(note, source);
         // Check the peer's graphic objects against the old map before interpreting any authored changes.
         verify(candidate, base.baseline(), base.typed(base.source()), base.figures());
+        var pictures = changedPictures(note, source, base.figures(), attachments);
         var figures = new ArrayList<Figure>();
         var replacements = new TreeMap<String, Replacement>();
         var rasters = new TreeMap<String, byte[]>();
@@ -136,19 +152,26 @@ final class RemarkableIllustrations {
         for (var figure : base.figures()) {
             require(figure.last < baseline.spans().size());
             var digest = hash(source, baseline, figure.first, figure.last);
-            if (digest.equals(figure.sourceHash)) {
+            var picture = pictures.get(figure.first);
+            boolean sameSource = digest.equals(figure.sourceHash);
+            if (sameSource && picture == null) {
                 figures.add(figure);
                 continue;
             }
-            require(figure.kind != Kind.ATTACHMENT);
             String stem = candidate.document() + "/" + figure.page;
             String scene = stem + ".rm";
             String member = stem + "/" + figure.asset + ".png";
             require(candidate.member(scene).equals(base.notebook().member(scene))
                     && JournalMarkdown.hash(bytes(candidate.member(scene))).equals(figure.sceneHash));
-            if (rendered == null) rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
-            var image = rendered.stream().filter(item -> item.first() == figure.first && item.last() == figure.last
-                    && item.kind() == figure.kind).findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
+            RemarkableDiagram.Raster image;
+            if (figure.kind == Kind.ATTACHMENT) {
+                require(sameSource && picture != null);
+                image = picture.raster();
+            } else {
+                if (rendered == null) rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
+                image = rendered.stream().filter(item -> item.first() == figure.first && item.last() == figure.last
+                        && item.kind() == figure.kind).findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
+            }
             var original = candidate.member(member);
             require(original.getInt(16) == image.width() && original.getInt(20) == image.height());
             String revised = JournalMarkdown.hash(image.png());
@@ -157,12 +180,15 @@ final class RemarkableIllustrations {
                 rasters.put(member, image.png());
             }
             figures.add(new Figure(figure.kind, figure.first, figure.last, figure.start, figure.end, digest,
-                    figure.page, figure.asset, revised, figure.sceneHash, null));
+                    figure.page, figure.asset, revised, figure.sceneHash, figure.sourceAsset));
         }
         if (!replacements.isEmpty()) {
             for (String name : candidate.memberNames())
                 if (!rasters.containsKey(name)) rasters.put(name, bytes(candidate.member(name)));
             candidate = RemarkableNotebook.assemble(rasters);
+            for (var figure : figures) {
+                if (pictures.containsKey(figure.first)) require(RemarkablePreview.render(candidate, figure.page).size() == 1);
+            }
         }
         verify(candidate, baseline, source, figures);
         return new Refresh(new Proposal(candidate, figures), replacements);

@@ -35,6 +35,11 @@ final class RemarkableMerge {
     /** A mapped PNG is never a line of native text. Only an intact, private mapping permits removal of the tail. */
     static Result compare(Identity note, RemarkableCopy.Contents copy, byte[] local,
             RemarkableNotebook remote, UUID operation, RemarkablePanels panels) {
+        return compare(note, copy, local, remote, operation, panels, List.of());
+    }
+
+    static Result compare(Identity note, RemarkableCopy.Contents copy, byte[] local,
+            RemarkableNotebook remote, UUID operation, RemarkablePanels panels, List<RemarkableImages.Picture> attachments) {
         try {
             byte[] ours = copy.typed(local);
             byte[] merged;
@@ -52,14 +57,14 @@ final class RemarkableMerge {
             if (!copy.inkOnly() && !RemarkableImages.references(note, copy.typed(copy.source()))
                     .equals(RemarkableImages.references(note, merged))) return review(Issue.LAYOUT);
             RemarkableIllustrations.Refresh graphics = null;
-            if (!copy.figures().isEmpty()) {
-                graphics = RemarkableIllustrations.refresh(note, copy, change == null ? remote : change, merged);
+            if (!copy.figures().isEmpty() || !attachments.isEmpty()) {
+                graphics = RemarkableIllustrations.refresh(note, copy, change == null ? remote : change, merged, attachments);
                 if (graphics.changed()) change = graphics.proposal().notebook();
             }
             byte[] common = panels.append(merged);
             if (common.length == 0) return review(Issue.LAYOUT);
             return new Result(Issue.NONE, Arrays.equals(local, common) ? null : common, change,
-                    !Arrays.equals(copy.source(), common) || !sameMembers(copy.notebook(), remote), graphics);
+                    change != null || !Arrays.equals(copy.source(), common) || !sameMembers(copy.notebook(), remote), graphics);
         } catch (Conflict | IOException unsafe) {
             return review(Issue.LAYOUT);
         }
