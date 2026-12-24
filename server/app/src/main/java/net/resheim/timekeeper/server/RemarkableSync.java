@@ -27,13 +27,20 @@ final class RemarkableSync {
     }
 
     record Result(int accepted, int unchanged, int review, int deferred) {}
+    record Batch(Result counts, UUID resumeEntry) {
+        @Override public String toString() { return counts.toString(); }
+    }
     private enum Action { ACCEPTED, REVIEW, DEFER }
 
     Result run(String owner) {
+        return run(owner, null).counts();
+    }
+
+    Batch run(String owner, UUID resumeEntry) {
         var inventory = work.plan(owner);
-        if (inventory.items().isEmpty()) return new Result(0, 0, inventory.deleted().size(), 0);
+        if (inventory.items().isEmpty()) return new Batch(new Result(0, 0, inventory.deleted().size(), 0), null);
         var cloud = connect(exchange, work.device(inventory));
-        return new Pass(inventory, cloud).run();
+        return new Pass(inventory, cloud).run(resumeEntry);
     }
 
     private final class Pass {
@@ -51,10 +58,14 @@ final class RemarkableSync {
             library.publisher();
         }
 
-        Result run() {
+        Batch run(UUID resumeEntry) {
             int started = 0, accepted = 0, unchanged = 0, review = inventory.deleted().size(), deferred = 0;
             long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+            // A removed entry restarts the scan. Always revalidate ancestors against this pass's cloud root.
+            boolean beforeResume = resumeEntry != null && inventory.items().stream().anyMatch(i -> resumeEntry.equals(i.local()));
+            UUID next = null;
             for (var item : inventory.items()) {
+                if (item.local().equals(resumeEntry)) beforeResume = false;
                 UUID parent = item.parent() == null ? null : folders.get(item.parent());
                 if (item.parent() != null && parent == null) {
                     deferred++;
@@ -73,7 +84,14 @@ final class RemarkableSync {
                         continue;
                     }
                 }
+                if (beforeResume) {
+                    // Revisiting retryable failures here could consume every slot again.
+                    if (known != null && known.problem() != null && !known.pending() && item.tag().equals(known.problemTag())) review++;
+                    else deferred++;
+                    continue;
+                }
                 if (started >= LIMIT || System.nanoTime() - deadline >= 0) {
+                    if (next == null) next = item.local();
                     deferred++;
                     continue;
                 }
@@ -93,7 +111,7 @@ final class RemarkableSync {
                     case DEFER -> deferred++;
                 }
             }
-            return new Result(accepted, unchanged, review, deferred);
+            return new Batch(new Result(accepted, unchanged, review, deferred), next);
         }
 
         private String revision(UUID remote) {

@@ -1127,6 +1127,84 @@ class VaultRemarkableWorkerTest {
         assertEquals(0, f.run().accepted());
     }
 
+    @Test void statusDoesNotClaimSuccessWhileANewerTabletEditIsWaitingForALease() throws Exception {
+        var f = new Fixture(false);
+        var scheduler = f.schedule();
+        scheduler.execute(scheduler.claim(f.owner).orElseThrow());
+        var previous = f.progress().body().get("lastSuccess");
+        var edited = new String(SOURCE, UTF_8).replace("Første", "Andre").getBytes(UTF_8);
+        f.tablet(SOURCE, edited);
+        var busy = f.claim();
+        f.request();
+        scheduler.execute(scheduler.claim(f.owner).orElseThrow());
+        var waiting = f.progress().body();
+        assertArrayEquals(SOURCE, f.read());
+        assertEquals("QUEUED", waiting.path("phase").asText());
+        assertEquals(previous, waiting.get("lastSuccess"));
+
+        f.work.release(busy);
+        f.request();
+        scheduler.execute(scheduler.claim(f.owner).orElseThrow());
+        assertArrayEquals(edited, f.read());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+    }
+
+    @Test void aResumedPassRechecksTheCloudFolderAndRestartsIfTheNextEntryHasGone() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var edited = new String(SOURCE, UTF_8).replace("Første", "Siste").getBytes(UTF_8);
+        f.write(edited);
+        f.tabletMove(f.folder, VaultIndex.ROOT, "Cabin");
+        f.service.puts.clear();
+        var sync = new RemarkableSync(f.work, f.service);
+        assertTrue(sync.run(f.owner, f.note).counts().deferred() > 0);
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(SOURCE, f.accepted(f.note).source());
+        assertArrayEquals(edited, f.read());
+
+        sync.run(f.owner, UUID.randomUUID());
+        assertEquals(new VaultPath("Cabin"), f.path(f.folder));
+        f.run();
+        assertArrayEquals(edited, f.accepted(f.note).source());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
+    @Test void retryingMissingPicturesCannotStarveALaterNoteAcrossWorkerRestarts() throws Exception {
+        var f = new Fixture(false);
+        var first = store.transaction(f.owner, () -> {
+            UUID id = null;
+            for (int i = 0; i < 51; i++) {
+                var source = "![map](missing" + i + ".png)";
+                var entry = f.vault.put(new VaultPath("Studio/Blocked" + i + ".md"), null, true, source.getBytes(UTF_8));
+                if (i == 0) id = VaultCollection.id(entry);
+            }
+            return id;
+        });
+        var initial = f.schedule();
+        initial.execute(initial.claim(f.owner).orElseThrow());
+        var held = f.current().known().get(first);
+        assertEquals("ATTACHMENT", held.problem());
+        assertFalse(f.current().known().containsKey(f.note));
+        assertEquals(2, f.service.puts.stream().filter("root"::equals).count());
+
+        f.request();
+        var replacement = f.schedule();
+        replacement.execute(replacement.claim(f.owner).orElseThrow());
+        assertTrue(f.current().known().containsKey(f.note), "The later note must get a turn before retrying the same links");
+        assertArrayEquals(SOURCE, f.accepted(f.note).source());
+        assertEquals(51, f.progress().body().path("review").asInt());
+        assertEquals(3, f.service.puts.stream().filter("root"::equals).count());
+
+        var repaired = f.picture("Studio/missing0.png");
+        f.request();
+        var next = f.schedule();
+        next.execute(next.claim(f.owner).orElseThrow());
+        assertEquals(held.remote(), f.current().known().get(first).remote());
+        assertEquals(repaired, f.accepted(first).figures().getFirst().sourceAsset());
+        assertEquals(50, f.progress().body().path("review").asInt());
+        assertEquals(4, f.service.puts.stream().filter("root"::equals).count());
+    }
+
     @Test void repairingAnUnreadablePngRetriesTheFirstUploadWithoutEditingTheNote() throws Exception {
         var f = new Fixture(false);
         var picture = f.picture("Studio/chart.png");

@@ -30,7 +30,8 @@ final class RemarkableSchedule {
         this.exchange = exchange;
     }
 
-    record Claim(String owner, Binding binding, UUID id, UUID token, String fence, String snapshot, UUID cursor) {
+    record Claim(String owner, Binding binding, UUID id, UUID token, String fence, String snapshot,
+            UUID cursor, UUID resumeEntry) {
         @Override public String toString() { return "Claim[]"; }
     }
 
@@ -71,12 +72,14 @@ final class RemarkableSchedule {
                     && scope.snapshot().equals(state.path("snapshot").textValue())) return Optional.empty();
             auth.workerDevice();
             UUID token = UUID.randomUUID();
-            if (!same) state.remove(List.of("cursor", "idle", "error", "failures", "snapshot", "lastSuccess", "blocked"));
+            if (!same) state.remove(List.of("cursor", "resumeEntry", "more", "idle", "error",
+                    "failures", "snapshot", "lastSuccess", "blocked"));
             var cursor = state.hasNonNull("cursor") ? uuid(state.get("cursor")) : null;
+            var resumeEntry = state.hasNonNull("resumeEntry") ? uuid(state.get("resumeEntry")) : null;
             state.put("lease", token.toString()).put("until", now.plusSeconds(360).toString())
                     .put("fence", fence).put("requested", false).put("lastAttempt", now.toString());
             row.save(state);
-            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor));
+            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry));
         });
     }
 
@@ -93,7 +96,7 @@ final class RemarkableSchedule {
         if (store.currentConnection() != null) throw new IllegalStateException("Worker requires an independent transaction");
         var work = new RemarkableWork(store, limits, key, scope -> active(claim, scope));
         try {
-            var changes = new RemarkableSync(work, exchange).run(claim.owner);
+            var changes = new RemarkableSync(work, exchange).run(claim.owner, claim.resumeEntry);
             var incoming = new RemarkableIncoming(store, limits, key, exchange, work).run(claim.owner, claim.cursor);
             finish(claim, changes, incoming, null, 0);
         } catch (Failure failure) {
@@ -105,7 +108,7 @@ final class RemarkableSchedule {
         }
     }
 
-    private void finish(Claim claim, RemarkableSync.Result changes, RemarkableIncoming.Result incoming, Problem failure,
+    private void finish(Claim claim, RemarkableSync.Batch batch, RemarkableIncoming.Result incoming, Problem failure,
             long retrySeconds) {
         store.transaction(claim.owner, () -> {
             var auth = new RemarkableConnections(store, key);
@@ -130,7 +133,11 @@ final class RemarkableSchedule {
                 state.put("snapshot", claim.snapshot).put("blocked", blocked).put("failures", 0);
                 if (incoming.next() == null) state.remove("cursor");
                 else state.put("cursor", incoming.next().toString());
+                if (batch.resumeEntry() == null) state.remove("resumeEntry");
+                else state.put("resumeEntry", batch.resumeEntry().toString());
+                var changes = batch.counts();
                 boolean more = changes.deferred() > 0 || incoming.next() != null || incoming.imported() > 0;
+                state.put("more", more);
                 boolean idle = !more && changes.accepted() == 0;
                 int quiet = idle ? Math.min(5, state.path("idle").asInt() + 1) : 0;
                 long delay = more ? 5 : Math.min(600, 20L << quiet);
