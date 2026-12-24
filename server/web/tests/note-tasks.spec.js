@@ -52,11 +52,76 @@ test('a task completed in another client retains an unsaved note draft for expli
   expect(await(await api('GET','/notes/entries/'+entry.id+'/content')).text()).toBe(original.replace('[ ]','[x]'));expect((await tasks(api)).find(value=>value.id===task.id).status).toBe('COMPLETED');
 });
 
+async function interruptedChecklist(page,request){
+  const api=await setup(page,request),entry=await create(api,'Uncertain.md','Before\n');
+  await open(page,'Uncertain.md');
+  const endpoint='**/api/v1/notes/entries/'+entry.id,source=await notesSource(page),draft='- [ ] Created once\n';
+  let writes=0,reads=0;
+  await page.route(endpoint+'/content',async route=>{
+    if(route.request().method()==='PUT'){
+      if(++writes===1){await route.fetch();return route.abort('internetdisconnected');}
+    }else if(route.request().method()==='GET')reads++;
+    return route.continue();
+  });
+  await source.fill(draft);await saveMarkdown(page.locator('#notes-panel'),{wait:false});
+  await expect.poll(()=>tasks(api)).toHaveLength(1);
+  const task=(await tasks(api))[0],footer=page.locator('.notes-footer');
+  const check=footer.getByRole('button',{name:'Check saved result',exact:true});
+  await expect(check).toBeEnabled();
+  return {api,task,source,draft,check,status:footer.getByRole('status'),writes:()=>writes,reads:()=>reads,endpoint};
+}
+
 test('an uncertain note save is reconciled without creating duplicate ordinary tasks',async({page,request})=>{
-  const api=await setup(page,request);const entry=await create(api,'Uncertain.md','Before\n');await open(page,'Uncertain.md');const endpoint='**/api/v1/notes/entries/'+entry.id+'/content';let dropped=false,writes=0;
-  await page.route(endpoint,async route=>{if(route.request().method()==='PUT')writes++;if(route.request().method()==='PUT'&&!dropped){dropped=true;await route.fetch();return route.abort('internetdisconnected');}return route.continue();});
-  await(await notesSource(page)).fill('- [ ] Created once\n');await saveMarkdown(page.locator('#notes-panel'),{wait:false});await expect.poll(async()=>await tasks(api)).toHaveLength(1);const task=(await tasks(api))[0];await page.unroute(endpoint);await page.locator('.notes-footer').getByRole('button',{name:'Check saved result',exact:true}).click();await expect(page.locator('.notes-footer > [role=status]')).toHaveText('Saved');expect(writes).toBe(1);expect((await tasks(api)).map(value=>value.id)).toEqual([task.id]);
+  const {api,task,check,status,writes}=await interruptedChecklist(page,request);
+  await check.click();await expect(status).toHaveText('Saved');expect(writes()).toBe(1);expect((await tasks(api)).map(value=>value.id)).toEqual([task.id]);
   await page.reload();await open(page,'Uncertain.md');await expect(checkbox(page,'Created once')).not.toBeChecked();expect((await tasks(api)).map(value=>value.id)).toEqual([task.id]);
+});
+
+test('an uncertain note save can be checked again after a failed metadata read',async({page,request})=>{
+  const {api,task,source,draft,check,status,writes,reads,endpoint}=await interruptedChecklist(page,request);
+  let failed=false;
+  await page.route(endpoint,route=>{
+    if(!failed&&reads()===1){failed=true;return route.fulfill({status:503,json:{code:'UNAVAILABLE'}});}
+    return route.continue();
+  });
+  await check.click();await expect.poll(()=>failed).toBe(true);
+  await expect(check).toBeEnabled();await expect(source).toHaveValue(draft);
+  await expect(status).toHaveText('Save unconfirmed');
+  await expect(page.locator('#notes-panel > .alert')).toContainText('Check saved result');
+  await captureScreenshot(page,{path:'test-results/checklist-check-again.png'});
+  await check.click();await expect(status).toHaveText('Saved');await expect(check).toBeHidden();
+  await expect(source).toHaveValue(draft);expect(writes()).toBe(1);expect(reads()).toBe(2);
+  expect((await tasks(api)).map(value=>value.id)).toEqual([task.id]);
+  await captureScreenshot(page,{path:'test-results/checklist-confirmed.png'});
+});
+
+test('a peer edit between the two save checks keeps the draft and requires review',async({page,request})=>{
+  const {api,task,source,draft,check,status,writes,reads,endpoint}=await interruptedChecklist(page,request);
+  let changed=false;
+  await page.route(endpoint,async route=>{
+    if(!changed&&reads()===1){changed=true;await complete(api,task.id,true);}
+    return route.continue();
+  });
+  await check.click();await expect.poll(()=>changed).toBe(true);
+  await expect(check).toBeHidden();await expect(status).toContainText('Reload to review');
+  await expect(source).toHaveValue(draft);expect(writes()).toBe(1);
+  expect((await tasks(api)).map(value=>[value.id,value.status])).toEqual([[task.id,'COMPLETED']]);
+});
+
+test('a failed note upload only retries once the original version is confirmed',async({page,request})=>{
+  const api=await setup(page,request),entry=await create(api,'Offline.md','Before\n');
+  await open(page,'Offline.md');const source=await notesSource(page),footer=page.locator('.notes-footer');
+  const requests=[];
+  await page.route('**/api/v1/notes/entries/'+entry.id+'/content',route=>{
+    requests.push(route.request().method());
+    return requests.length===1?route.abort('internetdisconnected'):route.continue();
+  });
+  await source.fill('- [ ] Send once\n');await saveMarkdown(page.locator('#notes-panel'),{wait:false});
+  await expect(footer.getByRole('status')).toHaveText('Save unconfirmed');
+  expect(requests).toEqual(['PUT']);expect(await tasks(api)).toHaveLength(0);
+  await footer.getByRole('button',{name:'Check saved result',exact:true}).click();
+  await expect(footer.getByRole('status')).toHaveText('Saved');
+  expect(requests).toEqual(['PUT','GET','PUT']);expect(await tasks(api)).toHaveLength(1);
 });
 
 test('Today and weekly Markdown writers create the same ordinary tasks and reopen their checkboxes',async({page,request})=>{

@@ -233,7 +233,11 @@ export class NotesView {
     const write=!!this.session&&this.writable&&!this.busy&&!this.stale;this.markdown.setReadOnly(!write||!this.note||this.binary||this.note.deleted);
     const titled=!!this.note&&this.note.kind==='MARKDOWN'&&!this.note.deleted;
     this.titleInput.hidden=!titled;this.titleInput.readOnly=!write;this.titleText.classList.toggle('visually-hidden',titled);
-    this.newNote.disabled=this.newFolder.disabled=!write||!!this.showTrash;this.retrySave.hidden=!this.saveFailed||!this.note||this.note.deleted;this.retrySave.textContent=t(this.uncertain?'journal.check_result':'journal.retry_save');this.retrySave.disabled=!!this.busy||!!this.saving||!this.writable||this.stale&&!this.uncertain;
+    this.newNote.disabled=this.newFolder.disabled=!write||!!this.showTrash;
+    this.retrySave.hidden=!this.saveFailed||!this.note||this.note.deleted;
+    const retryLabel=t(this.uncertain?'journal.check_result':'journal.retry_save');
+    if(this.retrySave.textContent!==retryLabel)this.retrySave.textContent=retryLabel;
+    this.retrySave.disabled=!!this.busy||!!this.saving||!this.writable||this.stale&&!this.uncertain;
     this.rename.disabled=this.remove.disabled=!write||this.saving||!this.note||this.note.deleted;this.recover.hidden=!this.note?.deleted;this.recover.disabled=!write;
     this.reloadNote.disabled=!this.note||this.busy||this.saving;this.apply.disabled=this.cancel.disabled=!!this.busy;
     this.sortButton.disabled=!this.session||this.busy;
@@ -247,7 +251,7 @@ export class NotesView {
     const host=this.markdown.root.hidden?this.fileTools:this.markdown.toolbar;if(this.markdown.actionsTrigger.parentElement!==host)host.append(this.markdown.actionsTrigger);
     if(this.documentTitle.previousElementSibling!==host)host.after(this.documentTitle);
     this.markdown.resourceTools.hidden=this.markdown.root.hidden;this.markdown.historyButton.hidden=this.markdown.root.hidden;this.documentTools.hidden=!this.note;this.fileTools.hidden=!this.note||host!==this.fileTools;this.markdown.syncActions();this.contents.update();
-    if(!this.note)this.status.textContent='';else if(this.titleSaving)this.status.textContent=t('journal.saving');else if(!this.busy)this.status.textContent=this.saving?t('journal.saving'):this.stale?t('notes.stale'):this.dirty()||this.titleDirty()?t('journal.unsaved'):t('journal.saved');
+    if(!this.note)this.status.textContent='';else if(this.titleSaving)this.status.textContent=t('journal.saving');else if(!this.busy)this.status.textContent=this.saving?t('journal.saving'):this.uncertain?t('notes.save_unconfirmed'):this.stale?t('notes.stale'):this.dirty()||this.titleDirty()?t('journal.unsaved'):t('journal.saved');
     this.timestamps.hidden=!this.note;
     this.documentPath.textContent=this.note?.path||'';this.documentPath.title=this.note?t('notes.path')+': '+this.note.path:'';
     for(const [field,time]of Object.entries(this.savedDates)){
@@ -268,7 +272,7 @@ export class NotesView {
     }catch(error){if(session===this.session&&note===this.note)this.fail(error);}
     if(session===this.session)document.dispatchEvent(new CustomEvent('timekeeper:notes-changed'));
   }
-  fail(error){this.error.hidden=false;this.error.textContent=error.uncertain?t('notes.uncertain'):error.message;if(error.status===401)this.callbacks.onUnauthorized?.(error);}
+  fail(error){this.error.hidden=false;this.error.textContent=error.uncertain?t(this.uncertain?'notes.check_save':'notes.uncertain'):error.message;if(error.status===401)this.callbacks.onUnauthorized?.(error);}
   sortState(){
     const order=noteSortOrders.find(value=>value.value===this.sortOrder);this.sortButton.replaceChildren(icon(order.icon));this.sortButton.title=t('notes.sort')+' · '+t(order.label);this.sortButton.setAttribute('aria-description',t(order.label));
     for(const choice of this.sortMenu.children)choice.setAttribute('aria-checked',String(choice.dataset.sort===this.sortOrder));
@@ -313,7 +317,14 @@ export class NotesView {
       if(this.showTrash){const listed=await this.list({query:'',trash:true},session,snapshot,current);if(!listed)return;const rows=listed.filter(entry=>notesEntryVisible(entry,this.info.settings));children.set('search',rows);for(const row of rows)entries.set(row.id,row);}
       else{const pending=[this.info.rootId];while(pending.length){const parent=pending.shift(),listed=await this.list({parentId:parent},session,snapshot,current);if(!listed)return;const rows=listed.filter(entry=>notesEntryVisible(entry,this.info.settings));children.set(parent,rows);for(const row of rows){entries.set(row.id,row);if(row.kind==='FOLDER'&&(expandAll||expanded.has(row.id))){expanded.add(row.id);pending.push(row.id);}}}}
       if(session!==this.session||current!==this.loadGeneration)return;this.expanded=expanded;this.children=children;this.entries=entries;this.paint();if(!this.stale&&!this.moveFailed&&!this.titleDirty())this.error.hidden=true;
-      if(this.note&&!this.saving){const inspected=this.note;const reply=await session.request('/notes/entries/'+inspected.id);if(session!==this.session||current!==this.loadGeneration)return;if(this.note!==inspected||this.saving)return;if(reply.data.etag!==this.note.etag){this.stale=true;this.error.textContent=t('notes.stale');this.error.hidden=false;}else{this.note={...reply.data};this.updateTitle();}this.markdown.bookmark?.refresh();}
+      // A changed version may be our own write. Only the explicit readback can resolve it.
+      if(this.note&&!this.saving&&!this.uncertain){
+        const inspected=this.note,reply=await session.request('/notes/entries/'+inspected.id);
+        if(session!==this.session||current!==this.loadGeneration||this.note!==inspected||this.saving||this.uncertain)return;
+        if(reply.data.etag!==this.note.etag){this.stale=true;this.error.textContent=t('notes.stale');this.error.hidden=false;}
+        else{this.note={...reply.data};this.updateTitle();}
+        this.markdown.bookmark?.refresh();
+      }
     }catch(error){if(session===this.session&&current===this.loadGeneration){if(error.status===412&&retry===0){await this.reload(1);return;}this.fail(error);}}
     finally{if(session===this.session&&current===this.loadGeneration){this.loading=false;this.expandAllRequested=false;this.controls();}}
   }
@@ -377,10 +388,22 @@ export class NotesView {
     this.saving=true;this.controls();
     try{
       const reply=await session.request('/notes/entries/'+sent.id+'/content',{binary:'application/octet-stream'});const text=textDecoder.decode(await reply.data.arrayBuffer());if(session!==this.session||current!==this.generation)return false;
-      this.uncertain=null;if(reply.etag===sent.etag){this.stale=false;this.saveFailed=false;this.error.hidden=true;return true;}if(text!==sent.body){this.stale=true;this.error.textContent=t('notes.stale');return false;}
-      const metadata=await session.request('/notes/entries/'+sent.id);if(session!==this.session||current!==this.generation)return false;
-      if(metadata.data.etag!==reply.etag){this.stale=true;this.error.textContent=t('notes.stale');return false;}
-      this.note=metadata.data;this.original=sent.body;this.stale=false;this.saveFailed=false;this.error.hidden=true;this.callbacks.onChanged?.();return true;
+      const unchanged=reply.etag===sent.etag;
+      let saved;
+      if(!unchanged&&text===sent.body){
+        // Keep the pending write if metadata cannot be read. Retrying must only repeat the reads.
+        const metadata=await session.request('/notes/entries/'+sent.id);
+        if(session!==this.session||current!==this.generation)return false;
+        saved=metadata.data;
+      }
+      this.uncertain=null;
+      if(!reply.etag||(unchanged?text!==this.original:saved?.etag!==reply.etag)){
+        this.stale=true;this.error.textContent=t('notes.stale');this.error.hidden=false;return false;
+      }
+      if(saved){this.note=saved;this.original=sent.body;}
+      this.stale=false;this.saveFailed=false;this.error.hidden=true;
+      if(saved)this.callbacks.onChanged?.();
+      return true;
     }catch(error){if(session===this.session&&current===this.generation)this.fail(error);return false;}
     finally{if(session===this.session&&current===this.generation){this.saving=false;this.controls();if(!this.stale&&this.dirty())this.autosave.changed();}}
   }
