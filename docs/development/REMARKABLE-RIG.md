@@ -290,6 +290,15 @@ The [comparison contract](../architecture/REMARKABLE.md#comparing-exports)
 describes what is checked. A passing comparison cannot establish that
 the tablet accepted an import or that ink stayed aligned after reflow.
 
+For a [handwriting-only notebook](REMARKABLE-DEVICE.md#compare-a-separate-handwriting-only-notebook),
+use `--ink-only` without Markdown options. The baseline must render at
+least one visible stroke. Typed text or a placed image in any export
+blocks this comparison. The checker reports visible strokes and native
+records separately. Only unchanged notebook members pass. Changed
+members require review, even when erasure restores the original preview.
+The rehearsal with `--exports` checks those cases in temporary storage.
+The two import candidates stay the same.
+
 ### Test edits on a mixed page
 
 The rehearsal with `--exports` also checks two offline edits using the

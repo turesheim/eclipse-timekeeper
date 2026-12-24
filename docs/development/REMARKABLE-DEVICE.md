@@ -103,3 +103,22 @@ Repeat with a placed image. Move it, resize it and remove it in separate
 steps, retaining each export. Confirm the other image and the typed
 Markdown remain editable. Record placement, cropping, nearby ink and any
 unexpected changes after reopening. Stop the case if a change is unsafe.
+
+## Compare a separate handwriting-only notebook
+
+Use a disposable drawing that has at least one visible pen stroke,
+no typed text and no placed images. Keep a baseline and one export
+after each operation. Set `observed` to that separate directory.
+
+```sh
+observed=/path/to/pen-observations
+python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
+  --ink-only "$observed/baseline.rmdoc" "$observed/added.rmdoc" \
+  "$observed/moved.rmdoc" "$observed/erased.rmdoc"
+```
+
+Compare the number of visible strokes to what you saw after reopening.
+A move can leave that number unchanged. REVIEW is expected after a pen
+edit, even when erasing the new mark restores every pixel of the first
+preview. The native history can still differ. Use the earlier text
+checks for mixed pages.

@@ -159,6 +159,61 @@ def check_sequence(classes, directory, scratch):
     check_image_changes(classes, exports[-1], expected, scratch)
 
 
+def ink_fixture(directory):
+    import rmscene as rm
+    from probe import encode, mixed_scene, pen_edits
+
+    # Start with the check mark alone, so new strokes refer to it rather than a removed image.
+    blocks = [b for b in rm.read_blocks(BytesIO(mixed_scene(''))) if not isinstance(b, rm.RootTextBlock)]
+    info, = (b for b in blocks if isinstance(b, rm.PageInfoBlock))
+    info.text_chars_count = info.text_lines_count = 0
+    drawing = directory / 'ink'
+    drawing.mkdir()
+    original = encode(blocks)
+    (drawing / 'original.rm').write_bytes(original)
+    pen_edits(drawing, original)
+    cleared = list(rm.read_blocks(BytesIO((drawing / 'pen-erased.rm').read_bytes())))
+    last, = (b for b in cleared if isinstance(b, rm.SceneLineItemBlock) and b.item.value is not None)
+    last.item = replace(last.item, deleted_length=1, value=None)
+    (drawing / 'cleared.rm').write_bytes(encode(cleared))
+    with ZipFile(directory / 'original.rmdoc') as template:
+        page, = (name for name in template.namelist() if name.endswith('.rm'))
+        files = {name: template.read(name) for name in template.namelist()
+                 if name.endswith(('.metadata', '.content', '.pagedata'))}
+    exports = []
+    for stage in ('original', 'pen-added', 'pen-moved', 'pen-erased', 'cleared'):
+        exports.append(drawing / f'{stage}.rmdoc')
+        with ZipFile(exports[-1], 'x') as target:
+            for name, content in files.items():
+                target.writestr(name, content)
+            target.writestr(page, (drawing / f'{stage}.rm').read_bytes())
+    return exports
+
+
+def check_ink(classes, directory):
+    exports = ink_fixture(directory)
+    if compare(classes, [exports[0], exports[0]], ink_only=True, quiet=True) != 0:
+        raise ValueError('An unchanged ink page should pass')
+    report = StringIO()
+    with redirect_stdout(report):
+        result = compare(classes, exports, ink_only=True)
+    expected = ['Step 1. Visible strokes before 1. After 2.', 'Step 2. Visible strokes before 2. After 2.',
+                'Step 3. Visible strokes before 2. After 1.', 'Step 4. Visible strokes before 1. After 0.']
+    if result != 2 or [line for line in report.getvalue().splitlines() if line.startswith('Step ')] != expected:
+        raise ValueError('Missing ink movement, erasure or review')
+    # After removing the arrow the image looks identical, but the new deletion records remain.
+    report = StringIO()
+    with redirect_stdout(report):
+        result = compare(classes, [exports[0], exports[3]], ink_only=True)
+    if result != 2 or 'Pages with changed previews 0. Pages with other scene changes 1.' not in report.getvalue():
+        raise ValueError('The same preview hid a changed pen history')
+    if compare(classes, [exports[0], directory / 'original.rmdoc'], ink_only=True, quiet=True) != 1:
+        raise ValueError('Accepted mixed content as ink alone')
+    if compare(classes, [exports[-1], exports[0]], ink_only=True, quiet=True) != 1:
+        raise ValueError('Accepted an empty baseline without a visible stroke')
+    print('PASS ink-only movement, erasure and changed history with an identical preview')
+
+
 def check_mixed(classes, scratch, images, output):
     # Give each set its own document and page. Never reuse the persistent rig's notebook identity.
     directory = fixture(scratch, images.resolve(), fresh=True)
@@ -175,6 +230,7 @@ def check_mixed(classes, scratch, images, output):
     if compare(classes, exports, output / 'original.md', steps=steps) != 0:
         raise ValueError('Could not verify the mixed notebook and both image placements')
     check_mixed_edits(classes, exports[0])
+    check_ink(classes, directory)
     print('PASS mixed notebook, two successive prose edits, ink and placed images')
 
 
