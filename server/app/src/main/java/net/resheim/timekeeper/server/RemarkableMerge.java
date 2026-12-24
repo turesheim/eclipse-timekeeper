@@ -54,8 +54,7 @@ final class RemarkableMerge {
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
             }
-            if (!copy.inkOnly() && !RemarkableImages.references(note, copy.typed(copy.source()))
-                    .equals(RemarkableImages.references(note, merged))) return review(Issue.LAYOUT);
+            if (!copy.inkOnly() && !RemarkableImages.preservesReferences(note, copy, merged)) return review(Issue.LAYOUT);
             RemarkableIllustrations.Refresh graphics = null;
             if (!copy.figures().isEmpty() || !attachments.isEmpty()) {
                 graphics = RemarkableIllustrations.refresh(note, copy, change == null ? remote : change, merged, attachments);

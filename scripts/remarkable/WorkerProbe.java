@@ -312,6 +312,21 @@ final class WorkerProbe implements AutoCloseable {
         check(writer.mutations == sent + 2, "Repeat pass published or duplicated the photo");
         System.out.println("PASS worker table, original photo, flowchart, prose edit and stable cloud members");
 
+        String inserted = updated.replace("# Journey", "# Journey\nBring a map");
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, inserted.getBytes(UTF_8)));
+        pass(false, "ATTENTION");
+        pass(true, "ATTENTION");
+        var shifted = RemarkableLibrary.open(peer);
+        var moved = shifted.download(id, shifted.metadata(id).revision());
+        check(writer.mutations == sent + 3 && shifted.root().generation() == latest.root().generation() + 1
+                && moved.memberNames().equals(edited.memberNames()), "Unexpected publication after insertion");
+        RemarkableText.read(moved).bind(identity, inserted.getBytes(UTF_8));
+        for (var name : edited.memberNames()) {
+            if (!name.equals(id + "/" + edited.pages().getFirst().id() + ".rm"))
+                check(edited.member(name).equals(moved.member(name)), "Insertion changed a graphic or native layout");
+        }
+        System.out.println("PASS one insertion preserved all three native graphics and original file identities");
+
         // Change one swatch in the synthetic banner independently of the Markdown.
         var image = ImageIO.read(new ByteArrayInputStream(photo));
         for (int y = 0; y < image.getHeight() / 4; y++)
@@ -325,25 +340,42 @@ final class WorkerProbe implements AutoCloseable {
         pass(true, "ATTENTION");
         var refreshed = RemarkableLibrary.open(peer);
         var result = refreshed.download(id, refreshed.metadata(id).revision());
-        check(writer.mutations == sent + 3 && refreshed.root().generation() == latest.root().generation() + 1
-                && refreshed.entries().size() == latest.entries().size()
+        check(writer.mutations == sent + 4 && refreshed.root().generation() == shifted.root().generation() + 1
+                && refreshed.entries().size() == shifted.entries().size()
                 && refreshed.entries().entrySet().containsAll(previous.entrySet()), "Unexpected image publication");
-        check(edited.pages().equals(result.pages()) && edited.memberNames().equals(result.memberNames()),
+        check(moved.pages().equals(result.pages()) && moved.memberNames().equals(result.memberNames()),
                 "Changed page, placement or file identity");
-        for (var name : edited.memberNames()) {
-            var expected = name.equals(attachment.member()) ? java.nio.ByteBuffer.wrap(replacement) : edited.member(name);
+        for (var name : moved.memberNames()) {
+            var expected = name.equals(attachment.member()) ? java.nio.ByteBuffer.wrap(replacement) : moved.member(name);
             check(expected.equals(result.member(name)), "Incorrect member after photo refresh");
         }
-        check(Arrays.equals(updated.getBytes(UTF_8), store.transaction(OWNER, () -> vault.read(vault.get(path)))),
+        check(Arrays.equals(inserted.getBytes(UTF_8), store.transaction(OWNER, () -> vault.read(vault.get(path)))),
                 "Attachment edit rewrote Markdown");
         var output = Path.of("/desktop-fixture");
         if (Files.isDirectory(output)) {
-            Files.write(output.resolve("photo-before.png"), RemarkableReview.bytes(edited.member(attachment.member())),
+            Files.write(output.resolve("photo-before.png"), RemarkableReview.bytes(moved.member(attachment.member())),
                     StandardOpenOption.CREATE_NEW);
             Files.write(output.resolve("photo-after.png"), RemarkableReview.bytes(result.member(attachment.member())),
                     StandardOpenOption.CREATE_NEW);
         }
         System.out.println("PASS one new PNG, original placement, unchanged Markdown and all other members, no echo");
+        byte[] both = inserted.replace("Bring a map", "Bring a map\nBring water").getBytes(UTF_8);
+        store.transaction(OWNER, () -> {
+            vault.put(path, vault.tag(vault.get(path)), false, both);
+            return vault.put(file, vault.tag(vault.get(file)), false, photo);
+        });
+        pass(false, "ATTENTION");
+        pass(true, "ATTENTION");
+        var combined = RemarkableLibrary.open(peer);
+        var restored = combined.download(id, combined.metadata(id).revision());
+        check(writer.mutations == sent + 5 && combined.root().generation() == refreshed.root().generation() + 1
+                && restored.memberNames().equals(book.memberNames()), "Expected exactly one combined publication");
+        RemarkableText.read(restored).bind(identity, both);
+        for (var name : book.memberNames()) {
+            if (!name.equals(id + "/" + book.pages().getFirst().id() + ".rm"))
+                check(book.member(name).equals(restored.member(name)), "Original picture or placement was lost");
+        }
+        System.out.println("PASS one root update for simultaneous paragraph insertion and original PNG restoration");
     }
 
     static void run(Device device, Device other) throws Exception {
