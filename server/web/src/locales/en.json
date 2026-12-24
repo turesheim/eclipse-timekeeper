@@ -686,6 +686,8 @@
   "ui.make_time_count": "Make time count.",
   "ui.track_work_and_manage_your_projects_in_the_browser": "Track work and manage your projects in the browser.",
   "ui.sign_in_method": "Sign-in method",
+  "ui.session_use_https": "Your session could not be restored. Open Dagsverk over HTTPS so your browser can send the secure session cookie, then sign in again.",
+  "ui.session_cookie_required": "Your session could not be restored. Please sign in again. Dagsverk needs your browser to return a secure session cookie.",
   "ui.username_and_password": "Username and password",
   "ui.first_administrator_setup": "First administrator setup",
   "ui.recover_account": "Recover account",
