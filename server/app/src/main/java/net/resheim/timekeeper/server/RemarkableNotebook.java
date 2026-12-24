@@ -10,9 +10,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.StreamReadConstraints;
@@ -20,7 +23,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** Immutable read-only view of a staged format-2 notebook. Never rebuild a ZIP from this index. */
+/** Immutable format-2 notebook. Retain the exact input ZIP independently of any proposed replacement. */
 final class RemarkableNotebook {
     private static final int MIB = 1024 * 1024;
     private static final int MAX_PACKED = 64 * MIB;
@@ -58,6 +61,45 @@ final class RemarkableNotebook {
         byte[] data = members.get(name);
         if (data == null) throw new IllegalArgumentException("Unknown notebook member");
         return ByteBuffer.wrap(data).asReadOnlyBuffer();
+    }
+
+    /** Repackage one validated page in private staging. Preserve every other member, including unknown files. */
+    RemarkableNotebook replacePage(UUID page, byte[] replacement) throws IOException {
+        String target = document + "/" + page + ".rm";
+        require(pages.stream().anyMatch(p -> p.id().equals(page)) && replacement.length <= 32 * MIB);
+        var candidate = new HashMap<>(members);
+        candidate.put(target, replacement);
+        var result = assemble(candidate);
+        require(result.document.equals(document) && pages.equals(result.pages));
+        return result;
+    }
+
+    /** Only for generated or previously validated members. Read the complete candidate back before use. */
+    static RemarkableNotebook assemble(Map<String, byte[]> members) throws IOException {
+        require(members.size() <= MAX_MEMBERS);
+        int remaining = MAX_EXPANDED;
+        Path staged = Files.createTempFile("dagsverk-native-", ".rmdoc");
+        try {
+            try (var out = new ZipOutputStream(Files.newOutputStream(staged))) {
+                for (var member : new TreeMap<>(members).entrySet()) {
+                    require(member.getValue().length <= Math.min(remaining, 32 * MIB));
+                    remaining -= member.getValue().length;
+                    var entry = new ZipEntry(member.getKey());
+                    entry.setTimeLocal(java.time.LocalDateTime.of(2000, 1, 1, 0, 0));
+                    out.putNextEntry(entry);
+                    out.write(member.getValue());
+                    out.closeEntry();
+                    require(Files.size(staged) <= MAX_PACKED);
+                }
+            }
+            var result = read(staged);
+            require(members.keySet().equals(result.members.keySet()));
+            for (var entry : members.entrySet())
+                require(java.util.Arrays.equals(entry.getValue(), result.members.get(entry.getKey())));
+            return result;
+        } finally {
+            Files.deleteIfExists(staged);
+        }
     }
 
     /** Caller supplies a private, completed download. No paths from the notebook reach the filesystem. */

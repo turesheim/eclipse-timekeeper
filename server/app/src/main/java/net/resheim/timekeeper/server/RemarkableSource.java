@@ -71,6 +71,11 @@ final class RemarkableSource {
         return new Baseline(1, identity, JournalMarkdown.hash(source), spans);
     }
 
+    static String literalBody(Identity identity, byte[] source) {
+        int offset = bodyStart(identity, source);
+        return new String(source, offset, source.length - offset, UTF_8).replace("\r\n", "\n");
+    }
+
     private static int bodyStart(Identity identity, byte[] source) {
         try {
             String text = UTF_8.newDecoder().decode(ByteBuffer.wrap(source)).toString();
