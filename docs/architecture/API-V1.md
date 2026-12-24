@@ -1324,6 +1324,28 @@ visible while paused. An explicit opt-in follows a valid move, while an
 inherited selection changes with the parent. Saving, pausing and removing
 rules leave both copies intact. `automaticWrites` stays false.
 
+### Notebook comparison
+
+`GET /remarkable/reviews/{entryId}` returns the authenticated owner's
+held comparison. Page numbers start at zero. Use the first response's
+ETag in `If-Match` for later pages, native downloads and resolution.
+If a request returns 412, retain any draft, read the first page again
+and use the fresh validator to reopen the previous page if it still exists.
+
+`originalLayout` and `cloudLayout` contain bounded PNG previews.
+The optional `localLayout` appears on pages mapped to a Dagsverk graphic.
+Its single preview shows the current linked image, table or flowchart
+without applying notebook annotations. An unverified source returns
+`unavailable: true` and an empty panel list. The original and cloud
+previews remain independent. Clients can omit the local column when
+the field is absent.
+
+`GET /remarkable/reviews/{entryId}/archive?copy=retained` downloads
+the native notebook recorded at conflict time. The other copy values
+are `base` and `cloud`. `PUT /remarkable/reviews/{entryId}` requires write
+access and the current comparison. The [resolution rules](REMARKABLE.md#comparing-a-held-notebook)
+describe which choices preserve each version.
+
 ## Notes collection API (schema 10)
 
 Notes entry metadata includes an optional read-only `title`: the filename without

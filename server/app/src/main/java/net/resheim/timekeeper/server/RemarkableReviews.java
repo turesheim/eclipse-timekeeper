@@ -8,10 +8,13 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import net.resheim.timekeeper.server.RemarkableConnections.Binding;
+import net.resheim.timekeeper.server.RemarkableImages.Dependency;
+import net.resheim.timekeeper.server.RemarkableImages.Picture;
 import net.resheim.timekeeper.server.RemarkableInventory.Location;
 import net.resheim.timekeeper.server.RemarkableInventory.Place;
 import net.resheim.timekeeper.server.RemarkableReview.Decision;
@@ -100,8 +103,17 @@ final class RemarkableReviews {
         current(snapshot.note.entry(), snapshot.validator);
     }
 
+    /** Load only an established attachment for the requested page inside a fresh authenticated transaction. */
+    Optional<Picture> picture(Snapshot snapshot, Dependency image) {
+        if (!store.owner().equals(snapshot.note.owner())) throw stale();
+        var current = current(snapshot.note.entry(), snapshot.validator);
+        if (!RemarkableImages.tracked(current.work).contains(image)) return Optional.empty();
+        return RemarkableImages.recapture(store, limits, current.scope, current.entry, List.of(image.link()), List.of(image))
+                .map(List::getFirst);
+    }
+
     /** Validate authority before every request. Compare the current cloud copy without replacing the retained pair. */
-    View observe(Snapshot snapshot, Exchange exchange, Runnable check) {
+    View observe(Snapshot snapshot, Exchange exchange, Runnable check, Function<Dependency, Optional<Picture>> attachment) {
         if (store.currentConnection() != null) throw new IllegalStateException("Review requires an independent transaction");
         try {
             var base = snapshot.base.open();
@@ -132,7 +144,8 @@ final class RemarkableReviews {
             }
             var validator = etag(object().put("snapshot", snapshot.validator).put("revision", revision)
                     .put("online", library != null));
-            var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator, library != null);
+            var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator,
+                    library != null, attachment);
             return new View(snapshot, review, library, revision);
         } catch (IOException corrupt) {
             throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");

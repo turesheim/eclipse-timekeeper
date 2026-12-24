@@ -172,14 +172,7 @@ final class RemarkableWork {
         if (previous.isEmpty()) return Optional.empty();
         return checked(lease, true, current -> {
             if (!MAPPER.valueToTree(previous).equals(current.state.get("images"))) return Optional.empty();
-            try {
-                return RemarkableImages.capture(store, limits, current.scope, current.entry, links, previous);
-            } catch (ApiFailure failure) {
-                // Missing, ambiguous or oversized dependencies keep the old native version for review.
-                if (failure.status == 404 || failure.status == 409 || failure.status == 413 || failure.status == 422)
-                    return Optional.empty();
-                throw failure;
-            }
+            return RemarkableImages.recapture(store, limits, current.scope, current.entry, links, previous);
         });
     }
 

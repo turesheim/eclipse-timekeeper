@@ -449,7 +449,7 @@ test('paused selection and an unsaved Notes choice cannot start a pass', async (
   expect(paused.changes).toEqual([]);
 });
 
-async function reviewFixture(page, {failure,layout = false,offline = false} = {}) {
+async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false} = {}) {
   const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
   const {first} = await progressFixture(page);
   const path = '/api/v1/remarkable/reviews/' + first.entryId;
@@ -500,6 +500,7 @@ async function reviewFixture(page, {failure,layout = false,offline = false} = {}
       local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
       cloud:'# Workshop\nMeet at ' + (version === 1 ? '14:00' : '16:00') + '\n- [ ] Bring plans',
       canUseLocal:!layout && !offline,canUseCloud:!offline,online:!offline,updated:version > 1,page:index,
+      localLayout:graphic && index === 1 ? {...panels,unavailable:version > 1,panels:version > 1 ? [] : [panel]} : undefined,
       originalLayout:panels,cloudLayout:layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels});
   });
   const account = await open(page);
@@ -567,6 +568,31 @@ test('unsafe reflow keeps the original notebook and offers a separate file on na
   await captureScreenshot(page,{path:'test-results/remarkable-layout-narrow.png',fullPage:true});
   await card.getByRole('button',{name:'Lagre en egen kopi'}).click();
   await expect(card.getByRole('status')).toContainText('Workshop (reMarkable).rmdoc');
+  expect(calls).toEqual([{choice:'BOTH'}]);
+});
+
+test('a stale graphic choice reopens the same page and flags an unavailable local image', async ({page,request}) => {
+  await login(page,request,{language:'nb-NO'});
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{layout:true,graphic:true,failure:'stale'});
+  await card.getByRole('button',{name:'Neste side'}).press('Enter');
+  const local = card.getByRole('img',{name:'Grafikk fra det gjeldende notatet for side 2'});
+  await expect(local).toBeVisible();
+  await local.evaluate(img=>img.decode());
+  await expect(card.getByRole('heading',{name:'Gjeldende grafikk i Dagsverk'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await local.evaluate(img=>img.scrollIntoView({block:'center',behavior:'instant'}));
+  await captureScreenshot(page,{path:'test-results/remarkable-local-graphic.png',fullPage:true});
+  const keep = card.getByRole('radio',{name:'Behold begge og stopp synkroniseringen av dette notatet'});
+  await keep.press('Space');
+  await card.getByRole('button',{name:'Lagre en egen kopi'}).press('Enter');
+  await expect(card.getByRole('alert')).toContainText('den nyeste grafikken');
+  await expect(local).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Forrige side'})).toBeVisible();
+  await expect(card).toContainText('Sjekk notatet og vedleggene i Dagsverk');
+  await expect(keep).not.toBeChecked();
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   expect(calls).toEqual([{choice:'BOTH'}]);
 });
 
