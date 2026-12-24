@@ -45,7 +45,8 @@ final class VaultState {
     }
     void resetForImport(){
         var current=get();
-        persist(current,current.deepCopy().put("totalBytes",current.path("nativeBytes").asLong())
+        // Fence background work for the previous contents while preserving the collection's client identity.
+        persist(current,current.deepCopy().put("importGeneration",UUID.randomUUID().toString()).put("totalBytes",current.path("nativeBytes").asLong())
                 .put("entries",0).put("initialized",false).put("assetsLayoutReviewed",false));
         new NotesSearchChanges(store).reset();
     }

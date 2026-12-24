@@ -38327,6 +38327,30 @@
           }
         }
       },
+      "AccountArchiveRemarkableFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^vault/remarkable/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/(notebook\\.rmdoc|source\\.md|spans\\.json|mapping\\.json|selection\\.json)$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 67108864
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
       "AccountArchiveVault": {
         "type": "object",
         "additionalProperties": false,
@@ -38399,6 +38423,15 @@
             "items": {
               "$ref": "#/components/schemas/AccountArchiveVaultEntry"
             }
+          },
+          "remarkable": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 250000,
+            "items": {
+              "$ref": "#/components/schemas/AccountArchiveRemarkableFile"
+            },
+            "description": "Private native recovery files. Import stores them as data, without activating selections, identities or network requests."
           },
           "files": {
             "type": "array",
