@@ -375,6 +375,26 @@ changed both the placement and the crop. Replacing the image item with
 a deletion left both PNG files in the archive and only one live placement.
 No tablet import, live update or publication was attempted.
 
+## Provider rejection in the disposable service on 24 December 2026
+
+The [packaged application rehearsal](../development/REMARKABLE-RIG.md#exercise-the-packaged-application)
+ran with H2 and server commit `1b80cdcb` from the offline kit. The
+standalone ZIP SHA-256 was
+`416b74998793f55f0cc2c8a02bd91e75b1c51d31cf472ff42b187b903f2e7ead`.
+
+The server reused the paired device after its own restart. The rig then
+restarted rmfakecloud v0.0.34 with the same library and a fresh signing
+key. The Dagsverk encryption key stayed unchanged. The next check
+returned HTTP 409 with a reconnection requirement. The stale validator
+gave HTTP 412. A current request could not use the rejected credential.
+
+A fresh code for the same account restored the two-entry index. The
+original folder stayed paused and the other account stayed unpaired.
+Local disconnect, another pairing and the separate test with a different
+Dagsverk encryption key also passed. No production service was contacted.
+The rotation affected all clients of this disposable server. Individual
+device revocation and provider-side logout remain unverified.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

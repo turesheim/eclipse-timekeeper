@@ -1,9 +1,11 @@
 """Test setup, restart and repeated installation without touching a permanent rmfakecloud rig."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
+import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,31 @@ def service(env):
                 process.kill()
 
 
+def application(command, env, running, home):
+    """Rotate only this temporary provider's key, once, while Dagsverk is running."""
+    with socket.socket(socket.AF_UNIX) as control:
+        control.bind(str(home / 'restart.sock'))
+        control.listen(1)
+        control.settimeout(0.5)
+        with subprocess.Popen([*command, '--test-reconnect'], env=env) as check:
+            while check.poll() is None:
+                try:
+                    request, _ = control.accept()
+                except TimeoutError:
+                    continue
+                with request:
+                    running.close()
+                    key = home / '.local/share/dagsverk-rmfakecloud/jwt.key'
+                    key.write_text(secrets.token_urlsafe(48))
+                    running.enter_context(service(env))
+                    request.sendall(b'1')
+                break
+            else:
+                raise SystemExit('Application stopped before the disposable provider restart')
+            if check.wait() != 0:
+                raise SystemExit('Application check failed after the disposable provider restart')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', type=Path, required=True)
@@ -68,7 +95,8 @@ def main():
         saved = root / 'client/fixture.json'
         original = saved.read_bytes()
         subprocess.run(prepare, env=env, check=True)
-        with service(env):
+        with ExitStack() as running:
+            running.enter_context(service(env))
             subprocess.run([*probe, '--persistent'], env=env, check=True)
             if saved.read_bytes() != original:
                 raise SystemExit('Did not reuse the original device')
@@ -90,7 +118,7 @@ def main():
                     app.extend(['--postgres', args.postgres])
                 if args.instance_restore:
                     app.append('--instance-restore')
-                subprocess.run(app, env=env, check=True)
+                application(app, env, running, Path(home))
 
 
 if __name__ == '__main__':
