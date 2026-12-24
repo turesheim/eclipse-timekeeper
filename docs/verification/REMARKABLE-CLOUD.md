@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–23 December 2026
+# reMarkable cloud verification on 21–24 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -261,6 +261,58 @@ the anchor count from 11 to 12. Only the line numbers changed in
 the private graphic maps. The second notebook retained eight anchors,
 one ink and image panel and exact expected Markdown across two edits.
 These are synthetic archives. No tablet import was attempted.
+
+## Packaged Desktop and account recovery on 23–24 December 2026
+
+The [private rig](../development/REMARKABLE-RIG.md) used the server at
+`1503778d` with rmfakecloud v0.0.34 and synthetic accounts on Linux x86-64.
+The following SHA-256 values identify the two distributions.
+
+| Server profile | ZIP digest |
+| --- | --- |
+| H2 | `97d00b730a6c9f1edd7e2774d25d45bb8c679620f27a32eadf2e24f0b9e1fafa` |
+| PostgreSQL | `7dc00e48888b438e44c8baffa1ee011e4d5e047cfa0506d120e1051608adc6fc` |
+
+On 23 December, `--postgres-desktop` passed with PostgreSQL 18.7.
+It allowed a separate worker to use the same database as the running
+server. The journal scenario then passed with PostgreSQL 17.12 and H2.
+The daily note and its week retained separate bindings despite sharing
+a source ID. Two stale requests failed. The daily label, weekly merge
+and event metadata matched the expected values and exact source bytes.
+
+On H2 the harness discarded the response to a successful notebook creation
+while a separate graphic conflict was open. A reader could export the
+account but could not start an import. Import into a second account
+required the preview validator. Repeating it returned the same receipt.
+The re-export contained the exact native files, private mappings, conflict
+and pending operation. Chromium rendered the drawing and both placed
+images. The second account was unpaired and had no active selection.
+
+## Encrypted instance restore on 24 December 2026
+
+The [instance rehearsal](../development/REMARKABLE-RIG.md#restore-a-new-instance)
+passed on H2 and PostgreSQL 18.7. Each run used the corresponding
+distribution above and its own disposable service. The PostgreSQL
+source and destination ran on separate clusters.
+The synthetic administrator backed up the instance before the portable
+import. A fresh instance with separate storage accepted the encrypted
+upload. Confirmation blocked ordinary API requests until restart.
+After recovery the re-export matched the source instance byte for byte
+for all checked files. Pairing was required again. The original folder
+selection and exclusion were paused. After explicit resume in Desktop
+the isolated worker confirmed the already accepted notebook by reading
+the cloud revision. It sent no mutation. The layout conflict remained open.
+
+## Paragraph deletion in the device samples on 24 December 2026
+
+The [local comparison](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
+passed with the H2 distribution above. The three-page sample went through
+two heading edits, an insertion and an explicit deletion in order. The
+number of anchors changed from 11 to 12 and back to 11. The final Markdown
+matched the second edit byte for byte. The independent reader checked
+the two graphic pages, their image bytes, source ranges and placement.
+Substituting the older export with identical text for the deletion export
+failed. No synthetic archive was imported on a tablet.
 
 ## Provider attempt
 
