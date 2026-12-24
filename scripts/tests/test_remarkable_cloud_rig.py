@@ -117,6 +117,23 @@ class CloudRigTest(unittest.TestCase):
                     self.assertEqual(2, error.exception.code)
         self.assertFalse(self.folder.exists())
 
+    def test_instance_restore_requires_the_disposable_desktop_before_any_service_changes(self):
+        setup = self.provisioning()
+        with patch.dict(sys.modules, postgres_rig=self.load('postgres_rig')):
+            rig = self.load('check_rig')
+        app = self.application()
+        args = ['rig', '--distribution', str(self.binary), '--instance-restore']
+        for module, extra in ((setup, ['--install']), (rig, []), (app, ['--evidence', str(self.folder)])):
+            with (self.subTest(module=module.__name__), patch.object(sys, 'argv', args + extra),
+                  patch.object(sys, 'stderr'), patch.object(subprocess, 'run', side_effect=AssertionError('started'))):
+                with self.assertRaises(SystemExit) as error:
+                    module.main()
+                self.assertEqual(2, error.exception.code)
+        with patch.object(sys, 'argv', [*args, '--evidence', str(self.folder), '--desktop-fixture', str(self.folder)]):
+            with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                app.main()
+        self.assertFalse(self.folder.exists())
+
     def test_postgres_application_cannot_attach_a_worker_to_the_persistent_socket(self):
         app = self.application()
         args = ['app', '--distribution', str(self.binary), '--postgres', '/usr/lib/postgresql/18',

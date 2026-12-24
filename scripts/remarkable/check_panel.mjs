@@ -14,6 +14,10 @@ async function exercise() {
   const context = await browser.newContext({baseURL:origin, ignoreHTTPSErrors:true, locale:'en-GB',
     viewport:{width:1440,height:1000}});
   context.setDefaultTimeout(30000);
+  if (data.instance) {
+    const {instance} = await import('./instance_panel.mjs');
+    return instance(context,origin,data,message=>{stage = message;});
+  }
   if (data.setup) await setupAccount(context);
 
   stage = 'synthetic notes';
@@ -59,6 +63,25 @@ async function exercise() {
   await page.locator('#account').click();
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
+
+  if (data.resume) {
+    stage = 'explicitly resume the restored selection';
+    await card.getByRole('link',{name:'Choose notes and folders'}).click();
+    const rules = page.locator('.remarkable-selection');
+    const paused = rules.getByLabel('Pause this selection');
+    await expect(paused).toBeChecked();
+    await rules.getByRole('button',{name:'Open folder Studio'}).click();
+    await expect(rules.getByLabel('Include Workshop.md')).toBeChecked();
+    await expect(rules.getByLabel('Include Private notes.md')).not.toBeChecked();
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/instance-paused.png',fullPage:true});
+    await paused.uncheck();
+    await rules.getByRole('button',{name:'Save selection'}).click();
+    await expect(rules.getByRole('status')).toContainText('Selection saved');
+    await api.dispose();
+    return;
+  }
 
   stage = 'one-time registration';
   const input = card.getByLabel('One-time code',{exact:true});
