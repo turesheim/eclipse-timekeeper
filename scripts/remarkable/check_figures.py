@@ -19,6 +19,7 @@ from zlib import crc32
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, fixture, verify
 from check_exports import compare
+from check_mixed_edits import check_mixed_edits
 
 
 def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='mapping.json'):
@@ -170,6 +171,7 @@ def check_mixed(classes, scratch, images, output):
         shutil.copyfile(text, expected)
         if index and compare(classes, exports, output / 'original.md', expected) != 0:
             raise ValueError('Could not verify the mixed notebook and both image placements')
+    check_mixed_edits(classes, exports[0])
     print('PASS mixed notebook, two successive prose edits, ink and placed images')
 
 
@@ -185,7 +187,7 @@ def main():
     sys.path.insert(0, str(args.images.resolve() / f'rmscene-{IMAGE_REVISION}' / 'src'))
     args.output.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as work:
-        classes = client(Path(work), args.distribution, ('FigureProbe.java', 'ExportCheck.java'))
+        classes = client(Path(work), args.distribution, ('FigureProbe.java', 'ExportCheck.java', 'MixedEditCheck.java'))
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)

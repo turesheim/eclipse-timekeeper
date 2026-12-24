@@ -34,6 +34,12 @@ The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
 For the mixed notebook the typed source excludes its two placed images.
 
+The kit generator checks two additional Unicode edits on the mixed
+page with the packaged writer. These are temporary proposals. Each
+must trigger layout review. To repeat that test locally with a fresh
+browser export, see “Test edits on a mixed page” in the matching
+checkout's `docs/development/REMARKABLE-RIG.md`.
+
 ## Keep each observation separate
 
 1. Record the date, tablet model, firmware and transfer method. If

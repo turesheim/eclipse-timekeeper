@@ -282,6 +282,45 @@ The [comparison contract](../architecture/REMARKABLE.md#comparing-exports)
 describes what is checked. A passing comparison cannot establish that
 the tablet accepted an import or that ink stayed aligned after reflow.
 
+### Test edits on a mixed page
+
+The rehearsal with `--exports` also checks two offline edits using the
+packaged Java writer. To repeat just this check, point `downloads` at
+the directory saved with `--save-downloads` and `kit` at the export set.
+Use the matching trusted server ZIP and JDK 21.
+
+```sh
+dist=server/target/distribution/timekeeper-server.zip
+kit=/path/to/exports
+downloads=/path/to/downloads
+work=$(mktemp -d)
+python3.13 -m venv "$work/env"
+py="$work/env/bin/python"
+"$py" -m pip install --no-index --find-links "$downloads" --only-binary=:all: \
+  --require-hashes -r scripts/remarkable/requirements.txt
+"$py" -B scripts/remarkable/check_mixed_edits.py --distribution "$dist" \
+  --images "$downloads/images.zip" "$kit/mixed/original.rmdoc"
+```
+
+You can substitute one trusted local browser export. It must have a
+single text-bearing page with visible ink, a placed image and a word
+of at least four letters. Other pages may contain graphics. Keep the
+original outside the checkout. This command needs no running service,
+device login or network. It never imports a file into the test library.
+
+The test changes the third letter of the first such word twice, using
+Norwegian text and an emoji. It compares the private proposals with
+the pinned independent reader, checks the surrounding character IDs,
+styles, counts and author registrations, and requires identical ink,
+image bytes, previews and other archive members. Automatic sync must
+hold each change for layout review. A successful run prints two PASS
+lines. BLOCKED means one of the checks could not be completed.
+
+The writer uses a private temporary directory. A captured pipe carries
+only the three versions of the page back to the checker. It saves no
+candidate notebook and prints no source text. Keep even a successful
+result separate from a physical edit and reopen test.
+
 ## Exercise the packaged application
 
 With the same checkout, Python environment, distribution and OpenSSL 3
