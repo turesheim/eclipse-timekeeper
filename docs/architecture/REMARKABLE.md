@@ -673,6 +673,14 @@ not reconstruct the typed page or replace the original notebook. The
 common, retained and observed native archives are private downloads.
 Opening another page or downloading requires the comparison ETag.
 
+The ETag covers each PNG already mapped to the note. The comparison uses
+the current version of the original file if its link still resolves
+unambiguously within the allowed scope. A missing, excluded, ambiguous
+or replaced file counts as unavailable. The check reads metadata only.
+Changing a linked image invalidates the previous decision even when the
+Markdown stays identical. Editing an unrelated file leaves the comparison
+valid. The server repeats this check when it applies the decision.
+
 An explicit decision checks the latest cloud root and both document
 versions. Choosing the cloud text updates the original note using the
 canonical vault writer. Keeping local text or combining paragraphs
