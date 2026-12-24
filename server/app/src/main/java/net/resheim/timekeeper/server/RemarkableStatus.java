@@ -78,7 +78,8 @@ final class RemarkableStatus {
         var body = object().put("phase", phase).put("queued", queued).put("review", issues.size()).put("blocked", blocked)
                 .put("canRequest", scheduler.isPresent() && active && !running && !waiting && !requested);
         body.set("lastSuccess", current ? state.get("lastSuccess") : null);
-        body.set("problem", current ? state.get("error") : null);
+        // The account's retry window survives re-pairing and scope changes. Keep its reason visible too.
+        body.set("problem", current || active && waiting ? state.get("error") : null);
         body.set("retryAt", active && waiting ? state.get("retryAt") : null);
         var page = body.putArray("issues");
         int end = (int) Math.min(issues.size(), (long) offset + limit);

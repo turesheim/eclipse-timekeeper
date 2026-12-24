@@ -600,8 +600,11 @@ fences earlier work. Network access never holds the scheduling lock.
 A committed change to the vault generation or selection wakes work on
 the next sweep. Sync now records a durable, coalesced request. A request
 during a pass survives its completion. An idle library backs off to ten
-minutes. Failed attempts wait at least 15 seconds and respect the
-provider's retry delay. A rejected credential requires a new pairing.
+minutes. Temporary failures wait at least 15 seconds and respect the
+provider's retry delay. Account throttling and its displayed reason
+survive a selection change or a fresh pairing to the same account.
+A rejected credential fences the device until a new pairing succeeds.
+The replacement device can then reconcile without a further delay.
 
 A deleted selected entry stays in the Notes trash with its stable
 identity and private mapping. Review uses the retained parent IDs,
