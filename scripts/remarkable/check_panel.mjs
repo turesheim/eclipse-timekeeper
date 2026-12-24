@@ -64,7 +64,35 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
+  if (data.format_check) {
+    stage = 'check the affected notebook after a peer format change';
+    await page.setViewportSize({width:1440,height:1250});
+    await expect(card).toContainText('items in the cloud index');
+    await expect(card.getByRole('alert')).toHaveCount(0);
+    const issues = page.locator('.remarkable-problem');
+    await expect(issues).toHaveCount(data.compatible ? 1 : 2);
+    await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
+    const workshop = issues.filter({hasText:'Workshop'});
+    if (data.compatible) {
+      await expect(workshop).toHaveCount(0);
+    } else {
+      await expect(workshop).toContainText('Dagsverk cannot safely update this format. The original is kept.');
+      await expect(workshop.getByRole('link',{name:/Review selection for Workshop/})).toBeVisible();
+    }
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    const state = data.compatible ? 'recovered' : 'held';
+    await page.screenshot({path:'/evidence/format-' + state + '.png',fullPage:true});
+    await api.dispose();
+    return;
+  }
+
   if (data.resume) {
+    stage = 'verify that a rejected code left the restored connection usable';
+    await expect(card.getByRole('alert')).toContainText('This code is invalid, expired or already used.');
+    await card.getByRole('button',{name:'Check connection'}).click();
+    await expect(card).toContainText('Cloud index checked. No documents were downloaded.');
+    await expect(card.getByRole('alert')).toHaveCount(0);
     stage = 'explicitly resume the restored selection';
     await page.setViewportSize({width:1440,height:1250});
     await card.getByRole('link',{name:'Choose notes and folders'}).click();

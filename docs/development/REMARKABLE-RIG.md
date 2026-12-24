@@ -402,12 +402,34 @@ it and stages it. Confirmation must block ordinary requests until the
 packaged server restarts and completes recovery.
 
 The recovered account must export the same private notebook data and
-have no paired device. Re-pairing with the same synthetic library must
+have no paired device. After pairing, the server must reject a repeated
+code. Checking the index must clear this warning. The result must still
+be visible after restart. Re-pairing with the same synthetic library must
 leave the original rules paused. Chromium records the paused selection,
 then explicitly resumes it. Two test worker passes must confirm the
 previously accepted upload by reading its revision, make no cloud
 mutations and preserve the open layout comparison. Both databases,
 the encrypted backup and the private recovery files are temporary.
+
+### Test an unsupported notebook version
+
+The instance rehearsal continues with a synthetic peer edit to
+`Workshop.md`. The peer saves a supported page in private temporary
+storage, then publishes a test copy with a deliberately unrecognized
+`version=7` header. This tests the version check only. It makes no
+claim about a real firmware version or the contents of a future format.
+
+With a separate local edit pending, two worker passes must keep the
+accepted baseline, the local edit and the peer revision intact. The
+worker must upload no files and publish no root. After a restart,
+Desktop must identify the affected note and keep the independent
+`Route.md` layout conflict available for comparison.
+
+The synthetic peer then publishes its saved supported page under the
+same identity, conditional on the test page still being present. Two
+more worker passes must merge both edits exactly once. Only the format
+warning should disappear. Never change a version header on a real
+notebook. Retain the original and wait for a supported version.
 
 ### Desktop evidence
 
@@ -417,7 +439,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces
