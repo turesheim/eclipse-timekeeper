@@ -404,8 +404,26 @@ final class WorkerProbe implements AutoCloseable {
             check(reopened.writer.mutations == sent && appended.equals(peer.root()), "Repeated a peer append");
             System.out.println("PASS local and peer appends, independent link edit, CRLF boundaries and no echo");
 
-            peerEdit(peer, id, extended, extended.replace("Fjerde", "Cloud"));
-            var ours = extended.replace("Fjerde", "Local");
+            String inserted = extended.replace("Fjerde", "Remember the map 🧭  \n\r\nFjerde");
+            peerEdit(peer, id, extended, extended.replace("Havn", "Fjord"));
+            reopened.change(inserted);
+            reopened.pass(false, "UP_TO_DATE");
+            String concurrent = inserted.replace("Havn", "Fjord");
+            reopened.checkSource(concurrent);
+            sent++;
+            check(reopened.writer.mutations == sent, "Expected one merged insertion");
+            String secondInsertion = concurrent.replace("[[Fjord]]", "Stay together\r\n[[Fjord]]");
+            peerEdit(peer, id, concurrent, secondInsertion);
+            var stable = peer.root();
+            reopened.pass(true, "UP_TO_DATE");
+            reopened.pass(true, "UP_TO_DATE");
+            reopened.checkSource(secondInsertion);
+            check(reopened.writer.mutations == sent && stable.equals(peer.root()) && reopened.identity().equals(id),
+                    "Repeated a paragraph insertion or lost identity");
+            System.out.println("PASS local and peer paragraph insertions, concurrent wikilink edit and stable notebook");
+
+            peerEdit(peer, id, secondInsertion, secondInsertion.replace("Fjerde", "Cloud"));
+            var ours = secondInsertion.replace("Fjerde", "Local");
             reopened.change(ours);
             var competing = peer.root();
             reopened.pass(false, "ATTENTION");

@@ -97,25 +97,33 @@ final class RemarkableMerge {
             if (ours.size() < prior.size()) return review(Issue.STRUCTURE);
 
             byte[] merged;
-            boolean appended = ours.size() > prior.size();
-            if (appended && theirs.size() > prior.size()) {
-                // Never invent an order for concurrent appends. Recognize an already accepted one.
+            int localAdded = ours.size() - prior.size();
+            int remoteAdded = theirs.size() - prior.size();
+            if (localAdded > 0 && remoteAdded > 0) {
+                // Never invent an order for concurrent insertions. Recognize an already accepted one.
                 if (!ours.equals(theirs.stream().map(Line::text).toList())) return review(Issue.OVERLAP);
                 merged = local;
             } else {
-                if (appended && !RemarkableSource.appendOnly(prior, ours)) return review(Issue.STRUCTURE);
+                int localAt = localAdded > 0 ? RemarkableSource.localInsertion(note, prior, ours) : prior.size();
+                int remoteAt = remoteAdded > 0 ? RemarkableSource.nativeInsertion(prior, theirs) : prior.size();
                 var combined = new ArrayList<>(theirs);
                 for (int i = 0; i < prior.size(); i++) {
                     var common = prior.get(i);
-                    var current = theirs.get(i);
-                    if (ours.get(i).equals(common.text()) || ours.get(i).equals(current.text())) continue;
+                    int position = i < remoteAt ? i : i + remoteAdded;
+                    var current = theirs.get(position);
+                    String localText = ours.get(i < localAt ? i : i + localAdded);
+                    if (localText.equals(common.text()) || localText.equals(current.text())) continue;
                     if (!current.equals(common)) return review(Issue.OVERLAP);
                     // The proposal validates paragraph identity, including any batch of task changes.
-                    combined.set(i, new Line(common.anchor(), ours.get(i)));
+                    combined.set(position, new Line(common.anchor(), localText));
                 }
                 // Patch against the current source so local BOM, frontmatter and line endings win.
-                if (appended) {
-                    merged = RemarkableSource.patchBeforeAppend(note, local, combined);
+                if (localAdded > 0) {
+                    merged = RemarkableSource.patchAroundInsertion(note, local, combined, localAt, localAdded);
+                    // A peer edit must not make a different gap appear to be the local insertion.
+                    if (!prior.equals(theirs) && RemarkableSource.localInsertion(note, theirs,
+                            List.of(RemarkableSource.literalBody(note, merged).split("\n", -1))) != localAt)
+                        return review(Issue.STRUCTURE);
                 } else {
                     var localMap = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
                     merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);

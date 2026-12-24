@@ -52,12 +52,15 @@ final class RemarkableTextEdit {
         if (after.size() < before.size()) throw new Conflict(note, "missing paragraph");
         // The editor supplies bytes, not native anchors. Multiple changed lines can also be a move or
         // a split paired with a join. Do not give a different paragraph another paragraph's annotations.
-        boolean append = after.size() > before.size();
-        UUID changed = append ? before.getLast().anchor().page() : null;
+        int added = after.size() - before.size();
+        boolean grows = added > 0;
+        int at = grows ? RemarkableSource.localInsertion(note, before, after) : -1;
+        boolean append = at == before.size();
+        UUID changed = grows ? before.get(at - 1).anchor().page() : null;
         int changes = 0;
-        if (append && (!book.pages().getLast().id().equals(changed) || !RemarkableSource.appendOnly(before, after)))
+        if (append && !book.pages().getLast().id().equals(changed))
             throw new Conflict(note, "ambiguous append");
-        for (int i = 0; !append && i < before.size(); i++) {
+        for (int i = 0; !grows && i < before.size(); i++) {
             if (before.get(i).text().equals(after.get(i))) continue;
             if (changed != null && !changed.equals(before.get(i).anchor().page()))
                 throw new Conflict(note, "ambiguous paragraph mapping");
@@ -74,11 +77,11 @@ final class RemarkableTextEdit {
             for (int i = 0; i < before.size(); i++) {
                 var prior = before.get(i);
                 anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), append ? prior.text() : after.get(i));
-            }
-            if (append) {
-                String lead = before.getLast().text().isEmpty() ? after.get(before.size() - 1) : "";
-                patch.append(lead, after.subList(before.size(), after.size()), changed, operation, anchors);
+                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), grows ? prior.text() : after.get(i));
+                if (i + 1 == at) {
+                    String lead = append && prior.text().isEmpty() ? after.get(i) : "";
+                    patch.insert(lead, after.subList(at, at + added), changed, operation, anchors);
+                }
             }
             var target = RemarkableSource.bind(note, revised, anchors);
             var scene = book.member(book.document() + "/" + changed + ".rm");
@@ -113,7 +116,7 @@ final class RemarkableTextEdit {
         return after.contentEquals(expected);
     }
 
-    private void append(String lead, List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
+    private void insert(String lead, List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
         var text = new StringBuilder(lead);
         delta = lead.codePointCount(0, lead.length());
         for (String line : extra) {
