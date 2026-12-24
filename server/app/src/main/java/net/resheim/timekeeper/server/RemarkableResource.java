@@ -19,6 +19,7 @@ public class RemarkableResource {
     @Inject ServerStore store;
     @Inject RequestIdentity identity;
     @Inject ContractInputs inputs;
+    @Inject VaultLimits limits;
     @Inject RemarkableCloud.Exchange http;
     @ConfigProperty(name = "timekeeper.remarkable.device-key") Optional<String> key;
     @Context UriInfo uri;
@@ -34,6 +35,30 @@ public class RemarkableResource {
 
     @GET public Response status() {
         return tx(connections()::status).response();
+    }
+
+    private RemarkableSelection selection() {
+        var auth = new RemarkableConnections(store, key);
+        return new RemarkableSelection(store, limits, auth.binding());
+    }
+
+    @GET @Path("/selection")
+    public Response scope(@HeaderParam("If-Match") String match, @QueryParam("parentId") String parent,
+            @QueryParam("entryId") String entry, @QueryParam("offset") String offset, @QueryParam("limit") String limit) {
+        ContractInputs.queries(uri.getQueryParameters(), "parentId", "entryId", "offset", "limit");
+        if (entry != null && (parent != null || offset != null || limit != null)) throw ApiFailure.validation();
+        var directory = parent == null ? null : ContractInputs.pathId(parent);
+        var focus = entry == null ? null : ContractInputs.pathId(entry);
+        int start = ContractInputs.number(offset, 0, 0, Integer.MAX_VALUE);
+        int count = ContractInputs.number(limit, limits.pageSize(), 1, limits.pageSize());
+        return tx(() -> selection().page(match, directory, focus, start, count)).response();
+    }
+
+    @PUT @Path("/selection") @Consumes("application/json")
+    public Response select(@HeaderParam("If-Match") String match, JsonNode body) {
+        ContractInputs.queries(uri.getQueryParameters());
+        var input = inputs.validate("RemarkableSelectionInput", body);
+        return tx(() -> selection().save(match, input)).response();
     }
 
     @POST @Path("/pair") @Consumes("application/json")

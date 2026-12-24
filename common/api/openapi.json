@@ -19700,6 +19700,177 @@
         }
       }
     },
+    "/remarkable/selection": {
+      "get": {
+        "operationId": "remarkableSelection",
+        "summary": "Browse the paired account’s note and folder selection",
+        "description": "Returns eligible children of parentId or the vault root. Supply entryId alone to inspect a single entry. If-Match is required after the first page. Ancestors are listed from the root down. The nearest explicit rule decides membership.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Require the same connection, selection and vault snapshot."
+          },
+          {
+            "in": "query",
+            "name": "parentId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entryId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selection rules and one page of eligible entries. No cloud requests or document bytes.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableSelection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateRemarkableSelection",
+        "summary": "Replace stable reMarkable selection rules or pause this selection",
+        "description": "Use disjoint lists of owner-scoped entry IDs. Saving cannot change a cloud document or delete either copy. Returns the first page at the vault root.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemarkableSelectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The selection rules and one page of eligible entries. No cloud requests or document bytes.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableSelection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/task-providers": {
       "get": {
         "operationId": "listTaskProviderConnections",
@@ -39213,6 +39384,126 @@
           "itemCount",
           "schemaVersion",
           "problem"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableSelectionInput": {
+        "type": "object",
+        "properties": {
+          "included": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 2048,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "excluded": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 2048,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "included",
+          "excluded",
+          "paused"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableSelectionEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "kind": {
+            "enum": [
+              "FOLDER",
+              "DAY",
+              "WEEK",
+              "EVENT",
+              "MARKDOWN"
+            ]
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "inherited",
+          "selected"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableSelection": {
+        "type": "object",
+        "properties": {
+          "included": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 2048,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "excluded": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 2048,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "automaticWrites": {
+            "const": false
+          },
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemarkableSelectionEntry"
+            },
+            "maxItems": 32
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemarkableSelectionEntry"
+            },
+            "maxItems": 1000
+          },
+          "nextOffset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "included",
+          "excluded",
+          "paused",
+          "automaticWrites",
+          "ancestors",
+          "items"
         ],
         "additionalProperties": false
       },
