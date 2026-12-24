@@ -46,6 +46,48 @@ Omit `--images` for the wheel-only text and ink case. For offline runs supply
 the downloaded `rmfakecloud-x64` with `--rmfakecloud /path/to/rmfakecloud-x64`
 to `check_rig.py`, `prepare` or `install`. The digest check still applies.
 
+## Exercise the packaged application
+
+With the same checkout, Python environment, distribution and OpenSSL 3
+installed under `/usr`, add `--application` to the clean test. This starts
+the packaged Dagsverk server using H2, a temporary key and synthetic
+owners. It checks pairing, rejected code reuse, a read-only index check,
+account isolation and selection validators. Two server restarts exercise
+credential reuse, disconnect, re-pairing and a changed key. No browser or
+running user service is required.
+
+For the full Desktop check use `--evidence` with a **new** directory.
+It includes the application test. Use Node 24, the locked web dependencies
+and the matching Chromium runtime with its Linux system libraries.
+
+```sh
+npm ci --prefix server/web --ignore-scripts
+(cd server/web && npx --no-install playwright install chromium)
+"$py" -B "$tools/check_rig.py" --distribution "$dist" --images "$work/images.zip" \
+  --evidence "$work/evidence"
+```
+
+The test initializes the first administrator through the setup API, signs
+out and signs in via Desktop's existing token option over HTTPS. It pairs
+through the real form, checks the index, selects a folder and excludes one
+note. It verifies a new descendant, a concurrent move, a stale draft and
+local disconnect. No operator code or test-only authentication is needed.
+Success writes `remarkable-index.png` and `remarkable-scope.png` at
+1440 × 1000 px. Inspect them before attaching them to a PR. Keep them
+outside the checkout. A failed run prints the failing stage and discards
+the screenshots. No browser traces are retained.
+
+[check_application.py](../../scripts/remarkable/check_application.py)
+starts a separate network namespace with only loopback. The JDK uses a
+temporary hosts file, trust store and a fixed TLS endpoint on the two
+cloud names used by the client. The local SOCKS handshake accepts only
+`192.0.2.1:443` and forwards decrypted requests only to the private
+rmfakecloud socket. Chromium accepts the short-lived fixture certificate
+inside this test context. No host trust store, DNS or application endpoint
+is changed. Never enter a real account or credential into this fixture.
+The test cannot validate the provider's certificate, availability or
+firmware behavior.
+
 ## Keep a library across sessions
 
 The following commands install a user unit, start it and initialize a

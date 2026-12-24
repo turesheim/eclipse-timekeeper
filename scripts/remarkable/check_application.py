@@ -1,0 +1,274 @@
+"""Run the unmodified Dagsverk distribution against a private synthetic cloud inside a network namespace."""
+
+import argparse
+import asyncio
+import base64
+from contextlib import contextmanager
+import hashlib
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from zipfile import ZipFile
+
+from cloud_rig import PYTHON, ROOT, SOCKET, check_secrets, forward, namespace, private, verify
+
+
+API = '/api/v1/remarkable'
+LOCAL = ('127.0.0.1', 8080)
+HOSTS = ('webapp-prod.cloud.remarkable.engineering', 'eu.tectonic.remarkable.com')
+PANEL = Path('/web/check_panel.mjs')
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def fixture_tls():
+    # Generated inside the private namespace and tmpfs. No host DNS, key or trust-store changes.
+    Path('hosts').write_text('127.0.0.1 localhost\n192.0.2.1 ' + ' '.join(HOSTS) + '\n')
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                    '-config', '/dev/null', '-subj', '/CN=fixture.invalid', '-keyout', 'fixture.key',
+                    '-addext', 'subjectAltName=IP:127.0.0.1,' + ','.join('DNS:' + host for host in HOSTS),
+                    '-out', 'fixture.pem'], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run(['keytool', '-importcert', '-noprompt', '-alias', 'fixture', '-file', 'fixture.pem',
+                    '-storepass', 'changeit', '-keystore', 'fixture.p12'], check=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain('fixture.pem', 'fixture.key')
+    return tls
+
+
+@contextmanager
+def server(key):
+    env = dict(os.environ, DAGSVERK_SERVER_DB_URL='jdbc:h2:/tmp/test', DAGSVERK_SERVER_TOKENS_FILE='/tmp/tokens.json',
+               DAGSVERK_SERVER_SETUP_FILE='/tmp/setup.json' if Path('setup.json').exists() else 'NONE',
+               DAGSVERK_REMARKABLE_DEVICE_KEY=key, TIMEKEEPER_CONNECT_SHARED='false',
+               TIMEKEEPER_PUBLIC_ORIGIN='https://127.0.0.1:8443' if PANEL.exists() else 'NONE')
+    command = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx768m',
+               '-DsocksProxyHost=127.0.0.1', '-DsocksProxyPort=1080',
+               '-Djdk.net.hosts.file=/tmp/hosts', '-Djavax.net.ssl.trustStore=/tmp/fixture.p12',
+               '-Djavax.net.ssl.trustStorePassword=changeit', '-Dquarkus.http.host=127.0.0.1',
+               '-Dquarkus.http.port=8080', '-jar', 'timekeeper-server/quarkus-run.jar']
+    with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as process:
+        try:
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                require(process.poll() is None, 'Packaged server exited during startup')
+                conn = HTTPConnection(*LOCAL, timeout=3)
+                try:
+                    conn.request('GET', '/q/health/ready')
+                    if conn.getresponse().status == 200:
+                        break
+                except OSError:
+                    pass
+                finally:
+                    conn.close()
+                time.sleep(0.2)
+            else:
+                raise SystemExit('Packaged server took too long to start')
+            yield
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+def code():
+    conn = HTTPConnection('localhost', timeout=12)
+    conn.sock = socket.socket(socket.AF_UNIX)
+    conn.sock.settimeout(12)
+    conn.sock.connect('/cloud.sock')
+    try:
+        conn.request('POST', '/ui/api/login', Path('/login.json').read_bytes(), {'Content-Type':'application/json'})
+        response = conn.getresponse()
+        require(response.status == 200, 'Synthetic login failed')
+        response.read()
+        cookie = response.getheader('Set-Cookie').split(';', 1)[0]
+        conn.request('GET', '/ui/api/newcode', headers={'Cookie':cookie})
+        response = conn.getresponse()
+        require(response.status == 200, 'Test code unavailable')
+        return json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def exercise():
+    registry = []
+    tokens = {}
+    for role, owner in [('writer', 'owner-a'), ('reader', 'owner-a'), ('other', 'owner-b')]:
+        tokens[role] = secrets.token_urlsafe(32)
+        registry.append(dict(ownerId=owner, sha256=hashlib.sha256(tokens[role].encode()).hexdigest(),
+                             permissions=['read'] if role == 'reader' else ['read', 'write']))
+    Path('tokens.json').write_text(json.dumps(registry))
+    key = base64.b64encode(secrets.token_bytes(32)).decode()
+
+    def call(method='GET', path=API, *, tag=None, role='writer', body=None, status=200):
+        headers = {'Authorization':'Bearer ' + tokens[role]}
+        if tag:
+            headers['If-Match'] = tag
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+            body = json.dumps(body).encode()
+        conn = HTTPConnection(*LOCAL, timeout=45)
+        try:
+            conn.request(method, path, body, headers)
+            response = conn.getresponse()
+            payload = response.read()
+            require(response.status == status, f'{method} {path} expected {status}, got {response.status}')
+            require(response.getheader('Cache-Control') == 'no-store', 'Expected private responses')
+            return json.loads(payload), response.getheader('ETag')
+        finally:
+            conn.close()
+
+    def pair(tag):
+        once = code()
+        state, tag = call('POST', API + '/pair', tag=tag, body=dict(code=once))
+        require(state['paired'] and state['lastCheck'] is None, 'Pairing should not read the library')
+        call('POST', API + '/pair', tag=tag, body=dict(code=once), status=422)
+        state, tag = call()
+        require(state['paired'] and not state['reconnect'], 'Rejected code replaced a working connection')
+        return tag
+
+    def scan(tag):
+        state, tag = call('POST', API + '/check', tag=tag)
+        require(state['lastCheck'] and state['itemCount'] == 2 and state['schemaVersion'] == 3
+                and not state['automaticWrites'], 'Expected the seeded read-only library')
+        return tag
+
+    selection = API + '/selection'
+    if PANEL.exists():
+        from configure_accounts import create_challenge
+        setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
+    with server(key):
+        if PANEL.exists():
+            data = dict(setup=setup, password=secrets.token_urlsafe(32), token=tokens['writer'], code=code())
+            result = subprocess.run(['/node', PANEL], input=json.dumps(data).encode(), timeout=240,
+                                    env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH='/browsers', TZ='UTC'))
+            require(result.returncode == 0, 'Desktop fixture did not complete')
+        state, before = call()
+        require(state['available'] and not state['paired'], 'Unexpected initial state')
+        tag = scan(pair(before))
+        require(not call(role='other')[0]['paired'], 'Connection crossed accounts')
+        call('POST', API + '/check', tag=tag, role='reader', status=403)
+        scope, validator = call(path=selection)
+        folder = next(item['id'] for item in scope['items'] if item['kind'] == 'FOLDER')
+        rules = dict(included=[folder], excluded=[], paused=True)
+        call('PUT', selection, tag=validator, body=rules)
+        call('PUT', selection, tag=validator, body=rules, status=412)
+        print('PASS packaged pairing, rejected replay, index, access control and guarded selection', flush=True)
+    with server(key):
+        state, tag = call()
+        require(state['paired'] and not state['reconnect'], 'Encrypted device did not survive restart')
+        tag = scan(tag)
+        state, old = call(path=selection)
+        require(state['included'] == [folder] and state['paused'], 'Lost selection on restart')
+        state, tag = call('DELETE', tag=tag)
+        require(not state['paired'], 'Local disconnect failed')
+        call(path=selection, status=409)
+        tag = scan(pair(tag))
+        call('PUT', selection, tag=old, body=rules, status=412)
+        require(call(path=selection)[0]['included'] == [folder], 'Same-account selection was lost')
+        print('PASS Dagsverk restart, device reuse, local disconnect, re-pair and stale selection fence', flush=True)
+    with server(base64.b64encode(secrets.token_bytes(32)).decode()):
+        state, tag = call()
+        require(state['reconnect'], 'Changed device key was not detected')
+        call('POST', API + '/check', tag=tag, status=409)
+        call('DELETE', tag=tag)
+        print('PASS unavailable credential requires reconnect and permits local disconnect', flush=True)
+
+
+async def fixture_connection(reader, writer, tls):
+    # The JDK's SOCKS setting lets a nonprivileged fixture serve just the two TLS endpoints.
+    # Accept only their one documentation address and fixed HTTPS port. No network forwarding.
+    try:
+        async with asyncio.timeout(15):
+            if await reader.readexactly(4) != bytes([5, 2, 0, 2]):
+                return
+            writer.write(bytes([5, 0]))
+            await writer.drain()
+            if await reader.readexactly(10) != bytes([5, 1, 0, 1, 192, 0, 2, 1, 1, 187]):
+                return
+            writer.write(bytes([5, 0, 0, 1, 127, 0, 0, 1, 4, 56]))
+            await writer.start_tls(tls)
+        await forward(reader, writer, lambda: asyncio.open_unix_connection('/cloud.sock'))
+    except (OSError, asyncio.IncompleteReadError):
+        pass
+    finally:
+        writer.close()
+
+
+async def isolated():
+    require({name for _, name in socket.if_nameindex()} == {'lo'}, 'Expected a private loopback namespace')
+    with ZipFile('/server.zip') as archive:
+        archive.extractall()
+    tls = fixture_tls()
+    service = await asyncio.start_server(lambda r, w: fixture_connection(r, w, tls), '127.0.0.1', 1080)
+    async with service:
+        if PANEL.exists():
+            browser = await asyncio.start_server(
+                lambda r, w: forward(r, w, lambda: asyncio.open_connection(*LOCAL)), '127.0.0.1', 8443, ssl=tls)
+            async with browser:
+                await asyncio.to_thread(exercise)
+        else:
+            await asyncio.to_thread(exercise)
+
+
+def main():
+    os.umask(0o077)
+    if Path(__file__).resolve() == Path('/probes/check_application.py'):
+        asyncio.run(isolated())
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--distribution', required=True, type=Path)
+    parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write two synthetic screenshots')
+    args = parser.parse_args()
+    dist = args.distribution.resolve()
+    print('Dagsverk distribution SHA-256', verify(dist, dist.with_suffix('.zip.sha256').read_text().split()[0]), flush=True)
+    private(ROOT)
+    private(ROOT / 'run')
+    check_secrets()
+    require(SOCKET.is_socket(), 'Expected a seeded private rig')
+    require(shutil.which('java') and shutil.which('keytool') and shutil.which('openssl'),
+            'Requires a JDK and OpenSSL on PATH')
+    java = Path(shutil.which('java')).resolve().parents[1]
+    command = namespace() + [
+        '--ro-bind', java, '/jdk', '--ro-bind', sys.base_prefix, '/python',
+        '--ro-bind', dist, '/server.zip', '--ro-bind', SOCKET, '/cloud.sock', '--ro-bind', ROOT / 'login.json', '/login.json',
+        '--ro-bind', Path(__file__).resolve(), '/probes/check_application.py',
+        '--ro-bind', Path(__file__).with_name('cloud_rig.py').resolve(), '/probes/cloud_rig.py']
+    with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
+        if args.evidence:
+            require(not args.evidence.exists(), 'Use a new evidence directory')
+            root = Path(__file__).resolve().parents[2]
+            browsers = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', Path.home() / '.cache/ms-playwright'))
+            require(shutil.which('node') and (root / 'server/web/node_modules/@playwright/test').is_dir()
+                    and browsers.is_dir(), 'Install the browser prerequisites first')
+            command.extend(['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
+                            '--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
+                            '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
+                            '--ro-bind', browsers.resolve(), '/browsers', '--ro-bind', shutil.which('node'), '/node',
+                            '--ro-bind-try', '/etc/fonts', '/etc/fonts', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache',
+                            '--bind', work, '/evidence'])
+        command.extend([PYTHON, '-E', '-s', '-B', '/probes/check_application.py'])
+        result = subprocess.run(command, timeout=660)
+        require(result.returncode == 0, 'Packaged application test failed')
+        if args.evidence:
+            args.evidence.mkdir(mode=0o700, parents=True)
+            for name in ('remarkable-index.png', 'remarkable-scope.png'):
+                shutil.copyfile(Path(work) / name, args.evidence / name)
+
+
+if __name__ == '__main__':
+    main()
