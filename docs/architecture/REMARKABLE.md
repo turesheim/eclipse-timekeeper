@@ -3,6 +3,11 @@
 Initial decision for [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827)
 under [#470](https://github.com/turesheim/eclipse-timekeeper/issues/470), 2026-12-20.
 
+Use the [isolated rmfakecloud rig](../development/REMARKABLE-RIG.md)
+for reproducible synthetic service tests. The [cloud verification
+record](../verification/REMARKABLE-CLOUD.md) separates these results from
+the provider attempt and the offline device evidence below.
+
 Keep automatic writes disabled. Start with a narrow Java 21 reader and
 writer for v6 block framing. Keep rmscene as an independent fixture generator
 and comparison tool outside the server distribution. Defer the full text
