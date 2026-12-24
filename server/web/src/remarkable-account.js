@@ -3,6 +3,7 @@ import {dateTimeFormat, numberFormat} from './formatters.js';
 import {getLocale, t} from './i18n.js';
 import {icon} from './icons.js';
 import {renderRemarkableSelection} from './remarkable-selection.js';
+import {remarkableProgress} from './remarkable-progress.js';
 
 const route = '/remarkable';
 const pairingPage = 'https://my.remarkable.com/device/desktop/connect';
@@ -22,9 +23,11 @@ export async function renderRemarkable(view) {
   const status = node('span', t('remarkable.loading'), 'remarkable-status');
   status.setAttribute('role', 'status');
   header.append(status);
+  const columns = node('div', undefined, 'remarkable-columns');
   const content = node('div');
-  card.append(content);
-  let current, code, pairing, timeZone, generation = 0;
+  columns.append(content);
+  card.append(columns);
+  let current, code, pairing, progress, timeZone, generation = 0;
   const clear = () => {
     if (code) code.value = '';
     if (pairing) view.clean(pairing);
@@ -47,6 +50,7 @@ export async function renderRemarkable(view) {
       if (!view.valid() || request !== generation) return;
       if ([401, 403].includes(error.status)) throw error;
       // Never retry an exchange when its outcome and the current ETag are both unknown.
+      progress?.close();
       clear();
       code = pairing = current = null;
       status.classList.remove('connected');
@@ -119,6 +123,7 @@ export async function renderRemarkable(view) {
   }
 
   function show(result, message, failed = false) {
+    progress?.close();
     clear();
     code = pairing = null;
     if (message) document.dispatchEvent(new Event('timekeeper:remarkable-connection'));
@@ -143,7 +148,7 @@ export async function renderRemarkable(view) {
     }
     content.append(node('p', t('remarkable.scope')));
     const limit = node('div', undefined, 'remarkable-limit');
-    limit.append(icon('shield-check'), node('p', t('remarkable.limits'), 'mb-0'));
+    limit.append(icon('shield-check'), node('p', t(state.automaticWrites ? 'remarkable.transfers' : 'remarkable.limits'), 'mb-0'));
     content.append(limit);
     if (!state.available) content.append(node('p', t('remarkable.disabled'), 'mt-3 mb-0'));
     if (state.paired && state.lastCheck) {
@@ -152,9 +157,10 @@ export async function renderRemarkable(view) {
       content.append(node('p', t('remarkable.last', {when, total}), 'mt-3 mb-0'));
     }
     if (state.available && state.paired && !state.reconnect && !state.busy) {
-      const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-primary mt-3');
+      const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-secondary mt-3');
       choose.prepend(icon('folder'), ' ');
       content.append(choose);
+      progress = remarkableProgress(view, columns, timeZone, {enabled:state.automaticWrites});
     }
     if (!view.canWrite) return;
     const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
