@@ -55,11 +55,11 @@ final class RemarkableTextEdit {
         boolean append = after.size() > before.size();
         UUID changed = append ? before.getLast().anchor().page() : null;
         int changes = 0;
-        if (append && !book.pages().getLast().id().equals(changed))
-            throw new Conflict(note, "ambiguous final page");
-        for (int i = 0; i < before.size(); i++) {
+        if (append && (!book.pages().getLast().id().equals(changed) || !RemarkableSource.appendOnly(before, after)))
+            throw new Conflict(note, "ambiguous append");
+        for (int i = 0; !append && i < before.size(); i++) {
             if (before.get(i).text().equals(after.get(i))) continue;
-            if (append || changed != null && !changed.equals(before.get(i).anchor().page()))
+            if (changed != null && !changed.equals(before.get(i).anchor().page()))
                 throw new Conflict(note, "ambiguous paragraph mapping");
             changed = before.get(i).anchor().page();
             changes++;
@@ -74,9 +74,12 @@ final class RemarkableTextEdit {
             for (int i = 0; i < before.size(); i++) {
                 var prior = before.get(i);
                 anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), after.get(i));
+                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), append ? prior.text() : after.get(i));
             }
-            if (append) patch.append(after.subList(before.size(), after.size()), changed, operation, anchors);
+            if (append) {
+                String lead = before.getLast().text().isEmpty() ? after.get(before.size() - 1) : "";
+                patch.append(lead, after.subList(before.size(), after.size()), changed, operation, anchors);
+            }
             var target = RemarkableSource.bind(note, revised, anchors);
             var scene = book.member(book.document() + "/" + changed + ".rm");
             var result = book.replacePage(changed, patch.apply(scene, operation));
@@ -110,8 +113,9 @@ final class RemarkableTextEdit {
         return after.contentEquals(expected);
     }
 
-    private void append(List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
-        var text = new StringBuilder();
+    private void append(String lead, List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
+        var text = new StringBuilder(lead);
+        delta = lead.codePointCount(0, lead.length());
         for (String line : extra) {
             anchors.add(new Anchor(page, operation, delta + 1L));
             text.append('\n').append(line);

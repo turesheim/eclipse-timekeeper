@@ -32,7 +32,7 @@ final class WorkerProbe implements AutoCloseable {
     private static final Optional<String> KEY = Optional.of(Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32)));
     private static final VaultPath DIRECTORY = new VaultPath("Workshop");
     private static final VaultPath NOTE = DIRECTORY.resolve("Plan.md");
-    private static final String SOURCE = "\ufeff---\r\nkeep: yes\r\n---\r\n- [ ] Check\r\nFørste 🐦\r\n[[Øya]]";
+    private static final String SOURCE = "\ufeff---\r\nkeep: yes\r\n---\r\n- [ ] Check\r\nFørste 🐦\r\n[[Øya]]\r\n";
     private final ServerStore store = new ServerStore();
     private final VaultLimits limits = new VaultLimits();
     private final RemarkableConnections auth = new RemarkableConnections(store, KEY);
@@ -335,8 +335,25 @@ final class WorkerProbe implements AutoCloseable {
             String fourth = merged.replace("Tredje", "Fjerde");
             reopened.automatic(peer, fourth);
             int sent = reopened.writer.mutations;
-            peerEdit(peer, id, fourth, fourth.replace("Fjerde", "Cloud"));
-            var ours = fourth.replace("Fjerde", "Local");
+            String edited = fourth.replace("Øya", "Havn");
+            peerEdit(peer, id, fourth, edited);
+            String suffix = "- [ ] Ny 🐦\r\n";
+            reopened.change(fourth + suffix);
+            reopened.pass(false, "UP_TO_DATE");
+            reopened.checkSource(edited + suffix);
+            sent++;
+            check(reopened.writer.mutations == sent, "Expected a single append");
+            String extended = edited + suffix + "Etterpå\r\n";
+            peerEdit(peer, id, edited + suffix, extended);
+            var appended = peer.root();
+            reopened.pass(true, "UP_TO_DATE");
+            reopened.pass(true, "UP_TO_DATE");
+            reopened.checkSource(extended);
+            check(reopened.writer.mutations == sent && appended.equals(peer.root()), "Repeated a peer append");
+            System.out.println("PASS local and peer appends, independent link edit, CRLF boundaries and no echo");
+
+            peerEdit(peer, id, extended, extended.replace("Fjerde", "Cloud"));
+            var ours = extended.replace("Fjerde", "Local");
             reopened.change(ours);
             var competing = peer.root();
             reopened.pass(false, "ATTENTION");
