@@ -10,6 +10,7 @@ import tempfile
 from zipfile import ZipFile
 
 from cloud_rig import ROOT, SERVER_SHA256, SOCKET, bridge, check_secrets, namespace, private, verify
+from postgres_rig import launcher
 
 HERE = Path(__file__).resolve().parent
 IMAGE_REVISION = '814a313c92d65eb8c9e13f2557a168003aa60718'
@@ -61,7 +62,10 @@ def main():
     parser.add_argument('--distribution', required=True, type=Path, help='Packaged server ZIP with adjacent .sha256')
     parser.add_argument('--images', type=Path, help='Optional pinned experimental rmscene source ZIP')
     parser.add_argument('--desktop-fixture', type=Path, help='New directory for the disposable worker’s synthetic note and PNG')
+    parser.add_argument('--postgres', type=Path, help='PostgreSQL package directory for the disposable worker')
     args = parser.parse_args()
+    if args.postgres and (not args.rmfakecloud or args.desktop_fixture):
+        parser.error('PostgreSQL requires a separate disposable worker run with --rmfakecloud')
     if args.desktop_fixture and not args.rmfakecloud:
         parser.error('Only the disposable worker can supply a Desktop fixture')
     if args.persistent and args.images:
@@ -99,11 +103,16 @@ def main():
             command.extend(['--ro-bind', notebook, '/notebook'])
         if not args.rmfakecloud:
             command.extend(bridge('client'))
-        command.extend(['/jdk/bin/java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true',
+        if args.postgres:
+            command.extend(launcher(args.postgres, work))
+        command.append('/jdk/bin/java')
+        if args.postgres:
+            command.extend(['-Duser.home=/tmp', '-Ddagsverk.rig.postgres=true'])
+        command.extend(['-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true',
                         '-cp', '/client:/client/*', 'net.resheim.timekeeper.server.CloudProbe'])
         if not args.rmfakecloud:
             command.append('seed' if args.seed else 'check')
-        result = subprocess.run(command, timeout=150)
+        result = subprocess.run(command, timeout=240 if args.postgres else 150)
         if result.returncode:
             raise SystemExit('Isolated cloud probe failed')
 
