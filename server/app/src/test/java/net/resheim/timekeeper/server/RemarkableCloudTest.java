@@ -38,7 +38,7 @@ class RemarkableCloudTest {
 
     private static Reply ok(byte[] bytes) { return new Reply(200, null, bytes); }
 
-    private static final class Provider implements Exchange {
+    static final class Provider implements Exchange {
         final Map<String, byte[]> blobs = new LinkedHashMap<>();
         final List<String> reads = new ArrayList<>();
         String root;

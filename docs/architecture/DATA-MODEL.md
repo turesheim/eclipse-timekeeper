@@ -551,6 +551,17 @@ missing project and session clients to General, and ignore retired
 activity/session links. See the [API interchange contract](API-V1.md#resources-and-client-workflows)
 and [HTTP client CSV guide](../development/HTTP-CLIENT.md#server-csv-transfer).
 
+## reMarkable device credentials
+
+The private `RM_AUTH` singleton in `tk_resource` uses owner and ID
+`00000000-0000-0000-0000-000000000470`. Its independent version fences
+connection actions. It holds a device ID, account digest, connection generation,
+encrypted credential, optional bounded claim and the last index observation.
+The provider code and session are transient. No fields enter portable account
+exports or the change stream. Disconnect preserves the version fence and clears
+the credential. A full-instance restore changes the generation bound to the
+ciphertext so the account must pair again. No SQL layout change is required.
+
 ## Server day notes and WebDAV
 
 The canonical HTTP collection `/dav/notes/` addresses the same owner-scoped

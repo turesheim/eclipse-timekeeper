@@ -50,6 +50,7 @@ final class RemarkableLibrary {
     }
 
     Root root() { return root; }
+    String account() { return cloud.account(); }
     Map<String, Entry> entries() { return entries; }
 
     /** Includes folders, notebooks, tombstones and other item IDs. Never infer deletion from absence. */
