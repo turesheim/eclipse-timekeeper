@@ -536,6 +536,34 @@ button.calendar-summary-card:disabled { opacity: .65; }
 .remarkable-code { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: .5rem; }
 .remarkable-code .account-field { flex: 0 1 16rem; min-width: 0; margin: 0; }
 .remarkable-code input { letter-spacing: .2em; }
+.remarkable-selection { max-width: 50rem; overflow-wrap: anywhere; }
+.remarkable-selection .remarkable-limit { margin-bottom: 1.25rem; }
+.remarkable-browser { margin-bottom: 1rem; }
+.remarkable-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .5rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--line);
+}
+.remarkable-trail .icon { color: var(--bs-secondary-color); font-size: .75rem; }
+.remarkable-choice {
+  display: grid;
+  grid-template-columns: 1.25rem 1.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  border-bottom: 1px solid var(--line);
+  padding-block: .75rem;
+}
+.remarkable-choice .form-check-input { margin: 0; width: 1.125rem; height: 1.125rem; }
+.remarkable-choice-name { display: grid; justify-items: start; }
+.remarkable-choice .hint { margin: 0; }
+.remarkable-choice:has(input:checked) > .icon { color: var(--accent); }
+@media (max-width: 575.98px) {
+  .remarkable-choice { grid-template-columns: 1.25rem 1.25rem minmax(0, 1fr); }
+  .remarkable-choice > button { grid-column: 3; justify-self: start; }
+}
 .account-field { margin-bottom: .75rem; }
 .account-field.check { justify-content: flex-start; }
 .account-field.check label { margin: 0; }

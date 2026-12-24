@@ -77,7 +77,12 @@ export class NotesView {
     resources.manualBannerImage=()=>!!this.note&&!this.note.deleted&&['MARKDOWN','WEEK','EVENT'].includes(this.note.kind);
     const host=node('div',undefined,'notes-markdown');this.markdown=new MarkdownField(host,()=>{this.controls();this.autosave?.changed();},()=>{this.contents?.update();if(this.dirty()&&!this.saveFailed&&!this.stale)this.autosave?.changed();},'notes',(file,image)=>this.upload(file,image),resources);
     this.markdown.toolbar.after(this.documentTitle,this.markdown.client.line,this.markdown.banner.dom);
+    this.remarkable=action(t('remarkable.note_action'),()=>{
+      if(this.note&&!this.remarkable.disabled&&!this.remarkable.hidden)location.hash='#account/remarkable/selection/'+this.note.id;
+    },'tablet');
+    this.remarkable.hidden=true;this.documentTools.append(this.remarkable);
     this.markdown.addActionsGroup(this.documentTools);this.editor.append(this.markdown.actionsMenu);this.editor.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
+    document.addEventListener('timekeeper:remarkable-connection',()=>{this.remarkableSession=null;if(this.visible)void this.checkRemarkable();});
     this.contentsRoot=node('aside',undefined,'notes-contents');this.contentsRoot.id='notes-contents';this.contentsRoot.setAttribute('aria-label',t('layout.right_sidebar'));
     const outline=node('section',undefined,'card');outline.id='notes-outline';this.contentsRoot.append(outline,this.recentHost);
     this.contents=new NoteContents(outline,this.markdown,{available:()=>!!this.note&&!this.binary&&!this.note.deleted});
@@ -159,7 +164,7 @@ export class NotesView {
   update(snapshot,connected,session,writable){
     const revision=snapshot?.revision,zone=snapshot?.profile?.data?.zoneId||'UTC',changed=!Number.isSafeInteger(revision)||this.session!==session||this.zone!==zone||this.revision!==revision;
     if(this.session&&this.session!==session)this.reset();this.session=session;this.zone=zone;this.profile=snapshot?.profile?.data;this.revision=revision;this.writable=connected&&writable;this.controls();
-    if(this.visible){if(!this.contents.active)this.contents.show();if(changed||!this.info){this.reloadRequested=true;this.scheduleReload();}}
+    if(this.visible){void this.checkRemarkable();if(!this.contents.active)this.contents.show();if(changed||!this.info){this.reloadRequested=true;this.scheduleReload();}}
   }
   scheduleReload(){
     if(!this.reloadRequested||this.reloadScheduled||!this.visible||!this.session||this.busy||this.loading||this.bannerSaving)return;
@@ -170,7 +175,22 @@ export class NotesView {
       this.reloadRequested=false;void this.reload();
     });
   }
-  show(){this.visible=true;this.contents.show();window.scrollTo(0,0);this.fit();if(this.session)void this.reload();}
+  async checkRemarkable(){
+    const session=this.session;
+    if(!session||!this.writable||this.remarkableSession===session)return;
+    this.remarkableSession=session;this.remarkablePaired=false;
+    const attempt=this.remarkableAttempt={};
+    try{
+      const {data}=await session.request('/remarkable');
+      if(this.session!==session||attempt!==this.remarkableAttempt)return;
+      this.remarkablePaired=data.available&&data.paired&&!data.reconnect;
+    }catch{
+      if(this.session!==session||attempt!==this.remarkableAttempt)return;
+      this.remarkableSession=null;
+    }
+    this.controls();
+  }
+  show(){this.visible=true;this.contents.show();window.scrollTo(0,0);this.fit();if(this.session){void this.checkRemarkable();void this.reload();}}
   hide(){this.visible=false;this.contents.hide();this.clearDrag();}
   clearDropTarget(){this.navigation.classList.remove('notes-drop-target');for(const node of this.navigation.querySelectorAll('.notes-drop-target'))node.classList.remove('notes-drop-target');}
   clearDrag(){
@@ -202,7 +222,7 @@ export class NotesView {
     finally{if(drag.session===this.session&&drag.generation===this.generation){this.busy=false;this.controls();}}
   }
   clearPreview(){this.selectedPreview?.destroy();this.selectedPreview=null;this.preview.replaceChildren();this.preview.hidden=true;}
-  reset(){this.reloadRequested=false;this.reloadScheduled=null;this.revision=null;this.invalidateCatalog();this.moveFailed=false;this.autosave.reset();this.saving=false;this.bannerSaving=null;this.titleSaving=null;this.uncertain=null;this.saveFailed=false;this.clearPreview();this.clearDrag();this.moveStatus.textContent='';++this.generation;++this.loadGeneration;this.session=null;this.profile=null;this.info=null;this.note=null;this.original='';this.binary=false;this.stale=false;this.busy=false;this.loading=false;this.expandAllRequested=false;this.showTrash=false;this.trash.setAttribute('aria-pressed','false');this.trash.classList.remove('active');this.sortOrder='name-asc';this.closeSortMenu(false);this.sortState();this.sidebarActions.reset();this.contents.reset();this.positions.clear();this.entries.clear();this.children.clear();this.expanded.clear();this.tree.replaceChildren();this.markdown.clear();this.dialog.close();this.error.hidden=true;this.status.textContent='';this.updateTitle(true);this.controls();}
+  reset(){this.remarkableAttempt=this.remarkableSession=null;this.remarkablePaired=false;this.reloadRequested=false;this.reloadScheduled=null;this.revision=null;this.invalidateCatalog();this.moveFailed=false;this.autosave.reset();this.saving=false;this.bannerSaving=null;this.titleSaving=null;this.uncertain=null;this.saveFailed=false;this.clearPreview();this.clearDrag();this.moveStatus.textContent='';++this.generation;++this.loadGeneration;this.session=null;this.profile=null;this.info=null;this.note=null;this.original='';this.binary=false;this.stale=false;this.busy=false;this.loading=false;this.expandAllRequested=false;this.showTrash=false;this.trash.setAttribute('aria-pressed','false');this.trash.classList.remove('active');this.sortOrder='name-asc';this.closeSortMenu(false);this.sortState();this.sidebarActions.reset();this.contents.reset();this.positions.clear();this.entries.clear();this.children.clear();this.expanded.clear();this.tree.replaceChildren();this.markdown.clear();this.dialog.close();this.error.hidden=true;this.status.textContent='';this.updateTitle(true);this.controls();}
   fit(){if(!this.visible||!this.root.offsetParent)return;const viewport=window.visualViewport,bottom=viewport?viewport.offsetTop+viewport.height:innerHeight;document.documentElement.style.setProperty('--notes-viewport-height',bottom+'px');this.timestamps.tabIndex=matchMedia('(max-width: 760px), (max-width: 1050px) and (max-height: 650px)').matches?0:-1;}
   // Catalog reads must not disable a visible source between pointer-down and
   // drag-start. The gesture defers repainting; the move still checks its ETag.
@@ -220,6 +240,9 @@ export class NotesView {
     this.collapseAll.disabled=!this.session||!this.info||this.busy||this.showTrash;
     this.expandAll.disabled=this.collapseAll.disabled||this.expandAllRequested;
     this.download.hidden=!this.note||this.note.kind!=='BINARY'&&this.note.kind!=='ASSET'||this.note.deleted;this.download.disabled=!!this.busy;
+    this.remarkable.hidden=!this.writable||!this.session||this.session!==this.remarkableSession||!this.remarkablePaired||
+      !this.note||this.note.deleted||!['MARKDOWN','DAY','WEEK','EVENT','FOLDER'].includes(this.note.kind);
+    this.remarkable.disabled=!write||!!this.saving||!!this.titleSaving;
     this.empty.hidden=!this.note||!!this.selectedPreview||!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedPreview;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
     const host=this.markdown.root.hidden?this.fileTools:this.markdown.toolbar;if(this.markdown.actionsTrigger.parentElement!==host)host.append(this.markdown.actionsTrigger);
     if(this.documentTitle.previousElementSibling!==host)host.after(this.documentTitle);
