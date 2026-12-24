@@ -19,7 +19,12 @@ record RemarkableInventory(String owner, String account, String collection, Stri
     record Place(UUID parent, String title) {
         @Override public String toString() { return "Place[]"; }
         static Place of(RemarkableLibrary.Metadata metadata) {
-            return new Place(metadata.parent().isEmpty() ? null : UUID.fromString(metadata.parent()), metadata.name());
+            if (metadata.parent().isEmpty()) return new Place(null, metadata.name());
+            try {
+                UUID parent = UUID.fromString(metadata.parent());
+                if (parent.toString().equals(metadata.parent())) return new Place(parent, metadata.name());
+            } catch (IllegalArgumentException malformed) { /* Refuse ambiguous parents. */ }
+            throw new RemarkableCloud.Failure(RemarkableCloud.Problem.UNSAFE);
         }
     }
 

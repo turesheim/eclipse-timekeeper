@@ -436,6 +436,45 @@ descendants, simultaneous independent edits, overlapping edits, lost
 response recovery, a blocked empty source, a second unaffected note and
 an idle pass. The production exchange cannot start this pass.
 
+### Names and moves
+
+Record both the vault name and the cloud name relative to mapped parent
+IDs. Remote titles are untrusted strings. Use an ordinary portable leaf
+where possible, a stable short ID suffix on collision and an ID-based name
+for unsafe or reserved paths. A local suffix need not appear on the tablet.
+Never identify a notebook by matching a filename.
+
+A local move can share a conditional root update with an independent
+text edit. A remote move passes through the vault's ordinary association
+and path checks. Moving a folder cannot drag excluded documents with it.
+The destination must remain selected. A journal rename cannot silently
+change its day or week. If both sides choose different destinations,
+retain their names and request review. Neither a move out of scope nor
+an exclusion deletes anything.
+
+### Newly discovered notebooks
+
+The schema 3 root is flat. To find new children of enabled destinations,
+the test worker reads index and metadata records for previously unmapped
+objects. This can expose the names and parent IDs of unrelated items to
+the client. It does not download those notebooks or their image binaries.
+Mapping is by verified account and document identity, never by title.
+Every previous mapping, including an excluded, missing or pending entry,
+reserves its remote ID against duplicate import.
+
+Only a confirmed selected folder can receive newly discovered notes.
+The dedicated root on its own does not enroll anything else. A scan
+inspects at most 100 headers or ten candidate items and carries a cursor
+to the next batch. A newly imported folder must be confirmed before its
+children become eligible. Unreadable headers cannot imply deletion.
+
+Before downloading and again at commit, recheck the connection, scope,
+destination ID and validator. Validate and map the native bytes outside
+the database transaction. Create the ordinary Markdown note, linked tasks,
+private companion and accepted mapping atomically. A date-shaped title
+never implicitly acquires a journal binding. Ambiguous, unsupported or
+over-quota documents remain in the cloud.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

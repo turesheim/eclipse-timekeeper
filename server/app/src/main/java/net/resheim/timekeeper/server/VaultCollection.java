@@ -75,11 +75,23 @@ final class VaultCollection {
             var src=new VaultSources(store,limits,bound);src.write(src.snapshot().tag(),bytes,true);
             return index.referenced(bound.type(),bound.id());
         }
+        return createFile(target, bytes, null);
+    }
+    /** A new ordinary note whose private companion data was prepared outside the owner lock. */
+    ObjectNode createMarkdown(VaultPath target, UUID reserved, byte[] bytes) {
+        allowed(target);
+        if (reserved == null || bytes == null || !target.name().endsWith(".md") || !ordinary(target))
+            throw ApiFailure.validation();
+        if (index.at(target, true) != null) throw ApiFailure.conflict();
+        if (bytes.length > limits.fileBytes()) throw new ApiFailure(413, "VAULT_FILE_TOO_LARGE");
+        return createFile(target, bytes, reserved);
+    }
+    private ObjectNode createFile(VaultPath target, byte[] bytes, UUID reserved) {
         boolean markdown=target.name().toLowerCase(Locale.ROOT).endsWith(".md");
         if(markdown)VaultContent.markdown(bytes,limits.markdownBytes());state.check(bytes.length,1);
         UUID content=UUID.randomUUID();var storage=new VaultContent(store);
         storage.save(content,etag(storage.metadata(content)),bytes,limits.fileBytes());
-        var entry=index.create(target,markdown?VaultIndex.Kind.MARKDOWN:VaultIndex.Kind.BINARY,VaultContent.TYPE,content,content.toString());
+        var entry=index.create(target,markdown?VaultIndex.Kind.MARKDOWN:VaultIndex.Kind.BINARY,VaultContent.TYPE,content,content.toString(),reserved);
         var next=source(entry).snapshot();entry=index.content(id(entry),next,bytes.length);state.changed(bytes.length,1,false);store.noteChanged(false);if(markdown)new NoteTasks(store).source(VaultSources.fromEntry(entry),bytes);return index.get(id(entry));
     }
     private ObjectNode update(ObjectNode entry,byte[] bytes){
@@ -91,6 +103,8 @@ final class VaultCollection {
         if(next.tag().equals(before))return entry;
         var updated=index.content(id(entry),next,bytes.length);state.changed(bytes.length-entry.path("retainedBytes").asLong(),0,false);store.noteChanged(linkedBefore||noteTasks.hasLinks(ref));return updated;
     }
+    boolean ordinary(VaultPath target) { return association(target) == null; }
+
     private VaultSources.Ref association(VaultPath target){
         var config=settings.get();String name=target.name();
         if(target.parent().key().equals(new VaultPath(config.path("journalFolder").asText()).key())){
