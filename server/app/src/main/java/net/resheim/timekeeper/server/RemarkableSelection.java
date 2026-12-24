@@ -3,8 +3,10 @@ package net.resheim.timekeeper.server;
 import static net.resheim.timekeeper.server.JsonValues.*;
 import static net.resheim.timekeeper.server.VaultCollection.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -81,6 +83,58 @@ final class RemarkableSelection {
         return etag(object().put("owner", store.owner()).put("connection", binding.generation())
                 .put("restore", store.restoreGeneration()).put("scope", etag(state))
                 .put("snapshot", snapshot).put("assets", assets.value()));
+    }
+
+    String collection() { return collection; }
+
+    /** A worker also checks the particular entry. An unrelated note save must not expire every lease. */
+    String fence() {
+        return etag(object().put("owner", store.owner()).put("connection", binding.generation())
+                .put("restore", store.restoreGeneration()).put("scope", etag(state)).put("assets", assets.value()));
+    }
+
+    boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
+
+    boolean activeForWork(JsonNode entry) {
+        if (!VaultIndex.ROOT.equals(id(entry))) return active(entry);
+        // The private destination is needed only while at least one live entry is selected.
+        return !rules.paused() && rules.included().stream().anyMatch(id ->
+                store.find(VaultIndex.ENTRY, id).filter(this::eligible).isPresent());
+    }
+
+    record Item(UUID local, UUID parent, String title, String tag, boolean folder) {
+        @Override public String toString() { return "Item[]"; }
+    }
+
+    /** Include individual notes and nested opt-ins once, without scanning unselected subtrees. */
+    List<Item> plan() {
+        if (rules.paused()) return List.of();
+        var pending = new ArrayDeque<JsonNode>();
+        var seen = new HashSet<UUID>();
+        var selected = new ArrayList<JsonNode>();
+        for (var root : rules.included()) store.find(VaultIndex.ENTRY, root).filter(this::eligible).ifPresent(pending::add);
+        while (!pending.isEmpty()) {
+            var entry = pending.removeFirst();
+            if (!seen.add(id(entry))) continue;
+            selected.add(entry);
+            if (folder(entry)) {
+                for (var child : index.children(id(entry)))
+                    if (eligible(child) && !rules.excluded().contains(id(child))) pending.addLast(child);
+            }
+        }
+        if (selected.isEmpty()) return List.of();
+        selected.sort(Comparator.<JsonNode>comparingInt(entry -> path(entry).segments().size())
+                .thenComparing(entry -> path(entry).key()));
+        var items = new ArrayList<Item>();
+        var root = index.get(VaultIndex.ROOT);
+        items.add(new Item(VaultIndex.ROOT, null, "Dagsverk", etag(root), true));
+        for (var entry : selected) {
+            UUID parent = uuid(entry.get("parentId"));
+            String name = path(entry).name();
+            if (!folder(entry)) name = NoteTitles.filenameTitle(name);
+            items.add(new Item(id(entry), seen.contains(parent) ? parent : VaultIndex.ROOT, name, etag(entry), folder(entry)));
+        }
+        return List.copyOf(items);
     }
 
     private boolean eligible(JsonNode entry) {

@@ -28,6 +28,9 @@ final class VaultStorage {
             add(value.path("kind").asText(),value.path("deleted").asBoolean(),value.path("retainedBytes").asLong());
         });
         var state=new VaultState(store,limits).get();
+        long nativeBytes = state.path("nativeBytes").asLong();
+        categories.get("ATTACHMENTS")[0] += nativeBytes;
+        bytes += nativeBytes;
         if(!state.path("initialized").asBoolean()){
             // Legacy journal/event content is still real storage before its first Notes visit.
             for(String type:VaultSources.LEGACY)store.scan(type,value->{
