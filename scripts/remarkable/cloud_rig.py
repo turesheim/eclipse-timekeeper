@@ -74,16 +74,20 @@ def bridge(mode):
             PYTHON, '-I', '-B', '/rig.py', mode]
 
 
+def check_socket_path():
+    if len(os.fsencode(SOCKET)) >= 108:
+        raise SystemExit('Home path too long for a private Linux socket')
+
+
 def prepare(source):
     namespace()
+    check_socket_path()
     private(ROOT)
     if any(ROOT.iterdir()) and not (ROOT / '.fixture-v1').is_file():
         raise SystemExit('Refusing to replace an unrelated directory')
     (ROOT / '.fixture-v1').touch(exist_ok=True)
     for name in ('data', 'run', 'client'):
         private(ROOT / name)
-    if len(os.fsencode(SOCKET)) >= 108:
-        raise SystemExit('Home path too long for a private Linux socket')
     with tempfile.TemporaryDirectory(dir=ROOT) as work:
         candidate = Path(work) / SERVER.name
         if source:
@@ -218,9 +222,19 @@ def status():
     print(f'Healthy on private socket {SOCKET}')
 
 
-def install(source):
+def check_user_manager():
+    check_socket_path()
     if Path.home() != Path(pwd.getpwuid(os.getuid()).pw_dir):
         raise SystemExit('Install the user unit from your normal home. Use prepare and serve with a temporary home.')
+    try:
+        subprocess.run(['systemctl', '--user', 'show', '--property=Version'], check=True,
+                       timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit('The systemd user manager is unavailable. Omit --install for a disposable rig.') from None
+
+
+def install(source):
+    check_user_manager()
     unit = Path.home() / '.config/systemd/user' / UNIT
     launcher = f'%h/.local/share/{NAME}'
     content = f"""[Unit]

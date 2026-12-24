@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -11,11 +12,48 @@ from urllib.request import urlopen
 import venv
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256
-from cloud_rig import RELEASE, ROOT, SERVER_SHA256, namespace, verify
+from cloud_rig import PYTHON, RELEASE, ROOT, SERVER_SHA256, check_user_manager, namespace, verify
 
 
 HERE = Path(__file__).resolve().parent
 IMAGES = f'https://codeload.github.com/ricklupton/rmscene/zip/{IMAGE_REVISION}'
+
+
+def probe(command, failure, expected=None):
+    # Avoid printing host environment, private paths or browser startup diagnostics.
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=60, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(failure) from None
+    if expected and not re.search(expected, result.stdout, re.MULTILINE):
+        raise SystemExit(failure)
+
+
+def prerequisites(args):
+    isolated = namespace()
+    if args.install:
+        check_user_manager()
+    # Finding bwrap on PATH does not imply that unprivileged namespaces work.
+    probe([*isolated, '--ro-bind', sys.base_prefix, '/python', PYTHON, '-I', '-B', '-c',
+           'import socket, sys; sys.exit({name for _, name in socket.if_nameindex()} != {"lo"})'],
+          'Cannot run isolated Python 3.13. Check bubblewrap and unprivileged network namespace support.')
+    probe(['javac', '--version'], 'Use the JDK 21 compiler on PATH.', rb'^javac 21[.\s]')
+    java = shutil.which('java')
+    if not java:
+        raise SystemExit('Use JDK 21 on PATH.')
+    jdk = Path(java).resolve().parents[1]
+    probe([*isolated, '--ro-bind', jdk, '/jdk', '/jdk/bin/java', '--version'],
+          'Cannot run JDK 21 in the test namespace.', rb'^(openjdk|java) 21[.\s]')
+    if args.application or args.evidence:
+        if not os.access(jdk / 'bin/keytool', os.X_OK):
+            raise SystemExit('Install the complete JDK 21 including keytool.')
+        probe([*isolated, 'openssl', 'version'], 'The application test needs OpenSSL 3 under /usr.', rb'^OpenSSL 3\.')
+    if args.evidence:
+        from check_application import PANEL, browser_mounts
+        probe([*isolated, *browser_mounts(), '--setenv', 'PLAYWRIGHT_BROWSERS_PATH', '/browsers',
+               '/node', PANEL, '--check'],
+              'Desktop cannot launch. Check Node 24, the locked web dependencies and Chromium with its Linux libraries.')
 
 
 def obtain(directory, offline):
@@ -32,15 +70,24 @@ def obtain(directory, offline):
     return server, images
 
 
-def environment(directory, work, offline):
-    venv.EnvBuilder(with_pip=True).create(work / 'env')
-    python = work / 'env/bin/python'
+def environment(work):
+    try:
+        venv.EnvBuilder(with_pip=True).create(work / 'env')
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit('Cannot create a temporary environment. Check Python 3.13 venv, pip and temporary storage.') from None
+    return work / 'env/bin/python'
+
+
+def wheels(python, directory, offline, check=False):
     pip = [python, '-I', '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-input', '--no-cache-dir']
     pinned = ['--no-deps', '--require-hashes', '--only-binary=:all:', '-r', HERE / 'requirements.txt']
+    if check:
+        probe([*pip, 'install', '--dry-run', '--no-index', '--find-links', directory, *pinned],
+              'Cannot verify the pinned wheels. Check the offline directory and regenerate it with --save-downloads.')
+        return
     if not offline:
         subprocess.run([*pip, 'download', '--dest', directory, *pinned], check=True)
     subprocess.run([*pip, 'install', '--no-index', '--find-links', directory, *pinned], check=True)
-    return python
 
 
 def install(python, distribution, server, images):
@@ -55,7 +102,8 @@ def install(python, distribution, server, images):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--distribution', type=Path, required=True, help='Trusted server ZIP with adjacent .sha256')
+    parser.add_argument('--check', action='store_true', help='Check local prerequisites without downloading or installing')
+    parser.add_argument('--distribution', type=Path, help='Trusted server ZIP with adjacent .sha256, optional for --check')
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument('--save-downloads', type=Path, help='New directory for the pinned wheels, image reader and server')
     sources.add_argument('--offline', type=Path, help='Use a previously saved set of downloads without network access')
@@ -63,27 +111,37 @@ def main():
     parser.add_argument('--evidence', type=Path, help='Include the Chromium Desktop test in a new screenshot directory')
     parser.add_argument('--install', action='store_true', help='After rehearsal, install or restart the systemd user service')
     args = parser.parse_args()
-    namespace()
     os.umask(0o077)
-    distribution = args.distribution.resolve()
-    checksum = distribution.with_suffix(distribution.suffix + '.sha256')
-    if not distribution.is_file() or not checksum.is_file():
-        parser.error('Provide a trusted distribution ZIP and its .sha256 file')
-    fields = checksum.read_text().split()
-    if not fields:
-        parser.error('Empty distribution checksum')
-    verify(distribution, fields[0])
+    if not args.check and not args.distribution:
+        parser.error('A rehearsal requires --distribution')
+    if args.distribution:
+        distribution = args.distribution.resolve()
+        checksum = distribution.with_suffix(distribution.suffix + '.sha256')
+        if not distribution.is_file() or not checksum.is_file():
+            parser.error('Provide a trusted distribution ZIP and its .sha256 file')
+        fields = checksum.read_text().split()
+        if not fields:
+            parser.error('Empty distribution checksum')
+        verify(distribution, fields[0])
     if args.evidence and args.evidence.exists():
         parser.error('--evidence needs a new directory')
+    if args.save_downloads and args.save_downloads.exists():
+        parser.error('--save-downloads needs a new directory')
+    prerequisites(args)
     with tempfile.TemporaryDirectory(prefix='dv-setup-') as tmp:
         work = Path(tmp)
+        python = environment(work)
         downloads = (args.offline or args.save_downloads or work / 'downloads').resolve()
+        if args.check:
+            if args.offline:
+                obtain(downloads, True)
+                wheels(python, downloads, True, check=True)
+            print('PASS local prerequisites. No rehearsal or installation was run.')
+            return
         if not args.offline:
-            if downloads.exists():
-                parser.error('--save-downloads needs a new directory')
             downloads.mkdir(mode=0o700)
         server, images = obtain(downloads, bool(args.offline))
-        python = environment(downloads, work, bool(args.offline))
+        wheels(python, downloads, bool(args.offline))
         inputs = ['--distribution', distribution, '--images', images]
         subprocess.run([python, '-B', HERE / 'check_figures.py', *inputs, '--output', work / 'figures'], check=True)
         extra = ['--application'] if args.application else []
