@@ -177,6 +177,33 @@ counter allocation across devices, whether the retained style data depends
 on a deleted character, or how the tablet would reflow the text and ink.
 Automatic publication remains blocked.
 
+## Reading native text on 2026-12-21
+
+The server reads v6 root text from the retained format 2 archive. It orders
+runs using both neighboring item IDs, counts Unicode scalar values and keeps
+deletions and formatting markers in that order without emitting them. Every
+text-bearing page starts with its own nil paragraph anchor. A literal LF
+starts another paragraph with the page ID, author UUID and counter of that
+LF. A new note uses UTF-8 and one LF between adjacent text-bearing pages.
+Blank pages add no text. No visible characters yields no source candidate.
+The original notebook remains available even when text decoding fails.
+
+Limits per notebook are 65,536 runs, 65,536 lines and 1,048,576 scalar IDs
+including tombstones. Missing or overlapping IDs, links into the middle of
+a run, cycles and ambiguous order block conversion. The reader leaves
+paragraph styles and geometry extensions in the original. A successful read
+does not authorize a write or resolve a layout conflict.
+
+Two browser exports from the same Paper Pro running 3.30.0.115 were checked
+locally with Java 21 against the independent experimental reader above.
+The second export had an extra blank page. The first page went from 18 to
+19 paragraphs with the original 18 anchors and texts intact. After a JSON
+round trip of the mapping, the server recovered the append with the test
+source's opaque frontmatter and CRLFs intact. Rebinding and reading again
+yielded no new edit. The source archives retained their original digests.
+These observations cover tablet-to-server reads only. Neither export nor
+any private identifiers are test resources.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on
