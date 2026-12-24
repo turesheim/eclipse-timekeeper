@@ -300,6 +300,47 @@ archive together. Rendering is bounded to 16 graphic pages, 32 panels,
 5 MB per PNG and 16 MB of PNGs per document. The existing asset and
 vault quotas also apply. The worker never loads Markdown URLs.
 
+### Proposed native graphic pages
+
+The [offline graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages)
+keeps the literal, editable body on the first page. Each supported block
+gets an additional native image page in source order. Placing annotations
+on a separate page avoids guessing how long text will reflow around them.
+Source ranges use the original UTF-8 bytes and line anchors. Repeated
+blocks have different image and page identities even for identical PNGs.
+The candidate writer can verify a prose change independently of the
+graphic page. A changed source range, placement, scene or image digest
+requires review.
+
+The disposable worker stores a version 3 mapping with the block kind,
+first and last native text anchors, line range, page and image IDs and
+source, layout and image hashes. The archive export includes these
+fields. Before accepting either side, rebind the exact Markdown and
+verify every mapped page. V6 pen records can be added or erased if
+every other scene record is byte-identical and the visible pen order
+can be rendered. An annotated graphic gets a PNG embed in the note.
+An unchanged image without visible pen strokes does not duplicate the
+table or diagram in Notes. Replacing a mapped image, changing its
+source or modifying placement preserves both sides for review.
+
+The server uses its existing CommonMark parser to identify top-level
+paragraphs and closed Mermaid fences. Simple pipe tables use literal
+cell text and explicit outer bars. The separator supports left, center
+and right alignment. Tables allow eight columns and 24 displayed rows
+within a 1,400-pixel text area. Flowcharts support a declaration such as
+`flowchart LR` followed by one chain of two to eight distinct nodes,
+for example `A[Draft] --> B[Review] --> C[Ready]`. The same subset works
+with `graph`, `TD` and `TB`. Other syntax remains literal. No scripts,
+HTML, external links, browser runtime or remote renderer are evaluated.
+
+Generation uses the headless Java 21 desktop module and locally installed
+fonts. Rasterization can differ across fonts and hosts. The accepted
+image bytes and hashes are retained. Generation allows 256,000 UTF-16
+units, 8,192 newlines, eight images and eight million output pixels per
+note. Longer documents keep their literal typed projection when the
+text codec accepts them. No tablet compatibility is inferred from the
+independent reader.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on

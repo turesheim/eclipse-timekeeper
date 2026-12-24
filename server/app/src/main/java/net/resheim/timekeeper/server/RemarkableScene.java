@@ -98,7 +98,7 @@ final class RemarkableScene {
     }
 
     // Validate framing and limit the future pixel budget without decoding any untrusted pixels.
-    private static void checkPng(String filename, byte[] png) throws IOException {
+    static void checkPng(String filename, byte[] png) throws IOException {
         require(png != null && png.length >= 33 && JournalAssets.mediaType(filename, png).equals("image/png"));
         var data = ByteBuffer.wrap(png);
         data.position(8);

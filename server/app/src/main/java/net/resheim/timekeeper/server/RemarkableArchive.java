@@ -90,6 +90,7 @@ final class RemarkableArchive {
                         .put("document", baseline.identity().notebook().toString());
                 spans.set("spans", MAPPER.valueToTree(baseline.spans()));
                 if (!baseline.previews().isEmpty()) spans.set("previews", MAPPER.valueToTree(baseline.previews()));
+                if (!baseline.figures().isEmpty()) spans.set("figures", MAPPER.valueToTree(baseline.figures()));
                 output.accept(prefix + "spans.json", MAPPER.writeValueAsBytes(spans));
             }
         });

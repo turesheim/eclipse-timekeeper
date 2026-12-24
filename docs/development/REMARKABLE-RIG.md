@@ -111,6 +111,25 @@ is changed. Never enter a real account or credential into this fixture.
 The test cannot validate the provider's certificate, availability or
 firmware behavior.
 
+## Inspect proposed table and flowchart pages
+
+Use the same ZIP and Python environment, with fonts installed. The
+following offline check creates a synthetic three-page notebook and
+opens it with the independent experimental reader. Choose a new output
+directory outside the checkout.
+
+```sh
+"$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" \
+  --output "$work/figures"
+```
+
+Compare `table.png` and `flowchart.png` with `source.md`. These PNGs
+are server previews of placed image objects in `figures.rmdoc`.
+`mapping.json` is private fixture evidence and stays outside the notebook.
+The check verifies typed text, native image IDs, placements, source hashes
+and image members. A physical tablet must still accept the document,
+allow annotations and reopen it after editing.
+
 ## Keep a library across sessions
 
 The following commands install a user unit, start it and initialize a

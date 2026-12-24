@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import net.resheim.timekeeper.server.RemarkableIllustrations.Figure;
 import net.resheim.timekeeper.server.RemarkableSource.Baseline;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
 import net.resheim.timekeeper.server.RemarkableSource.Span;
@@ -22,17 +23,19 @@ final class RemarkableCopy {
     private final long bytes;
     private final RemarkablePublication.Fingerprint prepared;
     private final RemarkablePanels panels;
+    private final List<RemarkableImages.Dependency> images;
 
     private RemarkableCopy(Identity identity, ObjectNode payload, RemarkablePublication.Fingerprint prepared) {
-        this(identity, payload, prepared, RemarkablePanels.EMPTY);
+        this(identity, payload, prepared, RemarkablePanels.EMPTY, List.of());
     }
 
     private RemarkableCopy(Identity identity, ObjectNode payload, RemarkablePublication.Fingerprint prepared,
-            RemarkablePanels panels) {
+            RemarkablePanels panels, List<RemarkableImages.Dependency> images) {
         this.identity = identity;
         this.payload = payload;
         this.prepared = prepared;
         this.panels = panels;
+        this.images = images;
         bytes = payload.path("retainedBytes").asLong(-1);
     }
 
@@ -42,27 +45,48 @@ final class RemarkableCopy {
 
     static RemarkableCopy prepare(Identity identity, byte[] source, RemarkableNotebook notebook,
             RemarkablePanels panels) throws IOException {
-        if (source.length > RemarkableTextEdit.MAX_SOURCE_BYTES) throw new IOException("Source too large");
-        var mapping = mapping(identity, source, notebook, panels.links());
-        var record = payload(identity, source, notebook, MAPPER.writeValueAsBytes(mapping));
-        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook), panels);
+        return prepare(identity, source, notebook, panels, List.of());
     }
 
-    record Mapping(int version, Identity identity, String digest, List<Span> spans, List<RemarkablePanels.Link> previews) {
+    static RemarkableCopy prepare(Identity identity, byte[] source, RemarkableNotebook notebook,
+            RemarkablePanels panels, List<Figure> figures) throws IOException {
+        if (source.length > RemarkableTextEdit.MAX_SOURCE_BYTES) throw new IOException("Source too large");
+        var mapping = mapping(identity, source, notebook, panels.links(), figures);
+        var record = payload(identity, source, notebook, MAPPER.writeValueAsBytes(mapping));
+        var images = figures.isEmpty() ? List.<RemarkableImages.Dependency>of() :
+                RemarkableImages.dependencies(identity, RemarkablePanels.text(source, panels.links(), false), figures);
+        return new RemarkableCopy(identity, record, RemarkablePublication.fingerprint(notebook), panels, images);
+    }
+
+    List<RemarkableImages.Dependency> images() { return images; }
+
+    private static int version(List<RemarkablePanels.Link> previews, List<Figure> figures) {
+        return !figures.isEmpty() ? 3 : previews.isEmpty() ? 1 : 2;
+    }
+
+    record Mapping(int version, Identity identity, String digest, List<Span> spans, List<RemarkablePanels.Link> previews,
+            List<Figure> figures) {
         Mapping {
             spans = List.copyOf(spans);
             previews = previews == null ? List.of() : List.copyOf(previews);
-            if (previews.size() > 32 || version != (previews.isEmpty() ? 1 : 2)) throw new IllegalArgumentException();
+            figures = figures == null ? List.of() : List.copyOf(figures);
+            if (previews.size() > 32 || figures.size() > 8 || version != RemarkableCopy.version(previews, figures))
+                throw new IllegalArgumentException();
         }
     }
 
     private static Mapping mapping(Identity identity, byte[] source, RemarkableNotebook notebook,
-            List<RemarkablePanels.Link> previews) throws IOException {
+            List<RemarkablePanels.Link> previews, List<Figure> figures) throws IOException {
         var text = RemarkableText.read(notebook);
         boolean inkOnly = !previews.isEmpty() && !text.hasText();
         byte[] body = RemarkablePanels.text(source, previews, inkOnly);
-        List<Span> spans = inkOnly ? List.of() : text.bind(identity, body).spans();
-        return new Mapping(previews.isEmpty() ? 1 : 2, identity, JournalMarkdown.hash(source), spans, previews);
+        var baseline = inkOnly ? null : text.bind(identity, body);
+        if (!figures.isEmpty()) {
+            if (inkOnly) throw new IOException("Generated page lost its source");
+            RemarkableIllustrations.verify(notebook, baseline, body, figures);
+        }
+        return new Mapping(version(previews, figures), identity, JournalMarkdown.hash(source),
+                inkOnly ? List.of() : baseline.spans(), previews, figures);
     }
 
     /** An unresolved comparison has two different inputs. It cannot serve as a common copy. */
@@ -105,7 +129,8 @@ final class RemarkableCopy {
         return new RemarkableCopy(expected, value, null);
     }
 
-    record Contents(byte[] source, RemarkableNotebook notebook, Baseline baseline, List<RemarkablePanels.Link> previews) {
+    record Contents(byte[] source, RemarkableNotebook notebook, Baseline baseline, List<RemarkablePanels.Link> previews,
+            List<Figure> figures) {
         boolean inkOnly() { return !previews.isEmpty() && baseline == null; }
         byte[] typed(byte[] bytes) throws IOException { return RemarkablePanels.text(bytes, previews, inkOnly()); }
         @Override public String toString() { return "Contents[]"; }
@@ -134,14 +159,14 @@ final class RemarkableCopy {
                 Files.write(file, archive);
                 var notebook = RemarkableNotebook.read(file);
                 if (!notebook.document().equals(identity.notebook())) throw new IOException();
-                if (variant && map.length == 0) return new Contents(source, notebook, null, List.of());
+                if (variant && map.length == 0) return new Contents(source, notebook, null, List.of(), List.of());
                 if (variant) throw new IOException();
                 var saved = MAPPER.readValue(map, Mapping.class);
-                if (!mapping(identity, source, notebook, saved.previews()).equals(saved)) throw new IOException();
+                if (!mapping(identity, source, notebook, saved.previews(), saved.figures()).equals(saved)) throw new IOException();
                 var typed = RemarkablePanels.text(source, saved.previews(), saved.spans().isEmpty());
                 var baseline = saved.spans().isEmpty() ? null :
                         new Baseline(1, identity, JournalMarkdown.hash(typed), saved.spans());
-                return new Contents(source, notebook, baseline, saved.previews());
+                return new Contents(source, notebook, baseline, saved.previews(), saved.figures());
             } finally {
                 Files.deleteIfExists(file);
             }

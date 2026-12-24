@@ -42,6 +42,8 @@ class RemarkableNotebookTest {
             + "AAAAAQAAAAIAAAACAAAAAwAAAAAAAAA=");
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+    static byte[] image() { return PNG.clone(); }
+
     // Synthetic v6 records encoded independently with the pinned rmscene fixture writer. Runs are
     // deliberately out of order and include a two-character tombstone and two formatting markers.
     private static final byte[] AUTHORS = Base64.getDecoder().decode("GQAAAAABAQkBDBMAAAAQfYtjAbp8zEW4avVPPMhg3AEA");
@@ -135,6 +137,19 @@ class RemarkableNotebookTest {
         } else {
             files.put(first + ".rm", page(AUTHORS, records));
         }
+        return RemarkableNotebook.assemble(files);
+    }
+
+    /** A synthetic pen on top of image item 1:601. Preserve all the writer's other records. */
+    static RemarkableNotebook annotate(RemarkableNotebook original, UUID page) throws IOException {
+        var files = new LinkedHashMap<String, byte[]>();
+        String name = original.document() + "/" + page + ".rm";
+        for (var member : original.memberNames()) files.put(member, RemarkableReview.bytes(original.member(member)));
+        var scene = new ByteArrayOutputStream();
+        scene.writeBytes(files.get(name));
+        // The longer left ID adds one byte to this independently generated stroke.
+        scene.writeBytes(HexFormat.of().parseHex("63" + STROKE.substring(2).replaceFirst("3f0000", "3f01d904")));
+        files.put(name, scene.toByteArray());
         return RemarkableNotebook.assemble(files);
     }
 

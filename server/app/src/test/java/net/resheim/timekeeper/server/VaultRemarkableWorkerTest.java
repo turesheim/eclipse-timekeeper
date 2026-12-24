@@ -229,6 +229,18 @@ class VaultRemarkableWorkerTest {
             });
         }
 
+        UUID picture(String path) {
+            return store.transaction(owner, () -> VaultCollection.id(
+                    vault.put(new VaultPath(path), null, true, RemarkableNotebookTest.image())));
+        }
+
+        void replace(UUID id) {
+            store.transaction(owner, () -> {
+                var file = vault.get(id);
+                return vault.put(VaultCollection.path(file), vault.tag(file), false, "changed".getBytes(UTF_8));
+            });
+        }
+
         RemarkableNotebook proposal(Lease lease) throws IOException {
             return RemarkableNewNotebook.create(lease.note(), UUID.randomUUID(), lease.token(), parent, "Check", 2,
                     work.source(lease));
@@ -773,6 +785,156 @@ class VaultRemarkableWorkerTest {
         assertEquals(1, f.run().review());
         assertEquals("LAYOUT", f.current().known().get(local).problem());
         assertArrayEquals("User edit".getBytes(UTF_8), f.read(local));
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void prosePreservesGeneratedImagesAndChangingAnAnnotatedTableRetainsBothInputs() throws Exception {
+        var f = new Fixture(false);
+        String initial = "# Prose\r\n\r\n| City | Hours |\r\n| --- | ---: |\r\n| Oslo | 5 |"
+                + "\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```";
+        f.write(initial.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var accepted = f.accepted(f.note);
+        assertEquals(2, accepted.figures().size());
+        assertTrue(accepted.previews().isEmpty());
+        assertArrayEquals(initial.getBytes(UTF_8), f.read());
+        String edited = initial.replace("Prose", "Report");
+        f.write(edited.getBytes(UTF_8));
+        assertEquals(1, f.run().accepted());
+        var latest = f.accepted(f.note);
+        assertEquals(accepted.figures(), latest.figures());
+        assertArrayEquals(edited.getBytes(UTF_8), f.read());
+
+        var library = f.library();
+        var remote = latest.notebook().document();
+        var target = new Target(f.owner, f.current().account(), f.note, remote, UUID.randomUUID(),
+                library.root(), library.metadata(remote).revision());
+        var page = latest.figures().getFirst().page();
+        var annotated = RemarkableNotebookTest.annotate(latest.notebook(), page);
+        notebook(library, target, annotated).orElseThrow().send(f.independent(target));
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        var stored = f.accepted(f.note);
+        assertEquals(1, stored.previews().size());
+        assertEquals(page, stored.previews().getFirst().page());
+        assertEquals(1, stored.previews().getFirst().strokes());
+        assertEquals(1, stored.previews().getFirst().images());
+        assertArrayEquals(edited.getBytes(UTF_8), stored.typed(f.read()));
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+
+        var newer = new String(f.read(), UTF_8).replace("Oslo | 5", "Oslo | 8").getBytes(UTF_8);
+        f.write(newer);
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(f.note).problem());
+        assertArrayEquals(newer, f.read());
+        var view = f.observe().page(0, null);
+        assertFalse(view.body().path("canUseLocal").asBoolean());
+        assertFalse(view.body().path("canUseCloud").asBoolean());
+        assertThrows(ApiFailure.class, () -> f.resolve(view.etag(), "LOCAL", null));
+        assertEquals(1, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(annotated.member(remote + "/" + page + ".rm"),
+                f.accepted(f.note).notebook().member(remote + "/" + page + ".rm"));
+    }
+
+    @Test void linkedPngsAreOwnedDependenciesAndAnIndependentImageEditHoldsTheNativeCopy() throws Exception {
+        var f = new Fixture(false);
+        var chart = f.picture("Studio/City hall.png");
+        var map = f.picture("Map.png");
+        f.picture("Studio/unrelated.png");
+        var source = "Trip\n\n![City](City%20hall.png)\n\n![[Map.png]]";
+        f.write(source.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        assertEquals(3, f.current().known().size());
+        var saved = f.accepted(f.note);
+        assertTrue(saved.previews().isEmpty());
+        assertEquals(java.util.List.of(chart, map), saved.figures().stream()
+                .map(RemarkableIllustrations.Figure::sourceAsset).toList());
+        for (var image : saved.figures()) {
+            String member = saved.notebook().document() + "/" + image.page() + "/" + image.asset() + ".png";
+            assertArrayEquals(RemarkableNotebookTest.image(), RemarkableReview.bytes(saved.notebook().member(member)));
+        }
+        f.write(source.replace("Trip", "Report").getBytes(UTF_8));
+        assertEquals(1, f.run().accepted());
+        assertEquals(saved.figures(), f.accepted(f.note).figures());
+        f.service.puts.clear();
+        f.replace(chart);
+        assertTrue(f.current().known().get(f.note).imageChanged());
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(f.note).problem());
+        assertFalse(f.observe().page(0, null).body().path("canUseLocal").asBoolean());
+        assertEquals(saved.figures(), f.accepted(f.note).figures());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void missingExcludedAmbiguousAndEscapingReferencesCannotPublishAPartialNotebook() throws Exception {
+        var f = new Fixture(false);
+        var other = new Fixture(false);
+        other.picture("Studio/map.png");
+        f.write("![[map.png]]".getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        assertEquals("INCOMPLETE", f.current().known().get(f.note).problem());
+        f.service.puts.clear();
+        var hidden = store.transaction(f.owner, () -> VaultCollection.id(f.vault.mkdir(new VaultPath("Studio/Private"))));
+        f.picture("Studio/Private/map.png");
+        store.transaction(f.owner, () -> {
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(f.folder.toString());
+            rules.putArray("excluded").add(hidden.toString());
+            return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+        });
+        assertEquals(1, f.run().review());
+        f.picture("Studio/photo.png");
+        store.transaction(f.owner, () -> f.vault.put(new VaultPath("Studio/photo.png.md"), null, true, SOURCE));
+        for (String invalid : java.util.List.of("![[photo.png]]", "![x](../../photo.png)",
+                "![x](%2E%2E/photo.png)", "![x](Private%2Fmap.png)", "![x](Private/map.png)")) {
+            f.write(invalid.getBytes(UTF_8));
+            assertEquals(1, f.run().review(), invalid);
+            assertNull(f.current().known().get(f.note).revision());
+            assertFalse(f.service.puts.stream().anyMatch(file -> file.endsWith(".png")));
+        }
+        f.write("![[plan.png]]".getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        f.picture("Studio/plan.png");
+        assertEquals(1, f.run().accepted());
+        assertEquals(1, f.accepted(f.note).figures().size());
+    }
+
+    @Test void replacingAnImageDuringStagingStopsBeforeTheNextRootWrite() {
+        var f = new Fixture(false);
+        var image = f.picture("Studio/chart.png");
+        f.write("![[chart.png]]".getBytes(UTF_8));
+        f.service.intercept = request -> {
+            if (request.filename() != null && request.filename().endsWith(".png")) f.replace(image);
+            return null;
+        };
+        assertEquals(1, f.run().deferred());
+        assertEquals(2, f.service.puts.stream().filter("root"::equals).count());
+        var item = f.current().known().get(f.note);
+        assertFalse(item.pending());
+        assertNull(item.revision());
+        assertFalse(f.library().entries().containsKey(item.remote().toString()));
+    }
+
+    @Test void incomingMarkdownCannotInstructTheWorkerToSendAnOwnedImage() throws Exception {
+        var f = new Fixture(false);
+        f.picture("Studio/private.png");
+        var initial = "Trip\n\nOriginal".getBytes(UTF_8);
+        f.write(initial);
+        assertEquals(3, f.run().accepted());
+        var source = "![[private.png]]".getBytes(UTF_8);
+        var document = f.addRemote(f.current().known().get(f.folder).remote(), "Peer", source);
+        f.service.puts.clear();
+        assertEquals(1, f.discover(null).imported());
+        assertArrayEquals(source, f.read(f.local(document)));
+        assertTrue(f.accepted(f.local(document)).figures().isEmpty());
+        assertEquals(4, f.run().unchanged());
+        f.tablet(initial, "Trip\n\n![[private.png]]".getBytes(UTF_8));
+        f.service.puts.clear();
+        assertEquals(1, f.run().review());
+        assertArrayEquals(initial, f.read());
         assertTrue(f.service.puts.isEmpty());
     }
 
