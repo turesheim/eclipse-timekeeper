@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -56,6 +57,7 @@ final class RemarkableNotebook {
 
     UUID document() { return document; }
     List<Page> pages() { return pages; }
+    Set<String> memberNames() { return members.keySet(); }
     ByteBuffer original() { return ByteBuffer.wrap(original).asReadOnlyBuffer(); }
     ByteBuffer member(String name) {
         byte[] data = members.get(name);
