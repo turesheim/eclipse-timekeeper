@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21 December 2026
+# reMarkable cloud verification on 21–22 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -93,6 +93,53 @@ the test-only local exchange and an isolated H2 file.
 
 The test calls the scheduler directly. The packaged application, with its
 normal read-only document transport, still cannot dispatch those writes.
+
+## Fresh installation and publication checks on 22 December 2026
+
+The [one-command setup](../development/REMARKABLE-RIG.md#start-from-a-clean-checkout)
+ran from a Git archive of `a2e4b67e` with its matching distribution
+(SHA-256 `09651ca47c70342e93792942753298bf1fd9aaee1af49f46ab5e0ba6b544d61e`).
+It verified the Linux x64 binary, two Python wheels and the experimental
+reader ZIP. The first run used `--save-downloads` and `--evidence`.
+Reusing the four files with `--offline --install` passed the rehearsal,
+restarted the private systemd user service and read its original mixed
+notebook with the saved device. No personal account was used.
+
+| Test | Observation |
+| --- | --- |
+| Independent image reader | The reader recovered the literal Markdown, two native image objects, exact byte ranges and expected page placements. |
+| Periodic scheduling | Two workers with independent pools opened one H2 file. A local edit without a manual request advanced the root generation exactly once. |
+| Paired peer | The peer read an isolated table, an original linked PNG and a flowchart under the selected folder. A prose edit left the graphic members unchanged. A repeat pass sent no additional root write. |
+| Mixed import | The worker retained all original members and produced one portable attachment. Desktop in Chromium at 1440 × 1550 px showed the expected pixels and retained the exact PNG and Markdown bytes after transfer through the normal APIs. |
+| Image dependencies | All 112 focused H2 and 71 PostgreSQL 18 checks passed, including exclusion, owner isolation, an image changed during staging, a later independent edit and a peer-authored reference. |
+| Generated image update | Follow-up commit `03715cfa` passed 114 focused H2 and 72 PostgreSQL 18 checks. A local edit and a peer edit each replaced only the expected table raster. A later pass wrote nothing. Resizing or adding ink blocked replacement. |
+
+The two pools ran in one JVM. This exercise does not establish process
+failover or live provider behavior. The first Desktop run used a separate
+application database. The packaged application remained read-only toward
+the cloud throughout.
+
+## Desktop and WebDAV on 22 December 2026
+
+The disposable Desktop rehearsal passed with distribution `88d95515`
+(SHA-256 `fb91776bdc34768065fa0bd10ff0325a0d48a16a222c722842e3225d535144eb`).
+An offline run of `provision_rig.py --offline` with `--evidence` and
+the extended harness from `c3a25dd3` passed against that same ZIP.
+
+The worker used the device and folder selection saved through Desktop.
+The application and worker took turns opening the original H2 file.
+After a peer changed the heading, WebDAV saved a second-line edit with
+the original local validator. The read-only request returned 403 and
+a retry with the stale validator returned 412. A new peer session saw
+both changes on the original notebook after a single root update. A
+second pass left the root unchanged. The other six entries kept their
+original hashes.
+
+After restart, Chromium displayed both edits and opened the new mixed
+notebook under the selected folder. The authenticated Markdown and PNG
+responses matched the independent worker fixture byte for byte. Every
+decoded pixel matched. The installed library separately passed the
+read-only check with its existing device.
 
 ## Provider attempt
 
