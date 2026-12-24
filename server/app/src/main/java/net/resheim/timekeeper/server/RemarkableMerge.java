@@ -122,6 +122,14 @@ final class RemarkableMerge {
                 }
                 // Patch against the current source so local BOM, frontmatter and line endings win.
                 if (localAdded > 0) {
+                    if (localAt == prior.size()) {
+                        // An apparent append can also be an insertion before a repeated ending.
+                        // Never choose which copy gets a peer edit, even if the edit creates the repeat.
+                        int start = Math.min(RemarkableSource.suffixStart(prior, ours),
+                                RemarkableSource.suffixStart(theirs, ours));
+                        if (!prior.subList(start, localAt).equals(theirs.subList(start, localAt)))
+                            return review(Issue.STRUCTURE);
+                    }
                     merged = RemarkableSource.patchAroundInsertion(note, local, combined, localAt, localAdded);
                     // A peer edit must not make a different gap appear to be the local insertion.
                     if (!prior.equals(theirs) && RemarkableSource.localInsertion(note, theirs,

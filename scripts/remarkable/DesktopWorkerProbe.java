@@ -144,9 +144,9 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("resume", "compatible").contains(args[0])) {
+        if (args.length == 1 && Set.of("resume", "compatible", "repeated").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
-            resume(peer, original, key, exchange, other, args[0].equals("compatible"));
+            resume(peer, original, key, exchange, other, args[0]);
             return;
         }
         boolean publish = args.length == 1 && args[0].equals("publish");
@@ -270,7 +270,7 @@ public final class DesktopWorkerProbe {
 
     /** Only the second, freshly restored database may be opened here. */
     private static void resume(RemarkableCloud peer, RemarkableLibrary library, Optional<String> key,
-            CloudProbe.Writer exchange, CloudProbe.Writer other, boolean compatible) throws Exception {
+            CloudProbe.Writer exchange, CloudProbe.Writer other, String stage) throws Exception {
         // This separate JVM has no Quarkus preboot. Use the verified recovery bindings for the normal restore fence.
         var restored = InstanceRestoreMaterial.active(Path.of("/tmp/destination-restore"));
         var settings = new java.util.Properties();
@@ -292,7 +292,11 @@ public final class DesktopWorkerProbe {
             var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
             var schedule = new RemarkableSchedule(store, limits, key, exchange);
             Runnable passes = () -> reconcile(store, limits, binding, schedule);
-            if (compatible) {
+            if (stage.equals("repeated")) {
+                repeatedEnd(store, vault, work, peer, exchange, passes);
+                return;
+            }
+            if (stage.equals("compatible")) {
                 pageVersion(store, vault, work, peer, exchange, other, passes, true);
                 return;
             }
@@ -366,6 +370,29 @@ public final class DesktopWorkerProbe {
                 "Compatible page failed to merge the independent edits once");
         RemarkableText.read(after.download(document, next.revision())).bind(identity, expected);
         System.out.println("PASS a compatible peer revision resumed just this notebook with both independent edits");
+    }
+
+    private static void repeatedEnd(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes) throws Exception {
+        var path = FOLDER.resolve("Workshop.md");
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(path)));
+        var before = work.plan(OWNER).known().get(local);
+        var identity = new RemarkableSource.Identity(OWNER, local, before.remote());
+        String original = "# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n";
+        byte[] ours = (original + "Meet at the hut 🐦\n").getBytes(UTF_8);
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, ours));
+        WorkerProbe.peerEdit(peer, identity, original, original.replace("Meet", "Stay"));
+        var updated = RemarkableLibrary.open(peer);
+        passes.run();
+        var held = work.plan(OWNER).known().get(local);
+        check(held.conflict() && "STRUCTURE".equals(held.problem()) && !held.pending()
+                && before.revision().equals(held.revision()) && before.acceptedTag().equals(held.acceptedTag())
+                && updated.metadata(before.remote()).revision().equals(held.problemRevision()),
+                "Ambiguous repetition lost the conflict or the original baseline");
+        check(exchange.uploads == 0 && exchange.mutations == 0 && updated.root().equals(peer.root())
+                && Arrays.equals(ours, store.transaction(OWNER, () -> vault.read(vault.get(local)))),
+                "An automatic merge guessed which copy to edit");
+        System.out.println("PASS repeated ending retained both versions without upload or replay");
     }
 
     /** Only the peer's own synthetic v6 input. Never change an unreadable cloud page. */

@@ -114,16 +114,21 @@ final class RemarkableSource {
         return original.equals(text) || index == prior.size() - 1 && original.isEmpty();
     }
 
+    /** First original line that could also match the end of the longer source. */
+    static int suffixStart(List<Line> prior, List<String> after) {
+        int offset = after.size() - prior.size();
+        int at = prior.size();
+        while (at > 0 && prior.get(at - 1).text().equals(after.get(at - 1 + offset))) at--;
+        return at;
+    }
+
     /** Only one gap can separate an unchanged prefix and suffix. An overlap makes the location ambiguous. */
     static int localInsertion(Identity identity, List<Line> prior, List<String> after) {
         if (after.size() <= prior.size()) throw new Conflict(identity, "no inserted paragraphs");
         int prefix = 0;
         while (prefix < prior.size() && matchesPrefix(prior, prefix, after.get(prefix))) prefix++;
         if (prefix == prior.size()) return prefix;
-        int suffix = 0;
-        while (suffix < prior.size()
-                && prior.get(prior.size() - 1 - suffix).text().equals(after.get(after.size() - 1 - suffix))) suffix++;
-        if (prefix == 0 || prefix + suffix != prior.size()
+        if (prefix == 0 || prefix != suffixStart(prior, after)
                 || !prior.get(prefix - 1).anchor().page().equals(prior.get(prefix).anchor().page()))
             throw new Conflict(identity, "ambiguous insertion");
         return prefix;

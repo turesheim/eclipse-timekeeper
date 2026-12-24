@@ -141,6 +141,28 @@ class RemarkableMergeTest {
         noWrites(merge(local.getBytes(UTF_8), peer), Issue.STRUCTURE);
     }
 
+    @Test void repeatedEndCannotChooseWhichCopyGetsTheConcurrentTabletEdit() throws Exception {
+        var peer = edit(BODY.replace("\nSame\n", "\nPeer\n"));
+        noWrites(merge((BODY + "Same\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        noWrites(merge((BODY + "More\nSame\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        // The new text can also become a duplicate only after applying the peer change.
+        noWrites(merge((BODY + "Peer\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        noWrites(merge((BODY + "\n").getBytes(UTF_8), edit(BODY + "Peer")), Issue.STRUCTURE);
+        assertArrayEquals(INITIAL, RemarkableText.read(book).initialSource(note).orElseThrow());
+    }
+
+    @Test void anIndependentEditBeforeARepeatedEndStillConverges() throws Exception {
+        var peer = edit(BODY.replaceFirst("Same", "Start"));
+        String local = (BODY + "Same\n").replace("\n", "\r\n");
+        var result = merge(local.getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, result.issue());
+        byte[] expected = local.replaceFirst("Same", "Start").getBytes(UTF_8);
+        assertArrayEquals(expected, result.localEdit());
+        var changed = result.cloudEdit();
+        var map = RemarkableText.read(changed).bind(note, expected);
+        noWrites(compare(note, expected, changed, map, expected, changed, UUID.randomUUID()), Issue.NONE);
+    }
+
     @Test void aWholeInteriorParagraphNeedsAnExplicitNativeDeletionAndRetainsBothNeighbours() throws Exception {
         String header = "\ufeff---\r\nkeep: yes\r\n---\r\n";
         String body = "Before\r\nRemove 🐦  \nAfter\r\n";

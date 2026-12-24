@@ -227,6 +227,9 @@ paragraphs at the end of the final text page. A trailing newline already starts
 an empty paragraph. An append can fill it, preserving its native ID
 and assigning new IDs only to the new separators. Independent edits
 to earlier paragraphs on the other side can merge with the append.
+If the added text repeats the end of the note, a concurrent edit to
+that ending needs review. The same applies if the tablet edit creates
+the repetition. The local text alone cannot identify which copy to edit.
 Different concurrent insertions, a split or an ambiguous page boundary
 require review. A changed span uses the longest unchanged scalar prefix and
 suffix, tombstones the removed IDs and assigns an unused author slot to
