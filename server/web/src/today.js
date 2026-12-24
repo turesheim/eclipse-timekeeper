@@ -13,22 +13,23 @@ import {EventNoteEditor,eventNoteButton,eventNoteIndicator} from './event-note-e
 import {dateTimeFormat} from './formatters.js';
 import {getLocale,t} from './i18n.js';
 import {publicHolidayCalendar,selectedHolidayCountry,weeklyHoliday} from './holidays.js';
-import {addDays,dateInZone,instantNanos,instantText,nanosText,taskPresentation} from './model.js';
+import {addDays,dateInZone,instantNanos,instantText,nanosText} from './model.js';
 import {clientColors} from './calendar-model.js';
 import {monthCalendar,monthSessions,shiftMonth} from './month-model.js';
-import {icon,iconButton,isProjectIcon,projectIcon} from './icons.js';
+import {iconButton,isProjectIcon,projectIcon} from './icons.js';
 import {TrackDayNotes} from './track-day-notes.js';
 import {TodayJournalViewport} from './today-journal-viewport.js';
 import {WeekJournal,isoWeek,isoWeekStart,savedWeeks} from './week-note-editor.js';
 import {workSummaryCard} from './work-summary-card.js';
-import {taskMomentDate} from './tasks-model.js';
+import {sidebarGroupHeading} from './planned-tasks.js';
 
 const node=(tag,text,className)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(className)value.className=className;return value;};
 const byId=id=>document.getElementById(id);
 
 /** A selected civil day, with the journal in the main column. */
 export class TodayView {
-  constructor(root,callbacks){
+  constructor(root,callbacks,plannedTasks){
+    this.plannedTasks=plannedTasks;
     this.root=root;this.callbacks=callbacks;this.title=byId('today-title');this.grid=byId('today-month-grid');this.monthTitle=byId('today-month-title');this.journalRoot=byId('today-journal');
     const phone=matchMedia('(max-width:650px)'),mainActions=byId('today-main-actions'),dayLabel=byId('today-day-label'),calendar=dayLabel.parentElement;
     this.sidebar=root.querySelector('.today-sidebar');this.sidebar.id='today-sidebar';
@@ -72,13 +73,9 @@ export class TodayView {
     const pickerActions=node('div',undefined,'dialog-actions'),cancel=node('button',t('ui.cancel'),'btn btn-outline-secondary');cancel.type='button';cancel.addEventListener('click',()=>this.closePicker());pickerActions.append(cancel);
     this.picker.append(pickerTitle,this.pickerContext,this.choices,pickerActions);root.append(this.picker);
     this.picker.addEventListener('close',()=>{const origin=this.pickerOrigin;this.pickerOrigin=null;this.picking=null;this.choices.replaceChildren();if(origin&&this.visible&&!document.querySelector('#editor[open]'))root.querySelector(`[data-today-client="${origin}"]`)?.focus();});
-    const tasks=byId('today-planned-tasks').closest('section'),outline=byId('today-outline');
-    this.placeTasks=()=>{
-      const anchor=phone.matches||this.weekEditor.opened?byId('today-events').closest('section'):outline;
-      if(tasks.previousElementSibling!==anchor)anchor.after(tasks);
-    };
+    this.taskAnchor=()=>phone.matches||this.weekEditor.opened?byId('today-events').closest('section'):byId('today-outline');
     const applyPhoneLayout=()=>{
-      this.placeTasks();
+      if(this.visible)this.plannedTasks.placeAfter(this.taskAnchor());
       if(phone.matches)mainActions.before(dayLabel);
       else calendar.append(dayLabel);
       this.sizeEditor();
@@ -111,7 +108,7 @@ export class TodayView {
     for(const target of [this.journalRoot,root.querySelector('.today-toolbar'),byId('work-session'),byId('workspace-navigation'),document.querySelector('.app-header'),document.querySelector('.tracking'),byId('today-contents')])if(target)this.layoutObserver.observe(target);
   }
   initialize(date){this.date=date;this.month=date.slice(0,7);}
-  reset(){cancelAnimationFrame(this.monthNavigationFrame);this.monthNavigationFrame=null;clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;delete byId('today-planned-tasks').dataset.groups;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.plannedRows?.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events','today-planned-tasks'])byId(id).replaceChildren();}
+  reset(){cancelAnimationFrame(this.monthNavigationFrame);this.monthNavigationFrame=null;clearInterval(this.eventTimer);this.eventTimer=null;this.eventWarning=false;this.eventFailures=[];this.eventsLoaded=false;this.eventRenderKey=null;++this.generation;++this.noteGeneration;++this.journalNavigation;this.visible=false;this.journalViewport.reset();this.scope=null;this.data=null;this.events=[];this.eventKey=null;this.eventRange=null;this.monthNoteKey=null;this.monthGridKey=null;this.monthHolidays=null;this.grid.replaceChildren();this.noteDates.clear();this.dayLabels?.clear();this.noteWeeks.clear();this.daySessions.clear();this.closePicker();this.closeEvent();this.weekEditor.reset();this.eventNoteEditor.reset();this.journal.reset();this.contents.reset();this.sidebarActions.reset();for(const id of ['today-sessions','today-events'])byId(id).replaceChildren();}
   pollEvents(){if(!this.eventTimer&&this.scope&&this.visible)this.eventTimer=setInterval(()=>void this.loadEvents(true),30000);}
   show(){this.visible=true;this.contents.show();this.pollEvents();this.sizeEditor();if(this.data){if(this.connected&&this.journal.editor?.key===this.date)void this.journal.refreshClean();this.eventKey=null;this.paint();}}
   hide(){cancelAnimationFrame(this.monthNavigationFrame);this.monthNavigationFrame=null;this.contents.hide();clearInterval(this.eventTimer);this.eventTimer=null;this.visible=false;this.journalViewport.reset();++this.generation;++this.noteGeneration;++this.journalNavigation;this.monthNoteKey=null;this.closePicker();this.closeEvent();this.eventNoteEditor.close();}
@@ -325,11 +322,9 @@ export class TodayView {
     const range=this.sidebarRange(),{week,first,end}=range;
     byId('today-sessions').closest('section').hidden=week;
     byId('today-events-title').textContent=t(week?'today.week_events':'today.events');
-    this.placeTasks();
-    byId('today-planned-tasks-title').textContent=t(week?'today.week_tasks':'today.planned_tasks');
     if(!week)this.paintSessions();
     else this.closePicker();
-    this.paintTasks(range);
+    if(this.visible)this.plannedTasks.showAfter(this.taskAnchor(),this.data,range);
     const eventRange=JSON.stringify([first,end,this.data.profile.data.zoneId]);
     const key=JSON.stringify([eventRange,this.data.revision]);
     if(this.eventRange!==eventRange){
@@ -343,11 +338,6 @@ export class TodayView {
       // A forced close and subsequent open can happen in the same turn.
       queueMicrotask(()=>{if(this.eventKey===key)void this.loadEvents();});
     }
-  }
-  groupHeading(date){
-    const heading=node('h4',dateTimeFormat(getLocale(),{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'})
-      .format(new Date(date+'T12:00:00Z')),'today-group-heading');
-    return heading;
   }
   paintEvents({week,first,end}=this.sidebarRange()){
     const zone=this.data.profile.data.zoneId,visible=this.events.filter(value=>focusIncludes(this.data,value.clientId));
@@ -376,7 +366,7 @@ export class TodayView {
       if(!events.length)continue;
       hasEvents=true;
       const list=node('ul',undefined,'today-list');
-      if(week)root.append(this.groupHeading(day.date));
+      if(week)root.append(sidebarGroupHeading(day.date));
       for(const event of events){
         const item=node('li',undefined,'today-plan'),action=node('button',undefined,'calendar-summary-card today-event-action');
         action.type='button';action.dataset.todayEvent=event.key;action.dataset.todayEventInstance=JSON.stringify([day.date,event.subscriptionId,event.key]);
@@ -411,62 +401,6 @@ export class TodayView {
     if(event.description){const description=calendarDescription(event.description);description.classList.add('calendar-description');details.append(description);}
     const actions=node('div',undefined,'dialog-actions'),close=node('button',t('ui.close'),'btn btn-outline-secondary');close.type='button';close.addEventListener('click',()=>details.close());actions.append(eventNoteButton(event,()=>void this.eventNoteEditor.open(event,this.scope,this.connected&&this.callbacks.canWrite(),this.data.profile.data.zoneId)),close);details.append(actions);
     details.showModal();close.focus();
-  }
-  paintTasks({week,first,end}){
-    const root=byId('today-planned-tasks'),groups=new Map(),zone=this.data.profile.data.zoneId;
-    const today=dateInZone(Date.now(),zone);
-    for(const task of this.data.tasks){
-      if(task.status==='COMPLETED')continue;
-      const due=taskMomentDate(task.due,zone).date;
-      const critical=!week&&!!due&&due<=today;
-      const includeToday=critical&&first===today;
-      const date=week?due:(includeToday?today:task.scheduledDate);
-      if(!date||date<first||date>=end)continue;
-      if(!groups.has(date))groups.set(date,[]);
-      groups.get(date).push({task,critical,due});
-    }
-    const dates=[...groups.keys()].sort(),key=JSON.stringify([week,dates,getLocale()]);
-    const focused=root.contains(document.activeElement)?document.activeElement.dataset.todayTask:null;
-    if(root.dataset.groups!==key){
-      root.dataset.groups=key;root.replaceChildren();this.plannedRows?.clear();
-      for(const date of dates){
-        if(week)root.append(this.groupHeading(date));
-        const list=node('ul',undefined,'today-list');list.dataset.taskGroup=date;root.append(list);
-      }
-      if(!dates.length)root.append(node('p',t(week?'today.no_week_tasks':'today.no_planned_tasks'),'hint'));
-    }
-    if(!dates.length)return;
-    this.plannedRows??=new Map();
-    const keys=new Set();
-    for(const list of root.querySelectorAll('[data-task-group]'))groups.get(list.dataset.taskGroup).forEach(({task,critical,due},index)=>{
-      keys.add(task.id);let entry=this.plannedRows.get(task.id);
-      if(!entry){
-        const item=node('li',undefined,'today-task'),action=node('button',undefined,'calendar-summary-card today-planned-task'),title=node('strong'),context=node('span');
-        action.type='button';action.dataset.todayTask=task.id;action.append(title,context);item.append(action);
-        action.addEventListener('click',()=>this.callbacks.onOpenTask(task.id,action));entry={item,action,title,context};this.plannedRows.set(task.id,entry);
-      }
-      const presentation=taskPresentation(task),project=this.data.projects.find(value=>value.id===task.projectId),client=this.data.clients.find(value=>value.id===(project?.clientId||task.clientId));
-      if(entry.title.textContent!==presentation.title||entry.critical!==critical){
-        entry.title.textContent=presentation.title;
-        if(critical){
-          const alarm=icon('alarm');alarm.classList.add('me-1');entry.title.prepend(alarm);
-        }
-        entry.critical=critical;
-      }
-      const label=t('tasks.open',{title:presentation.title});
-      entry.action.setAttribute('aria-label',critical?label+' · '+t('tasks.due',{date:due}):label);
-      entry.action.style.setProperty('--client-color',clientColors(client?.color).background);
-      const context=[client?.name,project?.name].filter(Boolean).join(' · ');
-      if(entry.context.textContent!==context||entry.projectIcon!==project?.icon){
-        entry.context.replaceChildren(client?.name||'');
-        if(project)entry.context.append(client?' · ':'',projectIcon(project)||'',project.name);
-        entry.projectIcon=project?.icon;
-      }
-      entry.context.hidden=!context;
-      if(list.children[index]!==entry.item)list.insertBefore(entry.item,list.children[index]||null);
-    });
-    for(const [id,entry]of this.plannedRows)if(!keys.has(id)){entry.item.remove();this.plannedRows.delete(id);}
-    if(focused&&document.activeElement===document.body)this.plannedRows.get(focused)?.action.focus({preventScroll:true});
   }
   async loadEvents(background=false){
     if(!this.visible||!this.scope||!this.date)return;

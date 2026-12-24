@@ -66,7 +66,7 @@ test('Notes right sidebar keeps Recent notes below the contents and restores its
   await page.reload();await expect(page.locator('#today-recent-notes [data-recent-note]')).toHaveCount(2);
   await page.evaluate(()=>{window.sharedRecentSection=document.querySelector('#today-recent-notes').closest('section');});await page.locator('[data-tab=notes]').click();
   const recent=page.locator('#notes-recent-notes'),section=page.getByRole('region',{name:'Recent notes',exact:true});await expect(section).toBeVisible();await expect(recent.locator('[data-recent-note]')).toHaveCount(2);
-  expect(await section.evaluate(node=>node===window.sharedRecentSection)).toBe(true);expect(await section.evaluate(node=>node.parentElement.parentElement.id==='notes-contents'&&node.parentElement.previousElementSibling.id==='notes-outline')).toBe(true);await expect(recent.locator(`[data-recent-note="${other.id}"] .today-recent-note-label`)).toHaveText('Other');
+  expect(await section.evaluate(node=>node===window.sharedRecentSection)).toBe(true);await expect(page.locator('#notes-outline + section:has(#today-planned-tasks) + .notes-recent .recent-notes')).toBeVisible();await expect(recent.locator(`[data-recent-note="${other.id}"] .today-recent-note-label`)).toHaveText('Other');
   const navigation=page.locator('#notes-navigation');await noteEntry(navigation,'Notes').click();await noteEntry(navigation,current.path).click();
   const pick=recent.locator(`[data-recent-note="${other.id}"]`);await pick.focus();await pick.press('Enter');const popup=page.locator('#note-popup-editor');await expect(popup).toBeVisible();await expect(page.locator('#notes-document-title .notes-title-input')).toHaveValue('Current');
   let refreshed=false;await page.route('**/api/v1/notes/recent?*',async route=>{await route.continue();refreshed=true;});await page.evaluate(()=>document.dispatchEvent(new Event('timekeeper:notes-changed')));await expect.poll(()=>refreshed).toBe(true);await expect(recent).toHaveAttribute('aria-busy','false');
@@ -77,7 +77,8 @@ test('Notes right sidebar keeps Recent notes below the contents and restores its
   await page.locator('#notes-main-actions-toggle-right-sidebar').click();await expect(section).toBeHidden();await page.locator('#notes-main-actions-toggle-right-sidebar').click();await expect(section).toBeVisible();
 });
 
-test('Today and Notes stack Recent notes below the outline with one scrollbar per right sidebar',async({page,request})=>{
+test('Today and Notes stack the outline, planned tasks and recent notes with one scrollbar per right sidebar',async({page,request})=>{
+  test.setTimeout(180000);
   const api=await setup(page,request);await api('GET','/notes');await api('POST','/notes/folders',{path:'Notes'});
   const profile=await api('GET','/me');await api('PUT','/me',{zoneId:'UTC'},{'If-Match':profile.headers().etag});
   const longHeading='A long heading that wraps across lines in both the desktop sidebar and the wider tablet outline when recent notes share the same panel';
@@ -97,7 +98,13 @@ test('Today and Notes stack Recent notes below the outline with one scrollbar pe
       for(const theme of ['timekeeper','timekeeper-dark']){
         await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.bsTheme=theme==='timekeeper'?'light':'dark';},theme);
         await expect(right).toBeVisible();const rows=await outline.locator('ol button').evaluateAll(buttons=>buttons.map(button=>{const {top,bottom,height}=button.getBoundingClientRect();return {top,bottom,height,clipped:button.scrollWidth>button.clientWidth+1};}));expect(rows[0].height).toBeGreaterThanOrEqual(24);expect(rows[1].top-rows[0].top).toBeLessThanOrEqual(24.1);expect(rows.some(row=>row.height>24)).toBe(true);for(const [index,row]of rows.entries()){expect(row.clipped).toBe(false);if(index)expect(Math.abs(row.top-rows[index-1].bottom)).toBeLessThanOrEqual(.1);}await expect.poll(()=>right.evaluate(root=>[root,...root.querySelectorAll('*')].filter(node=>node.clientHeight>0&&node.scrollHeight>node.clientHeight+1&&['auto','scroll'].includes(getComputedStyle(node).overflowY)).map(node=>node.id))).toEqual([view+'-contents']);
-        const outlineBox=await outline.boundingBox(),recentBox=await list.boundingBox();expect(recentBox.y).toBeGreaterThanOrEqual(outlineBox.y+outlineBox.height);
+        const planned=right.getByRole('region',{name:'Planned tasks',exact:true});
+        await expect(planned).toBeVisible();
+        const outlineBox=await outline.boundingBox(),plannedBox=await planned.boundingBox(),recentBox=await list.boundingBox();
+        expect(plannedBox.y).toBeGreaterThanOrEqual(outlineBox.y+outlineBox.height);
+        expect(recentBox.y).toBeGreaterThanOrEqual(plannedBox.y+plannedBox.height);
+        const fonts=await right.locator('h2,h3').evaluateAll(headings=>headings.map(node=>getComputedStyle(node).font));
+        expect(fonts).toHaveLength(3);expect(new Set(fonts).size).toBe(1);
         const last=list.locator('[data-recent-note]').last();await last.focus();await expect(last).toBeInViewport();expect(await right.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
         await outline.locator('button').first().focus();await expect(outline.locator('button').first()).toBeInViewport();
         expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
