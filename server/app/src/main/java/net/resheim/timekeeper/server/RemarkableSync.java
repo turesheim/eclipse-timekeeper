@@ -243,15 +243,20 @@ final class RemarkableSync {
             var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
             byte[] local = work.source(lease);
             var remote = library.download(document, metadata.revision());
-            var merge = RemarkableMerge.compare(lease.note(), copy.source(), copy.notebook(), copy.baseline(),
-                    local, remote, lease.token());
+            RemarkablePanels panels;
+            try {
+                panels = RemarkablePanels.render(remote);
+            } catch (IOException unsupported) {
+                return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
+            }
+            var merge = RemarkableMerge.compare(lease.note(), copy, local, remote, lease.token(), panels);
             if (merge.issue() != RemarkableMerge.Issue.NONE)
                 return review(lease, merge.issue().name(), RemarkableCopy.variant(lease.note(), local, remote));
 
             byte[] inbound = merge.localEdit();
             byte[] common = inbound == null ? local : inbound;
             if (merge.cloudEdit() == null && route.outbound() == null) {
-                var next = RemarkableCopy.prepare(lease.note(), common, remote);
+                var next = RemarkableCopy.prepare(lease.note(), common, remote, panels);
                 library.checkCurrent();
                 var moved = apply(lease, route);
                 work.accept(moved.lease(), metadata.revision(), next, inbound, moved.location());
@@ -259,6 +264,9 @@ final class RemarkableSync {
                 return Action.ACCEPTED;
             }
 
+            // Do not install changed references separately from their PNGs while an outbound move or edit is pending.
+            if (!panels.links().equals(copy.previews()))
+                return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             library.checkCurrent();
             var moved = apply(lease, route);
             var ready = work.merged(moved.lease(), metadata.revision(), inbound);
@@ -272,7 +280,7 @@ final class RemarkableSync {
                 proposal = notebook(library, ready.target(library.root()), next)
                         .orElseThrow(() -> new Failure(Problem.UNSAFE));
             }
-            return publish(ready, proposal, RemarkableCopy.prepare(lease.note(), common, next), moved.location());
+            return publish(ready, proposal, RemarkableCopy.prepare(lease.note(), common, next, panels), moved.location());
         }
     }
 }

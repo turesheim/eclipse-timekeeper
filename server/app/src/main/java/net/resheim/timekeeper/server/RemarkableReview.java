@@ -43,6 +43,9 @@ final class RemarkableReview {
 
     /** Use the current note as the source of untouched bytes, including its private header. */
     private byte[] applyRemote() {
+        // Choosing text cannot safely reattach a changed or missing graphic. Keep both originals available.
+        if (!base.previews().isEmpty() || remote.pages().stream()
+                .anyMatch(page -> page.strokeRecords() != 0 || !page.placements().isEmpty())) return null;
         try {
             var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
             var map = RemarkableSource.bind(note, local, anchors);

@@ -118,6 +118,46 @@ class RemarkableNotebookTest {
         return RemarkableNotebook.read(write(map));
     }
 
+    /** Reuse the independently encoded scene records in the two-client worker tests. */
+    static RemarkableNotebook sketch(UUID document, UUID parent, boolean mixed, boolean erased) throws IOException {
+        var files = new LinkedHashMap<String, byte[]>();
+        var first = document + "/" + A;
+        files.put(document + ".metadata", JsonValues.object().put("type", "DocumentType")
+                .put("visibleName", "Sketch").put("parent", parent.toString()).put("lastModified", "1000")
+                .toString().getBytes(UTF_8));
+        files.put(document + ".content", CONTENT.getBytes(UTF_8));
+        files.put(document + "/" + B + ".rm", page());
+        var records = HexFormat.of().parseHex(ROOT + LAYER + CHILD + (erased ? ERASED : STROKE) + (mixed ? TEXT : ""));
+        if (mixed) {
+            files.put(first + ".rm", page(AUTHORS, DECLARATIONS, records, TABLE));
+            files.put(first + "/table.png", PNG);
+            files.put(first + "/foto.png", PNG);
+        } else {
+            files.put(first + ".rm", page(AUTHORS, records));
+        }
+        return RemarkableNotebook.assemble(files);
+    }
+
+    @Test void onlyStripsTheMappedPreviewTailAndLeavesIdenticalUserLinksInTheBody() throws Exception {
+        var book = graphics(ROOT + LAYER + CHILD + STROKE + TEXT, TABLE);
+        var panels = RemarkablePanels.render(book);
+        var source = panels.append(PLAIN.getBytes(UTF_8));
+        var copy = RemarkableCopy.prepare(note, source, book, panels).open();
+        assertArrayEquals(PLAIN.getBytes(UTF_8), copy.typed(source));
+        assertEquals(1, copy.previews().size());
+        assertEquals(1, copy.previews().getFirst().images());
+        var user = ("![[description.png]]\r\n![[" + copy.previews().getFirst().filename() + "]]").getBytes(UTF_8);
+        assertArrayEquals(user, copy.typed(panels.append(user)));
+        assertThrows(IOException.class, () -> copy.typed(user));
+        var repeated = RemarkableMerge.compare(note, copy, source, book, UUID.randomUUID(), panels);
+        assertEquals(RemarkableMerge.Issue.NONE, repeated.issue());
+        assertNull(repeated.localEdit());
+        assertNull(repeated.cloudEdit());
+        assertFalse(repeated.remember());
+        assertEquals(RemarkableMerge.Issue.LAYOUT,
+                RemarkableMerge.compare(note, copy, user, book, UUID.randomUUID(), panels).issue());
+    }
+
     private static java.awt.image.BufferedImage raster(RemarkablePreview.Panel panel) throws IOException {
         var bytes = new byte[panel.png().remaining()];
         panel.png().get(bytes);

@@ -70,12 +70,13 @@ def main():
                 raise SystemExit('Unexpected result from repeated initialization')
             subprocess.run([*probe, '--persistent'], env=env, check=True)
             print('PASS repeat setup, restart, device reuse and refusal to reseed', flush=True)
+            sample = ['--desktop-fixture', Path(home) / 'desktop'] if args.evidence else []
+            subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images, *sample], env=env, check=True)
             if args.application or args.evidence:
                 app = [sys.executable, '-B', HERE / 'check_application.py', '--distribution', args.distribution]
                 if args.evidence:
-                    app.extend(['--evidence', args.evidence])
+                    app.extend(['--evidence', args.evidence, *sample])
                 subprocess.run(app, env=env, check=True)
-        subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images], env=env, check=True)
 
 
 if __name__ == '__main__':
