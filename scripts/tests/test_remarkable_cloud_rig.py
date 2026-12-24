@@ -124,6 +124,36 @@ class CloudRigTest(unittest.TestCase):
             check.check_mixed_edits(self.folder, self.binary)
         self.assertNotIn('PASS', output.getvalue())
 
+    def export_checker(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
+            sys.modules['check_cloud'] = self.load('check_cloud')
+            return self.load('check_exports')
+
+    def test_step_expectations_cover_every_edit_and_exclude_final_only_mode(self):
+        check = self.export_checker()
+        args = ['check', '--distribution', 'server.zip', '--expect-step', 'first.md',
+                'baseline.rmdoc', 'first.rmdoc', 'second.rmdoc']
+        for extra in ([], ['--expect', 'second.md'], ['--expect-step', 'second.md', '--expect-step', 'third.md']):
+            with (self.subTest(extra=extra), patch.object(sys, 'argv', args + extra), patch.object(sys, 'stderr'),
+                  patch.object(check, 'client', side_effect=AssertionError('started')), self.assertRaises(SystemExit) as error):
+                check.main()
+            self.assertEqual(2, error.exception.code)
+
+    def test_changing_an_intermediate_expectation_invalidates_a_successful_comparison(self):
+        check = self.export_checker()
+        first = self.binary.with_name('private first edit.md')
+        first.write_bytes(b'original')
+
+        def change(*args, **kwargs):
+            first.write_bytes(b'changed')
+            return subprocess.CompletedProcess(args, 0, b'PASS mapped readback', b'')
+
+        with (patch.object(check.subprocess, 'run', side_effect=change) as run,
+              patch.object(sys, 'stdout', StringIO()) as output, self.assertRaisesRegex(ValueError, 'input changed')):
+            check.compare(self.folder, [self.binary] * 3, steps=[first, self.binary])
+        self.assertNotIn(str(first), run.call_args.args[0])
+        self.assertEqual('', output.getvalue())
+
     def test_postgres_worker_only_runs_in_its_own_disposable_library(self):
         with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
             check = self.load('check_cloud')

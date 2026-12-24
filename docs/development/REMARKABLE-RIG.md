@@ -245,7 +245,8 @@ removes that paragraph. An independent reader checks each version. The
 packaged reader follows all five versions in order. The last archive,
 `removed.rmdoc`, must match `second-edit.md` and the original graphic map.
 Substituting `second-edit.rmdoc` for it must fail because the older export
-has no record of the deletion.
+has no record of the deletion. Using that same older export in place of
+`inserted.rmdoc` must also fail, even with the correct last archive.
 
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
@@ -254,7 +255,9 @@ from [the individual stages](#run-individual-stages).
 kit="$work/exports"
 "$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" --output "$kit"
 python3.13 -B "$tools/check_exports.py" --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  --source "$kit/source.md" \
+  --expect-step "$kit/first-edit.md" --expect-step "$kit/second-edit.md" \
+  --expect-step "$kit/inserted.md" --expect-step "$kit/second-edit.md" \
   "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc" \
   "$kit/inserted.rmdoc" "$kit/removed.rmdoc"
 ```
@@ -268,9 +271,14 @@ checksum. It verifies the input digests again when the comparison finishes.
 
 Supply the original Markdown with `--source` if available. This preserves
 its BOM, frontmatter and line endings. Otherwise the first export defines
-the literal UTF-8 text with LF separators. Omit `--expect` if the exact
-final Markdown is unknown. In that case the checker cannot verify that the
-edit matched the author's intent.
+the literal UTF-8 text with LF separators.
+
+Use one `--expect-step` per export after the baseline, in order, to check
+every edit byte for byte. If you know only the final Markdown, replace
+all of these options with a single `--expect FILE`. A final match alone
+can miss an earlier edit that was later undone. Omit both options when
+the intended text is unknown. In that case the checker cannot verify
+that the edits matched the author's intent.
 
 | Result | Meaning |
 | --- | --- |

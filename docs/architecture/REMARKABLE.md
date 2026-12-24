@@ -443,6 +443,8 @@ independent reader.
 The [packaged export checker](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
 reconstructs the saved paragraph mapping through JSON at each step,
 rebinds the changed Markdown and checks for a no-op on repeat read.
+For the device kit it compares the reconstructed bytes to the expected
+source after each edit, including changes later undone.
 It checks notebook identity, the existing page sequence and the same
 author slot assignments. An additional author is permitted. It compares
 the ordered native record bodies, including unknown records, styles and

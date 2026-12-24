@@ -57,11 +57,13 @@ checkout's `docs/development/REMARKABLE-RIG.md`.
 4. Compare successive exports of this same tablet document. For the
    mixed notebook, set `observed` to the directory of untouched exports
    named as below. The checker reads local files and prints counts.
+   Each `--expect-step` gives the exact Markdown after one edit, in order.
 
 ```sh
 observed=/path/to/observations
 python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
-  --source "$kit/mixed/original.md" --expect "$kit/mixed/second-edit.md" \
+  --source "$kit/mixed/original.md" \
+  --expect-step "$kit/mixed/first-edit.md" --expect-step "$kit/mixed/second-edit.md" \
   "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc"
 ```
 
@@ -73,7 +75,9 @@ the deletion. An older export with the same visible text cannot prove that.
 ```sh
 observed=/path/to/figure-observations
 python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  --source "$kit/source.md" \
+  --expect-step "$kit/first-edit.md" --expect-step "$kit/second-edit.md" \
+  --expect-step "$kit/inserted.md" --expect-step "$kit/second-edit.md" \
   "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc" \
   "$observed/inserted.rmdoc" "$observed/removed.rmdoc"
 ```

@@ -415,6 +415,18 @@ All three input notebooks retained their digests. The private exports
 stayed outside the rig. This run used no cloud account and did not
 test import, text reflow or editing on the tablet.
 
+### Checking every export in order
+
+With the same packaged server, the [device kit](../development/REMARKABLE-DEVICE.md)
+matched all four expected Markdown versions of the three-page notebook
+and both versions of the mixed page. The three-page notebook went from
+11 paragraphs to 12 on insertion and back to 11 on deletion.
+
+Repeating the second heading edit in place of the insertion had passed
+the final-only comparison. With `--expect-step` the comparison stopped
+at step 3. Replacing the last export with the earlier 11-paragraph
+version also failed because the native deletion was missing.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

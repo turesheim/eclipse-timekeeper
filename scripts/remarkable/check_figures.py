@@ -115,8 +115,6 @@ def check_sequence(classes, directory, scratch):
     exports = [directory / name for name in ('figures.rmdoc', 'first-edit.rmdoc', 'second-edit.rmdoc')]
     for item in exports[1:]:
         check(directory, item.name, item.with_suffix('.md').name)
-    if compare(classes, exports, source, expected) != 0:
-        raise ValueError('Could not verify both typed edits')
     check(directory, 'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json')
     shifted = json.loads((directory / 'mapping.json').read_bytes())
     for figure in shifted:
@@ -125,13 +123,17 @@ def check_sequence(classes, directory, scratch):
     if shifted != json.loads((directory / 'inserted-mapping.json').read_bytes()):
         raise ValueError('Insertion changed an anchor, image or placement')
     inserted = [*exports, directory / 'inserted.rmdoc']
-    if compare(classes, inserted, source, directory / 'inserted.md') != 0:
-        raise ValueError('Could not verify the insertion above both graphics')
     check(directory, 'removed.rmdoc', 'second-edit.md')
-    if compare(classes, [*inserted, directory / 'removed.rmdoc'], source, expected) != 0:
-        raise ValueError('Could not verify the explicit deletion above both graphics')
-    if compare(classes, [*inserted, exports[-1]], source, expected, quiet=True) != 1:
+    removed = directory / 'removed.rmdoc'
+    steps = [directory / 'first-edit.md', expected, directory / 'inserted.md', expected]
+    if compare(classes, [*inserted, removed], source, steps=steps) != 0:
+        raise ValueError('Could not verify both edits, insertion and deletion above both graphics')
+    # The last text still matches when the insertion is missing. The third observation must catch it.
+    if compare(classes, [*exports, exports[-1], removed], source, steps=steps, quiet=True) != 1:
+        raise ValueError('Accepted a missing insertion before a matching final text')
+    if compare(classes, [*inserted, exports[-1]], source, steps=steps, quiet=True) != 1:
         raise ValueError('Accepted a stale notebook without a deletion record')
+    print('PASS missing insertion and stale deletion rejected despite matching final text')
     if compare(classes, exports, source, source, quiet=True) != 1:
         raise ValueError('Accepted the wrong final Markdown')
     # The visible content and PNGs have not changed. A new opaque member still needs review.
@@ -169,8 +171,9 @@ def check_mixed(classes, scratch, images, output):
         shutil.copyfile(archive, exports[-1])
         expected = output / f'{name}.md'
         shutil.copyfile(text, expected)
-        if index and compare(classes, exports, output / 'original.md', expected) != 0:
-            raise ValueError('Could not verify the mixed notebook and both image placements')
+    steps = [output / 'first-edit.md', output / 'second-edit.md']
+    if compare(classes, exports, output / 'original.md', steps=steps) != 0:
+        raise ValueError('Could not verify the mixed notebook and both image placements')
     check_mixed_edits(classes, exports[0])
     print('PASS mixed notebook, two successive prose edits, ink and placed images')
 
