@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -13,18 +14,19 @@ from uuid import UUID
 from zipfile import ZipFile
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, verify
+from check_exports import compare
 
 
-def check(directory):
+def check(directory, notebook='figures.rmdoc', markdown='source.md'):
     import rmscene as rm
     from rmscene.scene_items import Image
     from rmscene.text import TextDocument
 
-    source = (directory / 'source.md').read_bytes().split(b'---\r\n', 2)[2]
+    source = (directory / markdown).read_bytes().split(b'---\r\n', 2)[2]
     figures = json.loads((directory / 'mapping.json').read_bytes())
     if [figure['kind'] for figure in figures] != ['TABLE', 'FLOWCHART']:
         raise ValueError('Missing table or Mermaid flowchart')
-    with ZipFile(directory / 'figures.rmdoc') as archive:
+    with ZipFile(directory / notebook) as archive:
         content, = (name for name in archive.namelist() if name.endswith('.content'))
         prefix = content.removesuffix('.content') + '/'
         manifest = json.loads(archive.read(content))
@@ -59,6 +61,38 @@ def check(directory):
     print('PASS independent read of literal Markdown, two image objects, raster bytes, source ranges and placements')
 
 
+def check_sequence(classes, directory, scratch):
+    source = directory / 'source.md'
+    expected = directory / 'second-edit.md'
+    exports = [directory / name for name in ('figures.rmdoc', 'first-edit.rmdoc', 'second-edit.rmdoc')]
+    for item in exports[1:]:
+        check(directory, item.name, item.with_suffix('.md').name)
+    if compare(classes, exports, source, expected) != 0:
+        raise ValueError('Could not verify both typed edits')
+    if compare(classes, exports, source, source, quiet=True) != 1:
+        raise ValueError('Accepted the wrong final Markdown')
+    # The visible content and PNGs have not changed. A new opaque member still needs review.
+    revised = scratch / 'unmapped.rmdoc'
+    with ZipFile(exports[-1]) as original, ZipFile(revised, 'x') as target:
+        for name in original.namelist():
+            target.writestr(name, original.read(name))
+        manifest, = (name for name in original.namelist() if name.endswith('.content'))
+        target.writestr(manifest.removesuffix('.content') + '/opaque.bin', b'fixture')
+    if compare(classes, [*exports, revised], source, expected, quiet=True) != 2:
+        raise ValueError('Missed an unmapped archive change')
+    # A page-level metadata record is invisible to both the text reader and panel renderer.
+    changed_scene = scratch / 'metadata.rmdoc'
+    with ZipFile(exports[-1]) as original, ZipFile(changed_scene, 'x') as target:
+        for name in original.namelist():
+            data = original.read(name)
+            if name.endswith('.rm'):
+                data += struct.pack('<II', 1, 0x0d010000) + b'x'
+            target.writestr(name, data)
+    if compare(classes, [exports[-1], changed_scene], expected, expected, quiet=True) != 2:
+        raise ValueError('Missed an opaque scene change')
+    print('PASS wrong final source rejected and hidden member and scene changes flagged for review')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', type=Path, required=True)
@@ -70,10 +104,11 @@ def main():
     sys.path.insert(0, str(args.images.resolve() / f'rmscene-{IMAGE_REVISION}' / 'src'))
     args.output.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as work:
-        classes = client(Path(work), args.distribution, ('FigureProbe.java',))
+        classes = client(Path(work), args.distribution, ('FigureProbe.java', 'ExportCheck.java'))
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)
+        check_sequence(classes, args.output, Path(work))
 
 
 if __name__ == '__main__':

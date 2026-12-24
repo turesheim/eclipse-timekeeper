@@ -28,5 +28,17 @@ public final class FigureProbe {
             Files.write(directory.resolve(item.kind().name().toLowerCase(java.util.Locale.ROOT) + ".png"),
                     RemarkableReview.bytes(panel.png()), CREATE_NEW);
         }
+
+        String title = "Field notes";
+        record Edit(String stem, String title) {}
+        for (var edit : java.util.List.of(new Edit("first-edit", "Field plans"), new Edit("second-edit", "Field tests"))) {
+            byte[] revised = new String(source, UTF_8).replace(title, edit.title()).getBytes(UTF_8);
+            var map = RemarkableText.read(book).bind(note, source);
+            book = RemarkableTextEdit.propose(book, note, source, map, revised, UUID.randomUUID()).orElseThrow();
+            Files.write(directory.resolve(edit.stem() + ".md"), revised, CREATE_NEW);
+            Files.write(directory.resolve(edit.stem() + ".rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
+            title = edit.title();
+            source = revised;
+        }
     }
 }

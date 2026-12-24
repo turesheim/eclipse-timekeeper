@@ -172,6 +172,28 @@ tasks open. The original Markdown bytes, both task IDs and the complete
 five-minute activity record matched. The disposable library used a second
 rmfakecloud client to exercise the peer edit. Tablet behavior remains open.
 
+## Local export comparison on 23 December 2026
+
+The [packaged export check](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
+used `888ad409` (distribution SHA-256
+`d21ac77b5710048d6e35363e7adde7a48a3dd39b13957a172e7f204da6eae76a`).
+
+- Two successive synthetic heading changes kept all 11 paragraph
+  anchors, three page IDs, both image placements and the same panels.
+  The independent image reader verified all three archives. The final
+  Markdown matched byte for byte. A wrong final source was rejected.
+  Adding an opaque member or an invisible scene record separately
+  required review despite unchanged text and visible images.
+- The two private browser exports from the Paper Pro running 3.30.0.115
+  returned REVIEW. All 18 original anchors survived, a nineteenth was
+  added and all three panels matched. There was an extra page, a change
+  outside the text sequence on the original page and three changed or
+  new archive members including the new page. No expected final source
+  was supplied. Both archive digests were unchanged after the check.
+
+These checks cover local reads. The synthetic archives were never
+imported onto a device. No private file was published.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
