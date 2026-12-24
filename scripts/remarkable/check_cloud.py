@@ -78,7 +78,8 @@ def main():
             shutil.copyfile(args.rmfakecloud, server)
             verify(server, SERVER_SHA256)
             server.chmod(0o500)
-            command.extend(['--ro-bind', server, '/rmfakecloud'])
+            command.extend(['--ro-bind', server, '/rmfakecloud', '--ro-bind-try', '/etc/fonts', '/etc/fonts',
+                            '--ro-bind-try', '/var/cache/fontconfig', '/var/cache/fontconfig'])
             if args.desktop_fixture:
                 args.desktop_fixture.mkdir(mode=0o700)
                 command.extend(['--bind', args.desktop_fixture.resolve(), '/desktop-fixture'])

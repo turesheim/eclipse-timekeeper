@@ -187,7 +187,7 @@ public final class CloudProbe {
     /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
     static final class Writer extends Local implements PublicationExchange {
         boolean lose;
-        int mutations;
+        volatile int mutations;
         @Override public Reply send(Request original) throws IOException {
             if (original.method() != Method.PUT) return super.send(original);
             check(!RemarkableHttp.allowed(original), "Live transport allowed a mutation");

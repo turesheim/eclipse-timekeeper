@@ -10,9 +10,9 @@ and [preservation rules](../architecture/REMARKABLE.md).
 ## Start from a clean checkout
 
 Use a normal user on Linux x86-64 with Python 3.13 (including venv and pip),
-a JDK 21 on PATH, fonts, curl and bubblewrap with unprivileged network
+a JDK 21 on PATH, fonts and bubblewrap with unprivileged network
 namespaces. On Ubuntu the relevant OS packages include `bubblewrap`,
-`ca-certificates`, `curl` and `fonts-dejavu-core`. Use a host with working
+`ca-certificates` and `fonts-dejavu-core`. Use a host with working
 namespace support. The scripts deliberately have no host-network fallback.
 The optional persistent service requires a systemd user manager.
 The home directory must be on a filesystem with Unix sockets and the full
@@ -21,7 +21,37 @@ socket path must fit in 107 bytes.
 Follow [repository setup](REPOSITORY.md) for the build prerequisites.
 Use the ZIP and adjacent checksum from a trusted build of this branch
 or [build and package the current commit](WEB-ACCEPTANCE.md#build-and-package-the-exact-source).
-Run these commands from the repository root.
+Run this command from the repository root. It uses a new virtual
+environment and a disposable home. It needs no existing rig or login.
+
+```sh
+python3.13 -B scripts/remarkable/provision_rig.py --distribution server/target/distribution/timekeeper-server.zip
+```
+
+The command checks the distribution checksum, installs only hash-pinned
+wheels, verifies both downloads and runs the independent graphic reader
+and the full mixed-notebook rehearsal. It discards the environment and
+temporary library when finished.
+
+- Add `--application` for the packaged HTTPS and account tests or
+  `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
+  and its extra prerequisites.
+- Add `--install` to install the [persistent user service](#keep-a-library-across-sessions)
+  **after** a successful rehearsal. Use a stable Python 3.13 interpreter.
+  A new rig is seeded once. Repeating the command restarts the service and
+  checks the existing library. If a previous installation stopped before
+  seeding, inspect the existing data before using the manual seed command.
+- Use `--save-downloads /new/directory` on a connected machine. Transfer
+  that directory, the trusted ZIP and checksum to another prepared host.
+  Use `--offline /copied/directory` there. These four downloads contain
+  no credentials. OS packages, JDK, the application distribution and
+  optional browser prerequisites are separate. Keep all downloads,
+  notebooks, screenshots and service state outside the repository.
+
+## Run individual stages
+
+To keep the Python environment for additional checks, use the commands
+below with curl installed. They exercise the same disposable library.
 
 ```sh
 dist=server/target/distribution/timekeeper-server.zip
@@ -47,12 +77,17 @@ checks a move and rename.
 [WorkerProbe](../../scripts/remarkable/WorkerProbe.java) uses the same
 disposable service and a private H2 file. It runs the packaged scheduler
 directly, reopens the database after an uncertain submission and checks
-that the next worker confirms the edit without retransmission. A second
-paired device changes another line and then the same line to exercise
+that the next worker confirms the edit without retransmission. Two periodic
+workers with independent connection pools share the same H2 file and
+publish a local change once without a manual request. A second paired
+device changes another line and then the same line to exercise
 merging and conflict retention. While the overlap is awaiting review,
 that device adds a mixed notebook under the mapped folder. The worker
 imports its text, pen preview and native data, then checks a second pass
-for duplicates. The test supplies its own clock, owner
+for duplicates. With the image reader, the worker also publishes a note
+containing a table, a linked PNG and a flowchart. The peer checks the
+original photo bytes, each placement and the unchanged image pages after
+a prose edit. The test supplies its own clock, owner
 and synthetic key. It does not start a production background worker.
 Both environments are discarded.
 Expect PASS lines for startup, readback, restart, stale writes, H2 reopen
