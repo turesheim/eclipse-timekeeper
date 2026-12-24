@@ -243,6 +243,25 @@ These results exercise worker process loss with the database and
 rmfakecloud still running. They do not establish database failover,
 operation on a NAS, a production cloud update or tablet compatibility.
 
+## Insertions and synthetic device samples on 23 December 2026
+
+The package of `6d2a480b` (SHA-256
+`7a4134935440ec81b2e65809bcd29a03e9b6bb4e1f25c1bf1997d642468f5492`)
+passed the isolated rmfakecloud v0.0.34 worker scenarios on H2,
+PostgreSQL 17.12 and 18.7. Each run inserted a line above a table,
+linked PNG and flowchart. The three native pages and image bytes
+remained unchanged. A later insertion with a PNG replacement updated
+the root once across two passes. In Desktop a subsequent resize still
+required review and showed the inserted line in all three versions.
+
+The [device samples](../development/REMARKABLE-DEVICE.md) were checked
+locally using that package. The pinned image reader verified four
+versions of the three-page notebook. A paragraph insertion increased
+the anchor count from 11 to 12. Only the line numbers changed in
+the private graphic maps. The second notebook retained eight anchors,
+one ink and image panel and exact expected Markdown across two edits.
+These are synthetic archives. No tablet import was attempted.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

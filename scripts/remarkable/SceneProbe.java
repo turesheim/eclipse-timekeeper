@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 
 /** Offline v6 experiment for #827. Never publishes or modifies input files. */
 public final class SceneProbe {
@@ -97,7 +98,7 @@ public final class SceneProbe {
         return visible.toString();
     }
 
-    private static void checkText(Path fixtures, byte[] original) throws Exception {
+    private static void checkText(Path fixtures, byte[] original, NotebookFixture notebook) throws Exception {
         String source = Files.readString(fixtures.resolve("source.md"));
         boolean images = Files.exists(fixtures.resolve("foto.png"));
         int end = images ? source.indexOf("\n\n| Dag") : source.length();
@@ -129,9 +130,9 @@ public final class SceneProbe {
         } catch (IllegalArgumentException expected) {
             // This fixture writer cannot preserve changed layout.
         }
-        NotebookFixture.write(fixtures.resolve("original.rmdoc"), original, images);
-        NotebookFixture.write(fixtures.resolve("java-1.rmdoc"), one, images);
-        NotebookFixture.write(fixtures.resolve("java-2.rmdoc"), two, images);
+        notebook.write(fixtures.resolve("original.rmdoc"), original, images);
+        notebook.write(fixtures.resolve("java-1.rmdoc"), one, images);
+        notebook.write(fixtures.resolve("java-2.rmdoc"), two, images);
         Files.write(fixtures.resolve("java-1.rm"), one, java.nio.file.StandardOpenOption.CREATE_NEW);
         Files.write(fixtures.resolve("java-2.rm"), two, java.nio.file.StandardOpenOption.CREATE_NEW);
         System.out.println("PASS: Java generated the reference root and two edits with tombstones");
@@ -140,7 +141,9 @@ public final class SceneProbe {
     public static void main(String[] args) throws Exception {
         Path fixtures = Path.of(args[0]);
         byte[] original = Files.readAllBytes(fixtures.resolve("original.rm"));
-        checkText(fixtures, original);
+        var notebook = args.length == 2 && args[1].equals("--fresh")
+                ? new NotebookFixture(UUID.randomUUID(), UUID.randomUUID()) : NotebookFixture.CLOUD;
+        checkText(fixtures, original, notebook);
         byte[] opaque = HexFormat.of().parseHex("06000000000203fa6f7061717565");
         byte[] page = surround(original, opaque);
         for (String name : new String[]{"edit-1.rm", "edit-2.rm"}) {

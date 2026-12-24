@@ -17,7 +17,7 @@ IMAGE_REVISION = '814a313c92d65eb8c9e13f2557a168003aa60718'
 IMAGE_SHA256 = '8ef8e9bdeb0395c5256ee781a0bb752bb78d5d211340297775bf760ffe7d4e80'
 
 
-def fixture(work, images):
+def fixture(work, images, *, fresh=False):
     directory = work / 'notebook'
     env = os.environ.copy()
     arguments = [sys.executable, '-B', HERE / 'probe.py', directory]
@@ -30,7 +30,10 @@ def fixture(work, images):
         shutil.copyfile(HERE.parents[1] / 'server/web/tests/fixtures/banner.png', directory / 'foto.png')
     sources = ['PlainText.java', 'TextReader.java', 'NotebookFixture.java', 'SceneProbe.java']
     subprocess.run(['javac', '--release', '21', '-proc:none', '-d', work, *sources], cwd=HERE, check=True)
-    subprocess.run(['java', '-Djava.awt.headless=true', '-cp', work, 'SceneProbe', directory], check=True)
+    command = ['java', '-Djava.awt.headless=true', '-cp', work, 'SceneProbe', directory]
+    if fresh:
+        command.append('--fresh')
+    subprocess.run(command, check=True)
     return directory
 
 

@@ -9,19 +9,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /** Candidate archive layout for local inspection. No device compatibility claim. */
-final class NotebookFixture {
-    private static final String DOCUMENT = "0a8a9f8a-ecc1-40d3-afa0-295ab7480725";
-    private static final String PAGE = "2532306c-dca7-4e88-990f-8206824ffbd7";
+record NotebookFixture(UUID document, UUID page) {
+    static final NotebookFixture CLOUD = new NotebookFixture(UUID.fromString("0a8a9f8a-ecc1-40d3-afa0-295ab7480725"),
+            UUID.fromString("2532306c-dca7-4e88-990f-8206824ffbd7"));
     private static final String CONTENT = """
             {"fileType":"notebook","formatVersion":2,"pageCount":1,
              "cPages":{"original":{"timestamp":"1:1","value":0},"uuids":[],
               "pages":[{"id":"%s","idx":{"timestamp":"1:2","value":"ba"},
                         "template":{"timestamp":"1:2","value":"Blank"}}]}}
-            """.formatted(PAGE);
+            """;
     private static final String METADATA = """
             {"visibleName":"Dagsverk 470 synthetic","type":"DocumentType","parent":"",
              "pinned":false,"lastOpenedPage":0,"createdTime":"1797724800000","lastModified":"1797724800000"}
@@ -51,16 +52,16 @@ final class NotebookFixture {
         return bytes.toByteArray();
     }
 
-    static void write(Path file, byte[] scene, boolean images) throws IOException {
+    void write(Path file, byte[] scene, boolean images) throws IOException {
         try (var zip = new ZipOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW))) {
-            member(zip, DOCUMENT + ".metadata", METADATA.getBytes(StandardCharsets.UTF_8));
-            member(zip, DOCUMENT + ".content", CONTENT.getBytes(StandardCharsets.UTF_8));
-            member(zip, DOCUMENT + ".pagedata", "Blank\n".getBytes(StandardCharsets.UTF_8));
-            String page = DOCUMENT + "/" + PAGE;
-            member(zip, page + ".rm", scene);
+            member(zip, document + ".metadata", METADATA.getBytes(StandardCharsets.UTF_8));
+            member(zip, document + ".content", CONTENT.formatted(page).getBytes(StandardCharsets.UTF_8));
+            member(zip, document + ".pagedata", "Blank\n".getBytes(StandardCharsets.UTF_8));
+            String stem = document + "/" + page;
+            member(zip, stem + ".rm", scene);
             if (images) {
-                member(zip, page + "/table.png", table());
-                member(zip, page + "/foto.png", Files.readAllBytes(file.resolveSibling("foto.png")));
+                member(zip, stem + "/table.png", table());
+                member(zip, stem + "/foto.png", Files.readAllBytes(file.resolveSibling("foto.png")));
             }
         }
     }
