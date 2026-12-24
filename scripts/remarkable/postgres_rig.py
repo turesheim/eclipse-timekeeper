@@ -11,6 +11,8 @@ import sys
 
 
 def check_desktop(parser, args):
+    if args.browser and not args.evidence:
+        parser.error('--browser requires --evidence in a fresh directory')
     if args.instance_restore and not args.evidence:
         parser.error('--instance-restore requires --evidence in a fresh directory')
     if args.postgres_desktop and not (args.postgres and args.evidence):
