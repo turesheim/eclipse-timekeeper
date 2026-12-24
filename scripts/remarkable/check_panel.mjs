@@ -66,13 +66,16 @@ async function exercise() {
 
   if (data.resume) {
     stage = 'explicitly resume the restored selection';
+    await page.setViewportSize({width:1440,height:1250});
     await card.getByRole('link',{name:'Choose notes and folders'}).click();
     const rules = page.locator('.remarkable-selection');
     const paused = rules.getByLabel('Pause this selection');
-    await expect(paused).toBeChecked();
     await rules.getByRole('button',{name:'Open folder Studio'}).click();
     await expect(rules.getByLabel('Include Workshop.md')).toBeChecked();
     await expect(rules.getByLabel('Include Private notes.md')).not.toBeChecked();
+    await expect(paused).toBeInViewport({ratio:1});
+    await expect(paused).toBeChecked();
+    await paused.click({trial:true});
     await page.mouse.move(1,1);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/instance-paused.png',fullPage:true});
