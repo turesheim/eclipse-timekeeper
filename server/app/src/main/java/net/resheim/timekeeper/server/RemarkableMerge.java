@@ -102,13 +102,12 @@ final class RemarkableMerge {
                 merged = local;
             } else {
                 var combined = new ArrayList<>(theirs);
-                int edits = 0;
                 for (int i = 0; i < prior.size(); i++) {
                     var common = prior.get(i);
                     var current = theirs.get(i);
                     if (ours.get(i).equals(common.text()) || ours.get(i).equals(current.text())) continue;
                     if (!current.equals(common)) return review(Issue.OVERLAP);
-                    if (++edits > 1) return review(Issue.STRUCTURE);
+                    // The proposal validates paragraph identity, including any batch of task changes.
                     combined.set(i, new Line(common.anchor(), ours.get(i)));
                 }
                 // Patch against the current source so local BOM, frontmatter and line endings win.

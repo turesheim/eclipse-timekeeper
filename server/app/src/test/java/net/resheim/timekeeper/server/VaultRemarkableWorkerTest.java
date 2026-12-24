@@ -18,6 +18,12 @@ import io.quarkus.test.junit.TestProfile;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import net.resheim.eclipse.timekeeper.domain.OwnerId;
+import net.resheim.eclipse.timekeeper.domain.Task;
+import net.resheim.eclipse.timekeeper.domain.TaskPlanning;
+import net.resheim.eclipse.timekeeper.domain.TaskStatus;
+import net.resheim.eclipse.timekeeper.service.Commands.CreateActivity;
+import net.resheim.eclipse.timekeeper.service.Commands.UpdateTaskPlanning;
 import net.resheim.timekeeper.server.RemarkableWork.Lease;
 
 @QuarkusTest @TestProfile(VaultRemarkableHttpTest.Profile.class)
@@ -1504,6 +1510,45 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(SOURCE, f.work.source(review));
         assertTrue(f.retained() > SOURCE.length);
         assertEquals(sent, f.service.puts.size());
+    }
+
+    @Test void multipleTaskCompletionsAndPeerReopeningKeepTaskIdsAndRecordedWork() throws Exception {
+        var f = new Fixture(false);
+        String source = "\ufeff---\r\nkeep: yes\r\n---\r\n- [ ] Check\r\n- [ ] Publish\r\n";
+        f.write(source.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var tasks = store.transaction(f.owner, () -> store.service().tasks());
+        assertEquals(2, tasks.size());
+        var start = java.time.Instant.parse("2026-11-08T09:00:00Z");
+        var activity = store.transaction(f.owner, () -> store.service().createActivity(new CreateActivity(
+                tasks.stream().findFirst().orElseThrow().id(), new OwnerId(f.owner), start,
+                Optional.of(start.plusSeconds(300)), "Original work", java.util.Set.of())));
+        for (var task : tasks) {
+            store.transaction(f.owner, () -> store.service().updateTaskPlanning(new UpdateTaskPlanning(
+                    task.id(), task.version(), new TaskPlanning(TaskStatus.COMPLETED,
+                            task.planning().scheduledDate(), Optional.of(store.now())))));
+        }
+        var completed = source.replace("[ ]", "[x]").getBytes(UTF_8);
+        assertArrayEquals(completed, f.read());
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertEquals(1, java.util.Collections.frequency(f.service.puts, "root"));
+        assertArrayEquals(completed, f.accepted(f.note).source());
+        f.tablet(completed, source.getBytes(UTF_8));
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertEquals(new RemarkableSync.Result(0, 3, 0, 0), f.run());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(source.getBytes(UTF_8), f.read());
+        store.transaction(f.owner, () -> {
+            var reopened = store.service().tasks();
+            assertEquals(2, reopened.size());
+            assertEquals(tasks.stream().map(Task::id).collect(java.util.stream.Collectors.toSet()),
+                    reopened.stream().map(Task::id).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(reopened.stream().allMatch(task -> task.planning().status() == TaskStatus.NOT_STARTED));
+            assertEquals(activity, store.service().activity(activity.id()).orElseThrow());
+            return null;
+        });
     }
 
     @Test void inboundCheckmarkUpdatesExactlyOneLinkedTaskAndReplacesTheBaselineAtomically() throws Exception {
