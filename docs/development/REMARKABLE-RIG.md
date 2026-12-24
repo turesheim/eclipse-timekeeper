@@ -475,6 +475,16 @@ compares all three versions without selecting a winner. Keeping both
 is available for both notes. Only `Return.md` has matching paragraph
 counts and a safe text replacement after an explicit choice.
 
+### Repair a linked PNG without editing the note
+
+The worker also creates `Trail map.md` with a truncated local PNG.
+Two passes must leave the cloud root unchanged and upload no files.
+Desktop shows a message about the linked image beside the three
+unrelated comparisons. After restart, the test replaces just the PNG.
+It verifies one new notebook with the reserved ID, the original note
+validator and the exact repaired image bytes. Desktop must clear just
+that warning.
+
 ### Desktop evidence
 
 The full Desktop rehearsal writes these synthetic screenshots.
@@ -483,7 +493,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces

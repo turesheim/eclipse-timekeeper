@@ -1600,6 +1600,7 @@
   "remarkable.review_structure": "The paragraphs no longer match. Both versions are kept.",
   "remarkable.review_layout": "Changing this page could move handwriting or images. The original layout is kept.",
   "remarkable.review_incomplete": "The cloud copy is incomplete. No changes have been applied.",
+  "remarkable.review_attachment": "Could not add the linked PNG. Check that the link points to one readable image and that the image is not excluded. Dagsverk will try again at the next sync.",
   "remarkable.review_unsupported": "Dagsverk cannot safely update this format. The original is kept.",
   "remarkable.choose": "Choose notes and folders",
   "remarkable.note_action": "reMarkable selection",

@@ -1103,13 +1103,55 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
     }
 
+    @Test void removingAnAmbiguousImageNameAllowsTheOriginalMarkdownToSync() throws Exception {
+        var f = new Fixture(false);
+        f.picture("Studio/map.png");
+        var duplicate = f.picture("map.png");
+        f.write("![[map.png]]".getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        var issue = f.progress().body().at("/issues/0");
+        assertEquals("ATTACHMENT", issue.path("reason").asText());
+        assertFalse(issue.path("comparison").asBoolean());
+        assertFalse(issue.toString().contains("map.png"));
+        var held = f.current().known().get(f.note);
+        assertNull(held.revision());
+        assertFalse(f.service.puts.stream().anyMatch(file -> file.endsWith(".png")));
+        store.transaction(f.owner, () -> {
+            var file = f.vault.get(duplicate);
+            f.vault.delete(file, f.vault.tag(file));
+            return null;
+        });
+        assertEquals(1, f.run().accepted());
+        assertEquals(held.remote(), f.current().known().get(f.note).remote());
+        assertEquals(1, f.accepted(f.note).figures().size());
+        assertEquals(0, f.run().accepted());
+    }
+
+    @Test void repairingAnUnreadablePngRetriesTheFirstUploadWithoutEditingTheNote() throws Exception {
+        var f = new Fixture(false);
+        var picture = f.picture("Studio/chart.png");
+        f.replace(picture, java.util.Arrays.copyOf(RemarkableNotebookTest.image(), 35));
+        f.write("![diagram](chart.png)".getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        var held = f.current().known().get(f.note);
+        assertEquals("ATTACHMENT", held.problem());
+        assertEquals(1, f.run().review());
+        assertNull(held.revision());
+        assertFalse(f.service.puts.stream().anyMatch(file -> file.endsWith(".png")));
+        f.replace(picture, RemarkableNotebookTest.image());
+        assertEquals(1, f.run().accepted());
+        assertEquals(held.remote(), f.current().known().get(f.note).remote());
+        assertEquals(picture, f.accepted(f.note).figures().getFirst().sourceAsset());
+        assertEquals(0, f.run().accepted());
+    }
+
     @Test void missingExcludedAmbiguousAndEscapingReferencesCannotPublishAPartialNotebook() throws Exception {
         var f = new Fixture(false);
         var other = new Fixture(false);
         other.picture("Studio/map.png");
         f.write("![[map.png]]".getBytes(UTF_8));
         assertEquals(1, f.run().review());
-        assertEquals("INCOMPLETE", f.current().known().get(f.note).problem());
+        assertEquals("ATTACHMENT", f.current().known().get(f.note).problem());
         f.service.puts.clear();
         var hidden = store.transaction(f.owner, () -> VaultCollection.id(f.vault.mkdir(new VaultPath("Studio/Private"))));
         f.picture("Studio/Private/map.png");

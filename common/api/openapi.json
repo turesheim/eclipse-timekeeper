@@ -40029,6 +40029,7 @@
               "LAYOUT",
               "UNSUPPORTED",
               "UNSAFE",
+              "ATTACHMENT",
               "INCOMPLETE"
             ]
           },

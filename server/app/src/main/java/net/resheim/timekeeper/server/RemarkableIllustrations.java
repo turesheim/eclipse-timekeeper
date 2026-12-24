@@ -26,6 +26,11 @@ import net.resheim.timekeeper.server.RemarkableSource.Identity;
 final class RemarkableIllustrations {
     private RemarkableIllustrations() {}
 
+    /** A linked file can be repaired independently of the Markdown that references it. */
+    static final class InvalidAttachment extends IOException {
+        InvalidAttachment(IOException cause) { super(cause); }
+    }
+
     record Figure(Kind kind, int first, int last, Anchor start, Anchor end, String sourceHash,
             UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset) {
         @Override public String toString() { return "Figure[" + kind + "]"; }
@@ -67,13 +72,24 @@ final class RemarkableIllustrations {
             List<RemarkableImages.Picture> attachments) throws IOException {
         var book = RemarkableNewNotebook.create(note, page, author, parent, title, millis, source);
         var images = new ArrayList<>(RemarkableDiagram.render(RemarkableSource.literalBody(note, source)));
+        require(images.size() + attachments.size() <= 8);
+        try {
+            return illustrate(note, book, author, source, images, attachments);
+        } catch (IOException failure) {
+            if (attachments.isEmpty()) throw failure;
+            throw new InvalidAttachment(failure);
+        }
+    }
+
+    private static Proposal illustrate(Identity note, RemarkableNotebook book, UUID author, byte[] source,
+            List<RemarkableDiagram.Raster> images, List<RemarkableImages.Picture> attachments) throws IOException {
         var dependencies = new java.util.HashMap<Integer, UUID>();
         for (var attachment : attachments) {
             var image = attachment.raster();
             require(dependencies.put(image.first(), attachment.dependency().entry()) == null);
             images.add(image);
         }
-        require(images.size() <= 8 && images.stream().mapToLong(i -> (long) i.width() * i.height()).sum() <= 8_000_000);
+        require(images.stream().mapToLong(i -> (long) i.width() * i.height()).sum() <= 8_000_000);
         images.sort(java.util.Comparator.comparingInt(RemarkableDiagram.Raster::first));
         if (images.isEmpty()) return new Proposal(book, List.of());
         var baseline = RemarkableText.read(book).bind(note, source);

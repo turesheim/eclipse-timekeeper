@@ -387,6 +387,13 @@ same rules as the Desktop file resolver. Ambiguous references, excluded
 subtrees, configuration files and missing dependencies block the note.
 Resolving a reference does not select its folder or any other file.
 
+Before the first publication, a missing, ambiguous, excluded or unreadable
+PNG blocks the entire proposal. Report `ATTACHMENT` for that note and
+resolve the dependencies afresh on the next pass. Repairing a linked file
+or removing a duplicate name can leave the Markdown validator unchanged.
+Keep the reserved notebook ID across these attempts. The existing quota
+and unsupported Markdown checks still apply.
+
 The private map records the source asset ID separately from the image
 ID used by the tablet. The worker rechecks the owner, selection,
 resolution and content hash during staging and before the root update.

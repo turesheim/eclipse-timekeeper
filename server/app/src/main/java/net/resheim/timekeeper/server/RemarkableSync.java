@@ -125,6 +125,8 @@ final class RemarkableSync {
                     }
                     default -> throw failure;
                 };
+            } catch (RemarkableIllustrations.InvalidAttachment invalid) {
+                return review(lease, "ATTACHMENT", null);
             } catch (IOException | RemarkableSource.Conflict invalid) {
                 return review(lease, "UNSUPPORTED", null);
             } catch (ApiFailure failure) {
@@ -171,8 +173,10 @@ final class RemarkableSync {
             }
             byte[] source = work.source(lease);
             var attachments = work.images(lease, RemarkableImages.references(lease.note(), source));
+            // A missing or ambiguous file can become available without a change to the note's own tag.
+            if (attachments.isEmpty()) return review(lease, "ATTACHMENT", null);
             var drawing = RemarkableIllustrations.create(lease.note(), UUID.randomUUID(), lease.token(), desired.parent(),
-                    desired.title(), System.currentTimeMillis(), source, attachments);
+                    desired.title(), System.currentTimeMillis(), source, attachments.get());
             var book = drawing.notebook();
             var proposal = notebook(library, target, book).orElseThrow(() -> new Failure(Problem.UNSAFE));
             var copy = RemarkableCopy.prepare(lease.note(), source, book, RemarkablePanels.EMPTY, drawing.figures());

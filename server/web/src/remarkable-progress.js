@@ -12,7 +12,7 @@ const phases = {
 const reasons = {
   LOCAL_DELETED:'trash', DELETE_REVIEW:'deleted', MISSING:'missing', MOVED:'moved',
   QUOTA:'quota', UNRESOLVED:'verify', DIVERGED:'verify', OVERLAP:'overlap',
-  STALE_BASE:'structure', STRUCTURE:'structure', LAYOUT:'layout', INCOMPLETE:'incomplete'
+  STALE_BASE:'structure', STRUCTURE:'structure', LAYOUT:'layout', ATTACHMENT:'attachment', INCOMPLETE:'incomplete'
 };
 
 function reviewItem(item) {

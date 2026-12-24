@@ -157,12 +157,19 @@ final class RemarkableImages {
         var images = new ArrayList<Picture>();
         long left = 16_000_000;
         for (var link : links) {
-            var file = resolve(store, index, note, link);
+            ObjectNode file;
+            try {
+                file = resolve(store, index, note, link);
+            } catch (ApiFailure invalid) {
+                if (invalid.status == 409 || invalid.status == 422) return Optional.empty();
+                throw invalid;
+            }
             // A new file can occupy a former asset's path. Check identity before reading its body.
             if (!scope.assetAllowed(file) || !previous.isEmpty() && !previous.get(images.size()).entry().equals(id(file)))
                 return Optional.empty();
             long size = file.path("byteLength").asLong(-1);
-            if (size <= 0 || size > JournalAssets.MAX_BYTES || (left -= size) < 0)
+            if (size == 0) return Optional.empty();
+            if (size < 0 || size > JournalAssets.MAX_BYTES || (left -= size) < 0)
                 throw new ApiFailure(413, "VAULT_FILE_TOO_LARGE");
             byte[] png = vault.read(file);
             var hash = JournalMarkdown.hash(png);

@@ -1600,6 +1600,7 @@
   "remarkable.review_structure": "Avsnittene stemmer ikke lenger overens. Begge versjonene er tatt vare på.",
   "remarkable.review_layout": "Endringer på siden kan flytte håndskrift eller bilder. Det opprinnelige oppsettet er bevart.",
   "remarkable.review_incomplete": "Kopien i skyen er ufullstendig. Ingen endringer er utført.",
+  "remarkable.review_attachment": "Kunne ikke legge til den lenkede PNG-filen. Sjekk at lenken peker på ett lesbart bilde som ikke er utelatt. Dagsverk prøver igjen ved neste synkronisering.",
   "remarkable.review_unsupported": "Dagsverk kan ikke oppdatere dette formatet trygt. Originalen er bevart.",
   "remarkable.choose": "Velg notater og mapper",
   "remarkable.note_action": "Valg for reMarkable",

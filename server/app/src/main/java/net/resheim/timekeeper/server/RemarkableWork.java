@@ -157,12 +157,11 @@ final class RemarkableWork {
         return checked(lease, true, current -> new VaultCollection(store, limits).read(current.entry));
     }
 
-    List<RemarkableImages.Picture> images(Lease lease, List<RemarkableImages.Link> links) {
+    Optional<List<RemarkableImages.Picture>> images(Lease lease, List<RemarkableImages.Link> links) {
         if (lease.folder || lease.revision != null || lease.pending != null) throw stale();
-        if (links.isEmpty()) return List.of();
+        if (links.isEmpty()) return Optional.of(List.of());
         return checked(lease, true, current ->
-                RemarkableImages.capture(store, limits, current.scope, current.entry, links, List.of())
-                        .orElseThrow(() -> new RemarkableCloud.Failure(RemarkableCloud.Problem.INCOMPLETE)));
+                RemarkableImages.capture(store, limits, current.scope, current.entry, links, List.of()));
     }
 
     /** Both the durable work row and the decoded common copy must authorize the same local files. */
