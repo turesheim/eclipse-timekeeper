@@ -3,6 +3,7 @@ package net.resheim.timekeeper.server;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -54,6 +56,14 @@ class RemarkableNotebookTest {
             + "2c120000001c0d0000000100001f010f2c0200000011013c100000000000000000407dc00000000000406d404400006a44";
     private static final String PLAIN = "Same\nØy😀\nA\nSame\n";
     private final RemarkableSource.Identity note = new RemarkableSource.Identity("alice", UUID.randomUUID(), DOC);
+    private static final String ROOT = "1c000000000102021f00012c0a0000001f00002c0200000000013c050000001f00002101";
+    private static final String LAYER = "23000000000102021f000b2c110000001f000c2c0900000007014c617965722031"
+            + "3c050000001f00002101";
+    private static final String CHILD = "1a000000000101041f00012f000d3f00004f000054000000006c04000000022f000b";
+    private static final String STROKE = "62000000000202051f000b2f01f4033f00004f000054000000006c4b00000003"
+            + "1411000000240000000038000000000000f03f44000000005c2a0000000000964300009643140008002d80"
+            + "00009b4300009b43140008002d800000a54300008c43140008002d806f0001";
+    private static final String ERASED = "12000000000202051f000b2f01f4033f00004f00005401000000";
 
     private static byte[] page(byte[]... blocks) {
         var data = new ByteArrayOutputStream();
@@ -100,6 +110,70 @@ class RemarkableNotebookTest {
         var map = members();
         map.put(FIRST + ".rm", page(DECLARATIONS, HexFormat.of().parseHex(hex), TABLE, AUTHORS));
         return RemarkableNotebook.read(write(map));
+    }
+
+    private RemarkableNotebook graphics(String records, byte[] image) throws IOException {
+        var map = members();
+        map.put(FIRST + ".rm", page(AUTHORS, DECLARATIONS, HexFormat.of().parseHex(records), image));
+        return RemarkableNotebook.read(write(map));
+    }
+
+    private static java.awt.image.BufferedImage raster(RemarkablePreview.Panel panel) throws IOException {
+        var bytes = new byte[panel.png().remaining()];
+        panel.png().get(bytes);
+        assertThrows(ReadOnlyBufferException.class, () -> panel.png().put(0, (byte) 0));
+        return ImageIO.read(new ByteArrayInputStream(bytes));
+    }
+
+    @Test void rendersInkAndPlacedPixelsInOneGroupWithoutInventingText() throws Exception {
+        var book = graphics(ROOT + LAYER + CHILD + STROKE, TABLE);
+        var panels = RemarkablePreview.render(book, A);
+        assertEquals(1, panels.size());
+        var panel = panels.getFirst();
+        assertEquals(1, panel.strokes());
+        assertEquals(1, panel.images());
+        assertFalse(panel.anchored());
+        var image = raster(panel);
+        assertEquals(755, image.getWidth());
+        assertEquals(795, image.getHeight());
+        assertEquals(0xffffff, image.getRGB(1, 1) & 0xffffff);
+        assertNotEquals(0xffffff, image.getRGB(722, 43) & 0xffffff);
+        assertEquals(0, image.getRGB(40, 710) & 0xffffff);
+        assertTrue(RemarkableText.read(book).initialSource(note).isEmpty());
+        assertEquals(panels, RemarkablePreview.render(book, A));
+        assertTrue(RemarkablePreview.render(book, B).isEmpty());
+    }
+
+    @Test void respectsLayerVisibilityAndTombstonesAndKeepsTheSource() throws Exception {
+        var hidden = graphics(ROOT.replace("2101", "2100") + LAYER + CHILD + STROKE, TABLE);
+        assertTrue(RemarkablePreview.render(hidden, A).isEmpty());
+        assertEquals(1, hidden.pages().getFirst().strokeRecords());
+        var erased = graphics(ROOT + LAYER + CHILD + ERASED, TABLE);
+        var panel = RemarkablePreview.render(erased, A).getFirst();
+        assertEquals(0, panel.strokes());
+        assertEquals(1, panel.images());
+        assertEquals(344, raster(panel).getWidth());
+        var ink = graphics(ROOT + LAYER + CHILD + STROKE, new byte[0]);
+        assertEquals(1, RemarkablePreview.render(ink, A).getFirst().strokes());
+        assertEquals(ByteBuffer.wrap(Files.readAllBytes(directory.resolve("private.rmdoc"))), ink.original());
+    }
+
+    @Test void rejectsUnresolvedLayersUnsupportedToolsAndNonFiniteOrExcessiveGeometry() throws Exception {
+        for (String records : List.of(ROOT + LAYER + STROKE, ROOT + LAYER + CHILD + STROKE + STROKE,
+                ROOT + LAYER + CHILD + STROKE.replace("14110000", "14060000"),
+                ROOT + LAYER + CHILD + STROKE.replace("00009643", "0000807f"),
+                ROOT + LAYER + CHILD + STROKE.replace("14000800", "1400ffff"),
+                ROOT + LAYER + CHILD + STROKE.replace("00020205", "00020305"))) {
+            var book = graphics(records, TABLE);
+            var failure = assertThrows(IOException.class, () -> RemarkablePreview.render(book, A));
+            assertEquals("Cannot preview this reMarkable page", failure.getMessage());
+            assertNull(failure.getCause());
+            assertEquals(ByteBuffer.wrap(Files.readAllBytes(directory.resolve("private.rmdoc"))), book.original());
+        }
+        byte[] moved = TABLE.clone();
+        moved[HexFormat.of().formatHex(TABLE).indexOf("0000c8c3") / 2 + 2] ^= 1;
+        var tilted = graphics(ROOT + LAYER + CHILD + STROKE, moved);
+        assertThrows(IOException.class, () -> RemarkablePreview.render(tilted, A));
     }
 
     @Test void importsInNativeOrderAndPatchesOnlyTheMappedParagraph() throws Exception {
