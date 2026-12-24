@@ -71,12 +71,14 @@ async function exercise() {
     const issues = card.locator('.remarkable-problem');
     const common = '# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n';
     const comparisons = [
-      {name:'Workshop', file:'repeated-end', versions:[common, common + 'Meet at the hut 🐦\n', common.replace('Meet','Stay')]},
-      {name:'Return', file:'reordered', versions:[
+      {name:'Workshop', file:'repeated-end', canChooseText:false, versions:[
+        common, common + 'Meet at the hut 🐦\n', common.replace('Meet','Stay')
+      ]},
+      {name:'Return', file:'reordered', canChooseText:true, versions:[
         'Return to base\nCheck supplies\n', 'Check supplies\nReturn to base\n', 'Check supplies\nCheck supplies\n'
       ]}
     ];
-    for (const {name,file,versions} of comparisons) {
+    for (const {name,file,canChooseText,versions} of comparisons) {
       stage = 'inspect the original, local and peer paragraphs in ' + name;
       await expect(issues).toHaveCount(3);
       await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
@@ -86,8 +88,10 @@ async function exercise() {
       const review = page.locator('.remarkable-review');
       await expect(review.locator('.remarkable-text')).toHaveCount(3);
       expect(await review.locator('.remarkable-text').allTextContents()).toEqual(versions);
-      await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
-      await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
+      for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+        await expect(review.getByRole('radio',{name:label})).toBeEnabled({enabled:canChooseText});
+      }
+      await expect(review.getByRole('radio',{checked:true})).toHaveCount(0);
       await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
       await page.mouse.move(1,1);
       await expect(page.getByRole('tooltip')).toHaveCount(0);

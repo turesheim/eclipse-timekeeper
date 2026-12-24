@@ -471,7 +471,9 @@ The same run swaps the two lines of `Return.md`. The peer changes
 the first line to match the second. Looking only at that latest peer
 version would make the swap appear to change a single line. The worker
 must retain the accepted order and both edits without uploading. Desktop
-compares all three versions and offers to keep both copies.
+compares all three versions without selecting a winner. Keeping both
+is available for both notes. Only `Return.md` has matching paragraph
+counts and a safe text replacement after an explicit choice.
 
 ### Desktop evidence
 
