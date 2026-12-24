@@ -27,9 +27,10 @@ class VaultRemarkableWorkerTest {
     @Inject ServerStore store;
     @Inject VaultLimits limits;
     @Inject RemarkableRefresh refresh;
+    @Inject ContractInputs inputs;
 
     private class Fixture {
-        final String owner = UUID.randomUUID().toString();
+        final String owner;
         final RemarkableWork work = new RemarkableWork(store, limits, KEY);
         final RemarkableConnections auth = new RemarkableConnections(store, KEY);
         final VaultCollection vault = new VaultCollection(store, limits);
@@ -43,7 +44,10 @@ class VaultRemarkableWorkerTest {
 
         Fixture() { this(true); }
 
-        Fixture(boolean seedFolder) {
+        Fixture(boolean seedFolder) { this(UUID.randomUUID().toString(), seedFolder); }
+
+        Fixture(String owner, boolean seedFolder) {
+            this.owner = owner;
             pairAgain();
             var ids = store.transaction(owner, () -> {
                 vault.initialize();
@@ -87,6 +91,24 @@ class VaultRemarkableWorkerTest {
         RemarkableStatus status() { return new RemarkableStatus(store, limits, auth.binding(), Optional.of(schedule())); }
         ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
         ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
+        final RemarkableReviews reviews = new RemarkableReviews(store, limits, KEY);
+        RemarkableReviews.View observe() {
+            var snapshot = store.transaction(owner, () -> reviews.snapshot(note));
+            return reviews.observe(snapshot, service, () -> store.transaction(owner, () -> {
+                reviews.check(snapshot);
+                return null;
+            }));
+        }
+        ApiReplies resolve(String tag, String choice, String text) {
+            var view = observe();
+            var body = object().put("choice", choice);
+            if (text != null) body.put("text", text);
+            var decision = view.review().choose(inputs.validate("RemarkableDecision", body), tag);
+            view.confirm();
+            var result = store.transaction(owner, () -> reviews.apply(view, decision));
+            inputs.validate("RemarkableResolution", result.body());
+            return result;
+        }
         void request() {
             store.transaction(owner, () -> {
                 var binding = auth.workerBinding();
@@ -217,6 +239,155 @@ class VaultRemarkableWorkerTest {
                 return null;
             });
         }
+    }
+
+    private static byte[] source(String word) {
+        return new String(SOURCE, UTF_8).replace("Første", word).getBytes(UTF_8);
+    }
+
+    private Fixture overlap() throws Exception {
+        return overlap(new Fixture(false));
+    }
+
+    private Fixture overlap(Fixture f) throws Exception {
+        f.run();
+        f.tablet(SOURCE, source("Tablet"));
+        f.write(source("Browser"));
+        assertEquals(1, f.run().review());
+        f.service.puts.clear();
+        return f;
+    }
+
+    @Test void conditionalReviewHttpReturnsOnlyTheOwnersComparisonAndDownloadsAnInertAttachment() throws Exception {
+        var f = overlap(new Fixture("b", false));
+        VaultRemarkableHttpTest.LocalCloud.review = f.service;
+        try {
+            var url = "/api/v1/remarkable/reviews/" + f.note;
+            var request = io.restassured.RestAssured.given().header("Authorization", "Bearer test-b");
+            var response = request.get(url);
+            assertEquals(200, response.statusCode());
+            String tag = response.header("ETag");
+            assertNotNull(tag);
+            assertEquals("no-store", response.header("Cache-Control"));
+            inputs.validate("RemarkableComparison", parse(response.asString()));
+            var download = io.restassured.RestAssured.given().header("Authorization", "Bearer test-b")
+                    .header("If-Match", tag).accept("application/octet-stream").get(url + "/archive?copy=retained");
+            assertEquals(200, download.statusCode());
+            assertEquals("no-store", download.header("Cache-Control"));
+            assertTrue(download.header("Content-Disposition").startsWith("attachment;"));
+            assertArrayEquals(f.observe().review().archive("retained", tag), download.asByteArray());
+            var decision = object().put("choice", "CLOUD").toString();
+            assertEquals(403, io.restassured.RestAssured.given().header("Authorization", "Bearer test-read")
+                    .header("If-Match", tag).contentType("application/json").body(decision).put(url).statusCode());
+            assertEquals(428, request.contentType("application/json").body(decision).put(url).statusCode());
+            assertEquals(200, request.header("If-Match", tag).put(url).statusCode());
+            assertArrayEquals(source("Tablet"), f.read());
+            assertTrue(f.service.puts.isEmpty());
+        } finally {
+            VaultRemarkableHttpTest.LocalCloud.review = null;
+            store.transaction(f.owner, () -> f.auth.disconnect(f.auth.status().etag()));
+        }
+    }
+
+    @Test void anExplicitTextMergeRebasesOnTheObservedNotebookAndOnlyTheNextWorkerPublishes() throws Exception {
+        var f = overlap();
+        var view = f.observe();
+        var result = view.page(0, null);
+        var status = inputs.validate("RemarkableComparison", result.body());
+        assertTrue(status.path("online").asBoolean());
+        assertTrue(status.path("canUseCloud").asBoolean());
+        assertTrue(status.path("canUseLocal").asBoolean());
+        assertEquals("- [ ] Check\nFørste 🐦", status.path("common").asText());
+        assertEquals("- [ ] Check\nBrowser 🐦", status.path("local").asText());
+        assertEquals("- [ ] Check\nTablet 🐦", status.path("cloud").asText());
+        assertFalse(status.toString().contains("keep: yes"));
+        assertFalse(status.toString().contains(f.owner));
+        assertFalse(status.toString().contains(view.snapshot().note().notebook().toString()));
+        var archive = view.review().archive("cloud", result.etag());
+        assertArrayEquals(archive, view.review().archive("retained", result.etag()));
+        assertFalse(java.util.Arrays.equals(archive, view.review().archive("base", result.etag())));
+        assertEquals(428, assertThrows(ApiFailure.class, () -> view.review().archive("cloud", null)).status);
+        assertEquals(422, assertThrows(ApiFailure.class, () -> f.resolve(result.etag(), "MERGE", "joined")).status);
+        f.resolve(result.etag(), "MERGE", "- [ ] Check\nCombined 🐦");
+        assertArrayEquals(source("Combined"), f.read());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(0, f.progress().body().path("review").asInt());
+        assertEquals(1, f.progress().body().path("queued").asInt());
+        assertEquals(1, f.run().accepted());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals(3, f.run().unchanged());
+        var lease = f.claim();
+        assertArrayEquals(source("Combined"), f.work.baseline(lease).orElseThrow().open().source());
+        f.work.release(lease);
+        assertThrows(ApiFailure.class, f::observe);
+    }
+
+    @Test void aStaleReviewCannotOverwriteLaterBrowserOrTabletEditsOrAnotherOwnersSelection() throws Exception {
+        var f = overlap();
+        var before = f.observe().page(0, null);
+        var other = overlap();
+        assertEquals(412, assertThrows(ApiFailure.class, () -> other.resolve(before.etag(), "LOCAL", null)).status);
+        f.write(source("Later"));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(before.etag(), "CLOUD", null)).status);
+        var later = f.observe().page(0, null);
+        f.tablet(source("Tablet"), source("Overnight"));
+        f.service.puts.clear();
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(later.etag(), "LOCAL", null)).status);
+        var fresh = f.observe();
+        var comparison = fresh.page(0, null);
+        assertTrue(comparison.body().path("updated").asBoolean());
+        assertEquals("- [ ] Check\nOvernight 🐦", comparison.body().path("cloud").asText());
+        assertFalse(java.util.Arrays.equals(fresh.review().archive("retained", comparison.etag()),
+                fresh.review().archive("cloud", comparison.etag())));
+        assertArrayEquals(source("Later"), f.read());
+        f.service.generation++;
+        assertEquals(412, assertThrows(ApiFailure.class, fresh::confirm).status);
+        var current = f.observe();
+        var decision = current.review().choose(object().put("choice", "CLOUD"), current.page(0, null).etag());
+        current.confirm();
+        f.select(true, false);
+        assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner,
+                () -> f.reviews.apply(current, decision))).status);
+        f.select(false, false);
+        f.resolve(f.observe().page(0, null).etag(), "CLOUD", null);
+        assertArrayEquals(source("Overnight"), f.read());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(source("Browser"), other.read());
+    }
+
+    @Test void retainingBothCreatesARecoverableNativeFileAndStopsRecursiveSynchronization() throws Exception {
+        var f = overlap();
+        var current = f.observe();
+        var tag = current.page(0, null).etag();
+        var nativeBytes = current.review().archive("cloud", tag);
+        var result = f.resolve(tag, "BOTH", null);
+        var name = result.body().path("copyName").textValue();
+        assertEquals("Check (reMarkable).rmdoc", name);
+        assertArrayEquals(nativeBytes, store.transaction(f.owner, () -> f.vault.read(f.vault.get(new VaultPath("Studio/" + name)))));
+        assertArrayEquals(source("Browser"), f.read());
+        assertTrue(f.current().items().stream().noneMatch(item -> item.local().equals(f.note)));
+        assertEquals(0, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void theRetainedNotebookStaysDownloadableOfflineAndKeepingLocalStillUsesTheWorker() throws Exception {
+        var f = overlap();
+        var connected = f.service.reads.intercept;
+        f.service.reads.intercept = request -> new Reply(503, "60", new byte[0]);
+        var offline = f.observe();
+        var saved = offline.page(0, null);
+        assertFalse(saved.body().path("online").asBoolean());
+        assertFalse(saved.body().path("canUseLocal").asBoolean());
+        assertTrue(offline.review().archive("retained", saved.etag()).length > 0);
+        assertThrows(ApiFailure.class, () -> offline.review().choose(object().put("choice", "BOTH"), saved.etag()));
+        f.service.reads.intercept = connected;
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(saved.etag(), "LOCAL", null)).status);
+        f.resolve(f.observe().page(0, null).etag(), "LOCAL", null);
+        assertArrayEquals(source("Browser"), f.read());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(1, f.run().accepted());
+        assertEquals(3, f.run().unchanged());
     }
 
     @Test void aManualRequestIsDurableAndStatusTracksTheActualScopeAndLease() {
