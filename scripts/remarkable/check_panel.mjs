@@ -66,28 +66,35 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
-  if (data.repeated) {
-    stage = 'inspect all three versions after a repeated paragraph and a simultaneous peer edit';
+  if (data.ambiguous) {
     await page.setViewportSize({width:1440,height:1250});
     const issues = card.locator('.remarkable-problem');
-    await expect(issues).toHaveCount(2);
-    await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
-    const workshop = issues.filter({hasText:'Workshop'});
-    await expect(workshop).toContainText('The paragraphs no longer match. Both versions are kept.');
-    await workshop.getByRole('link',{name:/Compare versions of Workshop/}).press('Enter');
-    const review = page.locator('.remarkable-review');
     const common = '# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n';
-    await expect(review.locator('.remarkable-text')).toHaveCount(3);
-    expect(await review.locator('.remarkable-text').allTextContents()).toEqual([
-      common, common + 'Meet at the hut 🐦\n', common.replace('Meet','Stay')
-    ]);
-    await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
-    await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
-    await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
-    await page.mouse.move(1,1);
-    await expect(page.getByRole('tooltip')).toHaveCount(0);
-    await page.screenshot({path:'/evidence/repeated-end.png',fullPage:true});
-    console.log('PASS Desktop compared the common, repeated and peer text after restart');
+    const comparisons = [
+      {name:'Workshop', file:'repeated-end', versions:[common, common + 'Meet at the hut 🐦\n', common.replace('Meet','Stay')]},
+      {name:'Return', file:'reordered', versions:[
+        'Return to base\nCheck supplies\n', 'Check supplies\nReturn to base\n', 'Check supplies\nCheck supplies\n'
+      ]}
+    ];
+    for (const {name,file,versions} of comparisons) {
+      stage = 'inspect the original, local and peer paragraphs in ' + name;
+      await expect(issues).toHaveCount(3);
+      await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
+      const item = issues.filter({hasText:name});
+      await expect(item).toContainText('The paragraphs no longer match. Both versions are kept.');
+      await item.getByRole('link',{name:'Compare versions of ' + name}).press('Enter');
+      const review = page.locator('.remarkable-review');
+      await expect(review.locator('.remarkable-text')).toHaveCount(3);
+      expect(await review.locator('.remarkable-text').allTextContents()).toEqual(versions);
+      await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
+      await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
+      await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
+      await page.mouse.move(1,1);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.screenshot({path:'/evidence/' + file + '.png',fullPage:true});
+      await review.getByRole('link',{name:'Back to reMarkable'}).click();
+      console.log('PASS Desktop compared all three versions of ' + name + ' after restart');
+    }
     await api.dispose();
     return;
   }

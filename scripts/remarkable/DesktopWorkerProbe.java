@@ -23,6 +23,7 @@ public final class DesktopWorkerProbe {
     private static final VaultPath FOLDER = new VaultPath("Studio");
     private static final UUID MIXED = UUID.fromString("8d781595-c810-416c-9185-41e3b5502d6e");
     private static final String OPEN = "# Fieldwork\n\n- [ ] Check field notes\n- [ ] Send report\n";
+    private static final String RETURN = "Return to base\nCheck supplies\n";
     // Dagsverk, Studio, Research, Journal and Meetings, plus Workshop, Checklist, day, week and event.
     private static final int PUBLISHED = 10;
     private static final int LIBRARY = 2 + PUBLISHED + 1; // Original fixtures and the peer's mixed notebook.
@@ -144,7 +145,7 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("resume", "compatible", "repeated").contains(args[0])) {
+        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
             resume(peer, original, key, exchange, other, args[0]);
             return;
@@ -258,7 +259,7 @@ public final class DesktopWorkerProbe {
 
             // Keep a genuinely unconfirmed operation beside the unresolved layout conflict for a backup.
             var pending = store.transaction(OWNER, () -> VaultCollection.id(vault.put(
-                    FOLDER.resolve("Return.md"), null, true, "Return to base\n".getBytes(UTF_8))));
+                    FOLDER.resolve("Return.md"), null, true, RETURN.getBytes(UTF_8))));
             var generation = peer.root().generation();
             exchange.lose = true;
             schedule.execute(schedule.claim(OWNER).orElseThrow());
@@ -292,8 +293,12 @@ public final class DesktopWorkerProbe {
             var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
             var schedule = new RemarkableSchedule(store, limits, key, exchange);
             Runnable passes = () -> reconcile(store, limits, binding, schedule);
-            if (stage.equals("repeated")) {
-                repeatedEnd(store, vault, work, peer, exchange, passes);
+            if (stage.equals("ambiguous")) {
+                String original = "# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n";
+                ambiguousEdit(store, vault, work, peer, exchange, passes, "Workshop.md", original,
+                        original + "Meet at the hut 🐦\n", original.replace("Meet", "Stay"));
+                ambiguousEdit(store, vault, work, peer, exchange, passes, "Return.md", RETURN,
+                        "Check supplies\nReturn to base\n", "Check supplies\nCheck supplies\n");
                 return;
             }
             if (stage.equals("compatible")) {
@@ -372,27 +377,27 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS a compatible peer revision resumed just this notebook with both independent edits");
     }
 
-    private static void repeatedEnd(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
-            CloudProbe.Writer exchange, Runnable passes) throws Exception {
-        var path = FOLDER.resolve("Workshop.md");
+    private static void ambiguousEdit(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, String name, String original, String localText,
+            String peerText) throws Exception {
+        var path = FOLDER.resolve(name);
         var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(path)));
         var before = work.plan(OWNER).known().get(local);
         var identity = new RemarkableSource.Identity(OWNER, local, before.remote());
-        String original = "# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n";
-        byte[] ours = (original + "Meet at the hut 🐦\n").getBytes(UTF_8);
+        byte[] ours = localText.getBytes(UTF_8);
         store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, ours));
-        WorkerProbe.peerEdit(peer, identity, original, original.replace("Meet", "Stay"));
+        WorkerProbe.peerEdit(peer, identity, original, peerText);
         var updated = RemarkableLibrary.open(peer);
         passes.run();
         var held = work.plan(OWNER).known().get(local);
         check(held.conflict() && "STRUCTURE".equals(held.problem()) && !held.pending()
                 && before.revision().equals(held.revision()) && before.acceptedTag().equals(held.acceptedTag())
                 && updated.metadata(before.remote()).revision().equals(held.problemRevision()),
-                "Ambiguous repetition lost the conflict or the original baseline");
+                "Ambiguous paragraph change lost the conflict or the original baseline");
         check(exchange.uploads == 0 && exchange.mutations == 0 && updated.root().equals(peer.root())
                 && Arrays.equals(ours, store.transaction(OWNER, () -> vault.read(vault.get(local)))),
-                "An automatic merge guessed which copy to edit");
-        System.out.println("PASS repeated ending retained both versions without upload or replay");
+                "An automatic merge guessed the edited paragraph");
+        System.out.println("PASS " + name + " retained both versions without upload or replay");
     }
 
     /** Only the peer's own synthetic v6 input. Never change an unreadable cloud page. */

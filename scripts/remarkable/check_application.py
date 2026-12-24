@@ -340,9 +340,9 @@ def exercise():
                                 and item['name'] in ('Workshop', 'Workshop.md') for item in issues),
                             'Missing document-specific format warning')
                 desktop(format_check=True, compatible=compatible)
-        worker('repeated', fresh)
+        worker('ambiguous', fresh)
         with server(fresh, destination=True):
-            desktop(repeated=True)
+            desktop(ambiguous=True)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -459,7 +459,8 @@ def main():
         captures = ['remarkable-index.png', 'remarkable-scope.png']
         if args.instance_restore:
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
-            captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png', 'repeated-end.png'])
+            captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',
+                             'repeated-end.png', 'reordered.png'])
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])

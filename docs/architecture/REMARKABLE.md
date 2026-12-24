@@ -265,6 +265,9 @@ lines, then reopens the proposal and checks the complete mapping.
 - No visible change produces no proposal. A new empty projection, a
   split, a join, other changes to multiple existing paragraphs and
   an edit across inline formatting or deletion records require review.
+  Check local paragraph changes against the last accepted version as
+  well as the current page before publishing. A concurrent tablet edit
+  can match one half of a local swap and hide the change of order.
 - The source is bounded to 4 MiB on either side. The reader limits
   above still apply, including deleted IDs. An unknown record version
   on an edited page or exhaustion of its 255 author slots blocks insertion.

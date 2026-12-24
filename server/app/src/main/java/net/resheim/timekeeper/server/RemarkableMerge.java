@@ -141,7 +141,11 @@ final class RemarkableMerge {
                 }
             }
             var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation);
-            if (candidate.isPresent() && touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
+            if (candidate.isPresent()) {
+                // A peer can match one part of a local swap, making the remaining change look like a single edit.
+                if (localAdded == 0 && !prior.equals(theirs)) RemarkableTextEdit.editedPage(note, prior, ours);
+                if (touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
+            }
             var inbound = Arrays.equals(merged, local) ? null : merged;
             boolean remember = !Arrays.equals(merged, original) || !sameMembers(retained, remote);
             return new Result(Issue.NONE, inbound, candidate.orElse(null), remember);
