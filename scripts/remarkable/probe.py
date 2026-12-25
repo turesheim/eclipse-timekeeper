@@ -1,6 +1,7 @@
 """Offline #827 experiment. Only synthetic inputs, no device or cloud writes."""
 
 import argparse
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
@@ -51,6 +52,37 @@ def mixed_scene(text):
     return encode(blocks)
 
 
+def pen_edits(directory, original):
+    """Simulate one blue arrow. Model a move as deleting the added stroke and drawing it elsewhere."""
+    blocks = list(rm.read_blocks(BytesIO(original)))
+    pen, = (b for b in blocks if isinstance(b, rm.SceneLineItemBlock))
+    arrow = [(0, 0), (3, 23), (2, 49), (0, 79), (-25, 54), (0, 79), (27, 55)]
+
+    def mark(counter, left, x, y):
+        points = [scene.Point(x + dx, y + dy, 20, 45, 24, 128) for dx, dy in arrow]
+        stroke = replace(pen.item.value, points=points, color=scene.PenColor.BLUE)
+        item = rm.CrdtSequenceItem(rm.CrdtId(1, counter), left, rm.CrdtId(0, 0), 0, stroke)
+        return rm.SceneLineItemBlock(pen.parent_id, item)
+
+    def erased(block):
+        return replace(block, item=replace(block.item, deleted_length=1, value=None))
+
+    first = mark(800, blocks[-1].item.item_id, -70, 575)
+    second = mark(801, first.item.item_id, -240, 825)
+    for stage, history, live in [('added', [first], first), ('moved', [erased(first), second], second),
+                                 ('erased', [erased(first), erased(second)], None)]:
+        page = encode([*blocks, *history])
+        if not page.startswith(original):
+            raise ValueError('A pen edit changed an existing record')
+        tree = rm.read_tree(BytesIO(page))
+        lines = [item for item in tree.walk() if isinstance(item, scene.Line)]
+        expected = [pen.item.value] + ([live.item.value] if live else [])
+        if lines != expected:
+            raise ValueError('Unexpected live strokes after a pen edit')
+        (directory / f'pen-{stage}.rm').write_bytes(page)
+    print('PASS synthetic pen addition, movement and erasure with original scene records intact')
+
+
 def check_scene(data, expected):
     tree = rm.read_tree(BytesIO(data))
     stroke, = (item for item in tree.walk() if isinstance(item, scene.Line))
@@ -80,6 +112,7 @@ def run(directory, images):
         data = add_images(data)
         (directory / "typed.md").write_bytes((FRONTMATTER + text).encode())
     (directory / "original.rm").write_bytes(data)
+    pen_edits(directory, data)
     expected = text
     for number, word in enumerate(("Midtre", "Tredje"), 1):
         blocks = check_scene(data, expected)

@@ -290,6 +290,15 @@ The [comparison contract](../architecture/REMARKABLE.md#comparing-exports)
 describes what is checked. A passing comparison cannot establish that
 the tablet accepted an import or that ink stayed aligned after reflow.
 
+For a [handwriting-only notebook](REMARKABLE-DEVICE.md#compare-a-separate-handwriting-only-notebook),
+use `--ink-only` without Markdown options. The baseline must render at
+least one visible stroke. Typed text or a placed image in any export
+blocks this comparison. The checker reports visible strokes and native
+records separately. Only unchanged notebook members pass. Changed
+members require review, even when erasure restores the original preview.
+The rehearsal with `--exports` checks those cases in temporary storage.
+The two import candidates stay the same.
+
 ### Test edits on a mixed page
 
 The rehearsal with `--exports` also checks two offline edits using the
@@ -550,6 +559,23 @@ It verifies one new notebook with the reserved ID, the original note
 validator and the exact repaired image bytes. Desktop must clear just
 that warning.
 
+### Follow a pen mark through three restarts
+
+The same disposable peer edits the restored `Ink and images` notebook
+in three steps. It adds a blue arrow, moves it above the table, then
+erases it. The fixture models movement with a deletion record and
+a new stroke. The original check mark, text and image records stay
+byte for byte intact. This is one synthetic history. Check the format
+and editability of real tablet pen operations separately under #827.
+
+After each edit the test runs two worker passes, restarts Desktop
+and checks the stored native page, all other archive members, the
+previous PNG and the new preview link. Only the peer may upload.
+With the two placed images, all pixel changes must stay within the
+expected arrow position. Erasure must reproduce the original PNG.
+The browser independently checks the stored Markdown and decodes
+every displayed pixel.
+
 ### Desktop evidence
 
 The full Desktop rehearsal writes these synthetic screenshots.
@@ -560,6 +586,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
 | Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png` |
+| Desktop with `--instance-restore` | 1440 × 1550 px | `pen-added.png`, `pen-moved.png`, `pen-erased.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces

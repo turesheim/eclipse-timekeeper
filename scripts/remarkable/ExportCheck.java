@@ -97,7 +97,7 @@ public final class ExportCheck {
         }
     }
 
-    private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after) throws IOException {
+    private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after, boolean inkOnly) throws IOException {
         int changedScenes = 0, changedPanels = 0, panels = 0;
         var ink = new Counts();
         var declarations = new Counts();
@@ -115,7 +115,7 @@ public final class ExportCheck {
             remaining.remove(name);
             var oldScene = new Scene(before.member(name));
             var newScene = new Scene(after.member(name));
-            if (!oldScene.retainedBy(newScene)) changedScenes++;
+            if (inkOnly ? !before.member(name).equals(after.member(name)) : !oldScene.retainedBy(newScene)) changedScenes++;
             ink.compare(oldScene.ofType(5), newScene.ofType(5));
             declarations.compare(oldScene.ofType(14), newScene.ofType(14));
             items.compare(oldScene.ofType(15), newScene.ofType(15));
@@ -145,6 +145,30 @@ public final class ExportCheck {
         return extra == 0 && changedPanels == 0 && changedScenes == 0 && remaining.isEmpty();
     }
 
+    private static int visibleStrokes(RemarkableNotebook notebook) throws IOException {
+        require(!RemarkableText.read(notebook).hasText());
+        require(notebook.pages().stream().allMatch(page -> page.placements().isEmpty()));
+        return RemarkablePanels.render(notebook).links().stream().mapToInt(RemarkablePanels.Link::strokes).sum();
+    }
+
+    /** With no text projection, every changed scene byte needs review, even if the visible ink is identical. */
+    private static boolean ink(JsonNode paths, RemarkableNotebook before) throws IOException {
+        int strokes = visibleStrokes(before);
+        require(strokes > 0);
+        boolean stable = true;
+        for (int index = 1; index < paths.size(); index++) {
+            stage = "ink and notebook identity at step " + index;
+            var after = RemarkableNotebook.read(Path.of(paths.get(index).textValue()));
+            require(before.document().equals(after.document()) && after.pages().size() >= before.pages().size());
+            int current = visibleStrokes(after);
+            System.out.printf("Step %d. Visible strokes before %d. After %d.%n", index, strokes, current);
+            stable &= comparePages(before, after, true);
+            strokes = current;
+            before = after;
+        }
+        return stable;
+    }
+
     private static boolean check(JsonNode input) throws IOException {
         var paths = input.path("exports");
         require(paths.isArray() && paths.size() >= 2 && paths.size() <= 16);
@@ -153,6 +177,11 @@ public final class ExportCheck {
             require(steps.isArray() && steps.size() == paths.size() - 1 && !input.hasNonNull("expect"));
         stage = "initial notebook and source";
         var before = RemarkableNotebook.read(Path.of(paths.get(0).textValue()));
+        if (input.path("inkOnly").asBoolean()) {
+            stage = "initial ink-only notebook";
+            require(!input.hasNonNull("source") && !input.hasNonNull("expect") && !steps.isArray());
+            return ink(paths, before);
+        }
         var note = new RemarkableSource.Identity("export-check", UUID.randomUUID(), before.document());
         var text = RemarkableText.read(before);
         var source = input.hasNonNull("source") ? markdown(input.get("source")) : text.initialSource(note).orElseThrow();
@@ -178,7 +207,7 @@ public final class ExportCheck {
             System.out.printf("Step %d. Original anchors %d. Current anchors %d. Text %s. Repeat read unchanged.%n",
                     index, baseline.spans().size(), rebound.spans().size(), update.isPresent() ? "edited" : "unchanged");
             stage = "page order, native records and previews at step " + index;
-            stable &= comparePages(before, after);
+            stable &= comparePages(before, after, false);
             before = after;
             text = reader;
             baseline = rebound;
@@ -193,11 +222,15 @@ public final class ExportCheck {
 
     public static void main(String[] args) {
         try {
-            if (!check(JsonValues.MAPPER.readTree(System.in))) {
-                System.err.println("REVIEW changes outside the mapped text. Keep every original.");
+            var input = JsonValues.MAPPER.readTree(System.in);
+            boolean ink = input.path("inkOnly").asBoolean();
+            if (!check(input)) {
+                System.err.println(ink ? "REVIEW changes in the ink-only notebook. Keep every original."
+                        : "REVIEW changes outside the mapped text. Keep every original.");
                 System.exit(2);
             }
-            System.out.println("PASS mapped readback. This does not verify tablet layout or authorize publication.");
+            System.out.println(ink ? "PASS unchanged ink-only notebook. This does not verify tablet editability."
+                    : "PASS mapped readback. This does not verify tablet layout or authorize publication.");
         } catch (IOException | RuntimeException failure) {
             System.err.println("BLOCKED checking " + stage + ". Keep every original.");
             System.exit(1);

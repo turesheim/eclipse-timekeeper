@@ -427,6 +427,31 @@ the final-only comparison. With `--expect-step` the comparison stopped
 at step 3. Replacing the last export with the earlier 11-paragraph
 version also failed because the native deletion was missing.
 
+## Pen edits on 24 December 2026
+
+The [ink-only comparison](../development/REMARKABLE-DEVICE.md#compare-a-separate-handwriting-only-notebook)
+read five synthetic v6 exports with the packaged server from `6ef82739`.
+The pinned experimental rmscene reader generated the pen records.
+Addition, movement, erasure of the new mark, and erasure of the original
+left 2, 2, 1 and 0 visible strokes from a starting count of 1. The
+original and fourth previews were identical. The comparison still
+required review because their deletion histories differed. An unchanged
+page passed. A blank baseline and a mixed page were rejected.
+
+The [Desktop rehearsal](../development/REMARKABLE-RIG.md#follow-a-pen-mark-through-three-restarts)
+used the same H2 distribution, rmfakecloud v0.0.34, JDK 21 and Chromium
+156.0.8078.4. After an encrypted instance restore, a separate test client
+added, moved and erased a blue arrow in a mixed notebook. Each step
+changed the cloud root once. Two worker passes imported the exact page
+without uploading. The previous PNG was still available. The original
+check mark, authored text, placed images and their binaries survived.
+
+The changed pixels stayed inside the expected arrow area on both
+updates. Erasure restored the original PNG bytes. Desktop reopened the
+note after each worker run and checked the Markdown and every pixel.
+The synthetic move uses a new stroke and a deletion record. Real pen
+gestures, firmware behavior and delivery to a tablet remain untested.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
