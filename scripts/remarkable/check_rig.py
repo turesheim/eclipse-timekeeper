@@ -47,7 +47,8 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat the disposable worker scenario on PostgreSQL')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Recover a fresh synthetic Desktop instance')
-    parser.add_argument('--evidence', type=Path, help='Include the application and its Chromium UI with synthetic evidence')
+    parser.add_argument('--evidence', type=Path, help='Include the application and its Desktop UI with synthetic evidence')
+    parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     args = parser.parse_args()
     check_desktop(parser, args)
     # Keep the socket path below the Linux sockaddr_un limit even on long CI workspace paths.
@@ -84,7 +85,7 @@ def main():
             if args.application or args.evidence:
                 app = [sys.executable, '-B', HERE / 'check_application.py', '--distribution', args.distribution]
                 if args.evidence:
-                    app.extend(['--evidence', args.evidence, *sample])
+                    app.extend(['--evidence', args.evidence, '--browser', args.browser or 'chromium', *sample])
                 if args.postgres_desktop:
                     app.extend(['--postgres', args.postgres])
                 if args.instance_restore:
