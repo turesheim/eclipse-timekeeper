@@ -1,0 +1,116 @@
+# Check a reMarkable connection in Desktop
+
+**Document transfers are off.** On a server with the connection test
+enabled, you can pair an account, check the cloud index and save a
+selection. These actions leave your notes and attachments in place.
+A successful check shows what the cloud reported at that time. It
+cannot tell you whether an offline tablet has received an edit.
+
+Use a disposable reMarkable account linked to a test tablet. This
+unofficial connection gives Dagsverk access at the account level.
+Dagsverk enforces your selection. Choosing a single folder does
+not restrict the credential to that folder.
+
+## Pair and check
+
+1. Sign in to Dagsverk at its HTTPS address with an account that can
+   make changes. Open **My Account → reMarkable**. If pairing is off,
+   a server administrator can [enable the connection test](../operations/SERVER.md#optional-remarkable-compatibility-testing).
+2. Choose **Get a one-time code**. Sign in on reMarkable's own site
+   with the account shown under **Settings → General → Account** on the
+   test tablet. If the site cannot identify the account, check that
+   address before continuing.
+3. Return to Dagsverk. Enter only the eight-character **One-time code**
+   and choose **Pair account**. Keep passwords, codes and tokens out of
+   screenshots and support requests.
+4. Choose **Check connection**. Look for the time of the last successful
+   check and the number of items in the account index. The count can
+   include folders and items outside your selection. No notebook content
+   is downloaded by this check.
+
+Dagsverk sends the browser client type `browser-chrome` even if you use
+Safari. You do not need to run a desktop app, enable Developer Mode or
+register a Connect application. Pairing does not add Dagsverk to the
+tablet's Integrations menu or establish eligibility for Connect features.
+
+The server encrypts the reusable device credential for your Dagsverk
+account. **Disconnect** removes that credential from Dagsverk and leaves
+both collections intact. It does not revoke a client at reMarkable.
+Provider-side revocation has not been verified.
+
+## Choose notes and folders
+
+After pairing, open **Choose notes and folders** under the connection,
+or use **reMarkable selection** in Notes. Select a note or a folder
+and choose **Save selection**. You can review these choices even though
+automatic transfers are disabled.
+
+| What you want | What to do |
+| --- | --- |
+| Include a folder and future notes inside it | Select the folder. Its descendants show **Included by folder**. |
+| Leave out a note inside a selected folder | Clear the note's checkbox. It now shows **Excluded**. |
+| Keep an inherited note selected after moving it | Choose **Keep on move** to give it its own rule. |
+| Follow the parent folder again | Choose **Clear rule**. The closest remaining rule applies. |
+| Suspend the whole selection without losing the rules | Choose **Pause this selection and keep its rules**, then save. |
+
+A move changes what a note inherits. Direct rules follow the item through
+a rename or move. Clearing a selection does not delete either copy.
+Referenced images are dependencies of a note. They do not select every
+file in the attachments folder.
+
+## Troubleshooting
+
+- **Sign-in returns to the login page.** On a forwarded HTTP port,
+  Dagsverk can accept your API token even if the browser drops the
+  secure session cookie. Open Dagsverk over trusted HTTPS and select
+  **Existing API token** again. This [sign-in problem](../operations/ACCOUNTS.md#browser-sessions-and-account-management)
+  happens before reMarkable pairing. Use the Dagsverk token only for
+  sign-in and a code from reMarkable only for pairing.
+- **The code expired or the request was interrupted.** Refresh the
+  connection status first. If you still need to pair, get a new code.
+- **Reconnect required.** Pair again with the same reMarkable account
+  and check the connection. Its saved rules belong to that account.
+  A different account has its own selection.
+- **The selection changed while you were editing.** Review the draft
+  before choosing **Reload selection**. Reapply your changes to the
+  latest list.
+- **Sync unavailable on this server.** This is expected during the
+  read-only test. It does not mean the account has lost its connection.
+
+## If you have test data to recover
+
+The [isolated rehearsal](../development/REMARKABLE-RIG.md) uses synthetic
+notebooks. Its background worker copies selected notes and required
+images under a dedicated Dagsverk folder and checks for independent edits.
+Ordinary saves need no manual approval. A missing or deleted notebook
+stops the affected update and leaves the other copy intact.
+
+Markdown remains the text source. The worker maps editable paragraphs
+to their native text and keeps the note's private header in Dagsverk.
+Edit the source of a table or supported flowchart in Dagsverk. A pen
+mark on its picture is an annotation. A preview shows only supported
+ink and images. Keep the native notebook for its editable objects,
+including strokes and placements.
+
+For a held note, choose **Compare** to inspect the common, local and
+cloud versions. Open an affected page to check moved or missing images.
+Download the original notebooks if the previews are incomplete. When
+text can be reconciled safely, select a version or combine the paragraphs.
+If the versions change, compare them again before applying your draft.
+**Keep both and stop syncing this note** saves a separate `.rmdoc` beside
+the Markdown and removes the note from the selection.
+
+Use an [account archive](ACCOUNT-DATA.md) to preserve native files,
+source maps and unresolved changes. A Notes-only ZIP omits private
+recovery data. After account import, a new account export lets you
+retrieve the retained files. After a full instance restore, pair again
+and review the paused selection.
+
+## What has been tested
+
+Two Paper Pro exports from software 3.30.0.115 were read offline. The
+[verification record](../verification/REMARKABLE-CLOUD.md) separates those
+results from the disposable service tests. Live pairing with a linked
+test account, reopening edits on a physical tablet and the applicable
+Connect requirements remain unverified. No firmware and account
+combination is approved for automatic publishing.

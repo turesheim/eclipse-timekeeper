@@ -66,6 +66,12 @@ under `assets/task attachments/<attachment-id>.bin`; their original filenames an
 remain in the task attachment records. Their JSON records and CSV entries
 reference these files instead of embedding binary content.
 
+If you have private [reMarkable recovery data](REMARKABLE.md#if-you-have-test-data-to-recover),
+the account archive also retains it under `vault/remarkable/`. This can
+include native notebooks, Markdown, source maps and unresolved versions.
+Keep the ZIP private. Account import preserves these files for a later
+export without installing a paired device credential or starting transfers.
+
 The `journalFiles` index in `archive.json` records each separate file's path,
 byte length and SHA-256 checksum. Restore verifies every indexed file and rejects
 missing, altered, duplicate or unexpected entries. Files are read one at a time
