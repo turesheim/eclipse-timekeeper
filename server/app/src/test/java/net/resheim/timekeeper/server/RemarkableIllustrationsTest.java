@@ -19,6 +19,8 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 class RemarkableIllustrationsTest {
     private static final String TABLE = "| Dag | Antall |\r\n| --- | ---: |\r\n| Søn | 2 |";
     private static final String DIAGRAM = "```mermaid\r\nflowchart LR\r\nA[Draft] --> B[Review] --> C[Ready]\r\n```";
@@ -194,6 +196,78 @@ class RemarkableIllustrationsTest {
         var revised = result.graphics().proposal().figures();
         assertNotEquals(figures.getFirst().imageHash(), revised.getFirst().imageHash());
         assertEquals(figures.getLast(), revised.getLast());
+    }
+
+    @Test void appendToLongScrollingTextBeforeMappedPagesKeepsThePeerHeadingAndTableAnnotation() throws Exception {
+        var header = "\ufeff---\r\nprivate: true\r\n---\r\n";
+        var text = header + "# Journey\r\n" + "- [[Rute]] blåbær 🫐  \r\n".repeat(2100)
+                + "\r\n" + TABLE + "\r\n\r\n" + DIAGRAM + "\r\n";
+        var source = text.getBytes(UTF_8);
+        var proposal = propose(source);
+        var book = proposal.notebook();
+        var copy = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, proposal.figures()).open();
+        var annotated = RemarkableNotebookTest.annotate(book, proposal.figures().getFirst().page());
+        var peer = text.replace("# Journey", "# Fjord");
+        var remote = RemarkableTextEdit.propose(annotated, note, source, copy.baseline(), peer.getBytes(UTF_8),
+                UUID.randomUUID()).orElseThrow();
+        var previews = RemarkablePanels.render(remote, proposal.figures());
+        assertEquals(1, previews.links().size());
+        var ending = "Sjekk fjorden 🗺️\r\n\r\nNext\r\n";
+        var local = (text + ending).getBytes(UTF_8);
+        var expected = (peer + ending).getBytes(UTF_8);
+        var merged = RemarkableMerge.compare(note, copy, local, remote, UUID.randomUUID(), previews);
+        assertEquals(RemarkableMerge.Issue.NONE, merged.issue());
+        assertArrayEquals(previews.append(expected), merged.localEdit());
+        assertEquals(proposal.figures(), merged.graphics().proposal().figures());
+        var written = merged.cloudEdit();
+        assertEquals(remote.pages(), written.pages());
+        for (var name : remote.memberNames())
+            if (!name.equals(book.document() + "/" + page + ".rm")) assertEquals(remote.member(name), written.member(name));
+        var saved = RemarkableCopy.prepare(note, merged.localEdit(), written, previews, proposal.figures()).open();
+        assertEquals(copy.baseline().spans().getLast().anchor(),
+                saved.baseline().spans().get(copy.baseline().spans().size() - 1).anchor());
+        var again = RemarkableMerge.compare(note, saved, saved.source(), written, UUID.randomUUID(), previews);
+        assertEquals(RemarkableMerge.Issue.NONE, again.issue());
+        assertFalse(again.remember());
+        assertNull(again.localEdit());
+        assertNull(again.cloudEdit());
+    }
+
+    @Test void appendingProseRequiresAllLaterPagesToBeMappedAndTheFinalTableToBeIntact() throws Exception {
+        var source = TABLE.getBytes(UTF_8);
+        var proposal = propose(source);
+        var book = proposal.notebook();
+        var copy = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, proposal.figures()).open();
+        var unmapped = RemarkableCopy.prepare(note, source, book).open();
+        var local = (TABLE + "\r\n\r\nSummary").getBytes(UTF_8);
+        var added = RemarkableMerge.compare(note, copy, local, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.NONE, added.issue());
+        assertArrayEquals(local, RemarkableText.read(added.cloudEdit()).patch(note, source, copy.baseline()).orElseThrow());
+        var unknown = RemarkableMerge.compare(note, unmapped, local, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.STRUCTURE, unknown.issue());
+        assertNull(unknown.cloudEdit());
+        var trailing = RemarkableMerge.compare(note, copy, local, extraPage(book), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.STRUCTURE, trailing.issue());
+        assertNull(trailing.cloudEdit());
+        var expanded = (TABLE + "\r\n| Ny | 3 |").getBytes(UTF_8);
+        var unsafe = RemarkableMerge.compare(note, copy, expanded, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.LAYOUT, unsafe.issue());
+        assertNull(unsafe.cloudEdit());
+    }
+
+    private RemarkableNotebook extraPage(RemarkableNotebook book) throws IOException {
+        // A new blank page after the table could be where the owner intended to continue writing.
+        var files = new HashMap<String, byte[]>();
+        for (var name : book.memberNames()) files.put(name, RemarkableReview.bytes(book.member(name)));
+        var manifest = book.document() + ".content";
+        var content = (ObjectNode) JsonValues.MAPPER.readTree(files.get(manifest));
+        var extra = UUID.randomUUID();
+        content.put("pageCount", 3).withArray("/cPages/pages").addObject().put("id", extra.toString())
+                .putObject("idx").put("value", "bc");
+        files.put(manifest, JsonValues.MAPPER.writeValueAsBytes(content));
+        files.put(book.document() + ".pagedata", "Blank\nBlank\nBlank\n".getBytes(UTF_8));
+        files.put(book.document() + "/" + extra + ".rm", RemarkableNewNotebook.blank(author));
+        return RemarkableNotebook.assemble(files);
     }
 
     @Test void insertingWithinOrExtendingATableOrHidingItsSourceRequiresReview() throws Exception {

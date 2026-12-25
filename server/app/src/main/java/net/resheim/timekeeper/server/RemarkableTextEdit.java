@@ -41,6 +41,11 @@ final class RemarkableTextEdit {
 
     static Optional<RemarkableNotebook> propose(RemarkableNotebook book, Identity note, byte[] original,
             Baseline baseline, byte[] revised, UUID operation) throws IOException {
+        return propose(book, note, original, baseline, revised, operation, List.of());
+    }
+
+    static Optional<RemarkableNotebook> propose(RemarkableNotebook book, Identity note, byte[] original,
+            Baseline baseline, byte[] revised, UUID operation, List<RemarkableIllustrations.Figure> figures) throws IOException {
         if (original.length > MAX_SOURCE_BYTES || revised.length > MAX_SOURCE_BYTES || baseline.spans().size() > 65_536)
             throw new Conflict(note, "text edit exceeds the supported size");
         var previous = RemarkableText.read(book);
@@ -59,7 +64,7 @@ final class RemarkableTextEdit {
                 : added < 0 ? RemarkableSource.localDeletion(note, before, after) : -1;
         boolean append = at == before.size();
         UUID changed = at >= 0 ? before.get(at - 1).anchor().page() : editedPage(note, before, after);
-        if (append && !book.pages().getLast().id().equals(changed))
+        if (append && !lastTextPage(book, changed, figures))
             throw new Conflict(note, "ambiguous append");
         if (changed == null) return Optional.empty();
         try {
@@ -90,6 +95,16 @@ final class RemarkableTextEdit {
         } catch (BufferUnderflowException | IllegalArgumentException | IOException failure) {
             throw new Conflict(note, "unsupported native text edit");
         }
+    }
+
+    /** Only the saved map identifies trailing illustration pages. The merge verifies their full layout before release. */
+    private static boolean lastTextPage(RemarkableNotebook book, UUID changed, List<RemarkableIllustrations.Figure> figures) {
+        var pages = book.pages();
+        if (figures.isEmpty()) return pages.getLast().id().equals(changed);
+        if (pages.size() != figures.size() + 1 || !pages.getFirst().id().equals(changed)) return false;
+        for (int i = 0; i < figures.size(); i++)
+            if (!figures.get(i).page().equals(pages.get(i + 1).id())) return false;
+        return true;
     }
 
     /** Resolve same-length paragraph lists against the original anchors before accepting an outbound edit. */

@@ -123,19 +123,33 @@ public final class DesktopWorkerProbe {
                 && accepted.entries().entrySet().containsAll(from.entries().entrySet())
                 && book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(original.png())),
                 "Unexpected route publication");
-        var inserted = "# Inspection route\nCheck the trail\n\n![Route](Route.png)".getBytes(UTF_8);
-        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, inserted));
+        String inserted = "# Inspection route\nCheck the trail\n\n![Route](Route.png)";
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, inserted.getBytes(UTF_8)));
         reconcile(store, limits, binding, schedule);
         var shifted = RemarkableLibrary.open(peer);
         var latest = shifted.download(remote, shifted.metadata(remote).revision());
-        RemarkableText.read(latest).bind(new RemarkableSource.Identity(OWNER, note, remote), inserted);
+        var identity = new RemarkableSource.Identity(OWNER, note, remote);
+        RemarkableText.read(latest).bind(identity, inserted.getBytes(UTF_8));
         check(shifted.root().generation() == accepted.root().generation() + 1
                 && latest.pages().get(1).equals(book.pages().get(1))
                 && latest.member(placement.member()).equals(book.member(placement.member())), "Route graphic moved");
+        var appended = (inserted + "\n\nRecord the water level.").getBytes(UTF_8);
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, appended));
+        reconcile(store, limits, binding, schedule);
+        var extended = RemarkableLibrary.open(peer);
+        var next = extended.download(remote, extended.metadata(remote).revision());
+        check(extended.root().generation() == shifted.root().generation() + 1
+                && next.pages().equals(latest.pages()) && next.memberNames().equals(latest.memberNames()),
+                "Expected one append before the mapped Route graphic");
+        RemarkableText.read(next).bind(identity, appended);
+        for (var name : latest.memberNames())
+            if (!name.equals(remote + "/" + latest.pages().getFirst().id() + ".rm"))
+                check(next.member(name).equals(latest.member(name)), "Append changed another native member");
+        System.out.println("PASS appended prose before a linked picture without changing its placement or publishing twice");
         store.transaction(OWNER, () -> vault.put(route, vault.tag(vault.get(route)), false, resized.png()));
         reconcile(store, limits, binding, schedule);
         var held = work.plan(OWNER).known().get(note);
-        check(held.conflict() && "LAYOUT".equals(held.problem()) && shifted.root().equals(peer.root()),
+        check(held.conflict() && "LAYOUT".equals(held.problem()) && extended.root().equals(peer.root()),
                 "Resized image did not preserve both inputs");
         System.out.println("PASS image placement retained and layout conflict ready for Desktop");
     }
