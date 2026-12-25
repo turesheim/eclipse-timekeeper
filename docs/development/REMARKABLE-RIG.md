@@ -292,6 +292,24 @@ account isolation and selection validators. Two server restarts exercise
 credential reuse, disconnect, re-pairing and a changed key. No browser or
 running user service is required.
 
+The disposable rehearsal also restarts rmfakecloud once with a new
+signing key. Dagsverk keeps its encryption key and its database. The
+provider must reject the previously working device credential, and
+Dagsverk must ask the owner to reconnect. A fresh code should reopen
+the same two-entry library with the original selection still paused.
+This is a separate check from losing the Dagsverk encryption key.
+
+Only `check_rig.py` controls this restart. A private Unix socket connects
+the application test to its parent process for one acknowledgement.
+Both the key and the provider data stay in the temporary home. The
+installed service and its credentials are outside this test.
+
+Key rotation invalidates all clients of the temporary provider. It
+cannot verify individual device revocation. The pinned release's
+[logout handler](https://github.com/ddvk/rmfakecloud/blob/v0.0.34/internal/app/handlers.go#L119-L128)
+returns success without recording a revoked device. A Dagsverk
+disconnect removes the local credential only.
+
 For the full Desktop check use `--evidence` with a **new** directory.
 It includes the application test. Use Node 24, the locked web dependencies
 and the matching Playwright browser with its Linux system libraries. Install
@@ -491,6 +509,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 
 | Client | Viewport | Files |
 | --- | --- | --- |
+| Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
 | Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png` |
