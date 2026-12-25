@@ -165,7 +165,8 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release").contains(args[0])) {
+        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release",
+                "withdraw", "return").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
             resume(peer, original, key, exchange, other, args[0]);
             return;
@@ -313,6 +314,10 @@ public final class DesktopWorkerProbe {
             var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
             var schedule = new RemarkableSchedule(store, limits, key, exchange);
             Runnable passes = () -> reconcile(store, limits, binding, schedule);
+            if (stage.equals("withdraw") || stage.equals("return")) {
+                localMove(store, vault, work, peer, exchange, passes, stage.equals("return"));
+                return;
+            }
             if (stage.equals("hold") || stage.equals("release")) {
                 excludedPeer(store, vault, work, peer, exchange, passes, stage.equals("release"));
                 return;
@@ -638,6 +643,61 @@ public final class DesktopWorkerProbe {
                 "The worker moved the excluded notebook or lost the queued rename");
         System.out.println(returning ? "PASS published the folder rename once after the peer returned Wind"
                 : "PASS held the folder rename without touching the newly arrived excluded notebook");
+    }
+
+    /** A local move between uploading the index and committing it must still stop the rename. */
+    private static void localMove(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, boolean returning) {
+        var quay = FOLDER.resolve("Quay");
+        var port = FOLDER.resolve("Port");
+        var outside = FOLDER.resolve("Coast").resolve("Compass.md");
+        var inside = port.resolve("Compass.md");
+        var source = "Follow the shore".getBytes(UTF_8);
+        if (!returning) {
+            store.transaction(OWNER, () -> vault.put(quay.resolve("Compass.md"), null, true, source));
+            passes.run();
+        }
+        var folder = store.transaction(OWNER, () -> VaultCollection.id(vault.get(returning ? port : quay)));
+        var note = store.transaction(OWNER, () -> VaultCollection.id(vault.get(returning ? outside : quay.resolve("Compass.md"))));
+        var known = work.plan(OWNER).known();
+        var remote = known.get(folder).remote();
+        var book = known.get(note).remote();
+        var before = RemarkableLibrary.open(peer);
+        int writes = exchange.mutations;
+        check("Quay".equals(before.metadata(remote).name()) && remote.toString().equals(before.metadata(book).parent()),
+                "Expected Compass under the original cloud folder");
+        if (returning) {
+            check("EXCLUDED_CHILD".equals(known.get(folder).problem()), "Missing held rename after restart");
+            store.transaction(OWNER, () -> vault.move(vault.get(outside), inside, vault.tag(vault.get(outside))));
+        } else {
+            store.transaction(OWNER, () -> vault.move(vault.get(quay), port, vault.tag(vault.get(quay))));
+            exchange.afterRootUpload = () -> {
+                exchange.afterRootUpload = () -> {};
+                store.transaction(OWNER, () -> vault.move(vault.get(inside), outside, vault.tag(vault.get(inside))));
+            };
+        }
+        passes.run();
+        var current = work.plan(OWNER);
+        var item = current.known().get(folder);
+        var after = RemarkableLibrary.open(peer);
+        check((returning ? item.problem() == null : "EXCLUDED_CHILD".equals(item.problem()))
+                && !item.pending() && remote.equals(item.remote()) && book.equals(current.known().get(note).remote())
+                && current.items().stream().anyMatch(entry -> note.equals(entry.local())) == returning
+                && (returning ? "Port" : "Quay").equals(after.metadata(remote).name())
+                && exchange.mutations == writes + (returning ? 1 : 0)
+                && after.root().generation() == before.root().generation() + (returning ? 1 : 0)
+                && after.entries().keySet().equals(before.entries().keySet())
+                && after.entries().entrySet().stream().allMatch(entry -> returning && remote.toString().equals(entry.getKey())
+                        || entry.getValue().equals(before.entries().get(entry.getKey()))),
+                "A local move during staging lost the rename or changed the wrong cloud entry");
+        store.transaction(OWNER, () -> {
+            var entry = vault.get(returning ? inside : outside);
+            check(note.equals(VaultCollection.id(entry)) && Arrays.equals(source, vault.read(entry)),
+                    "The local note changed during the move");
+            return null;
+        });
+        System.out.println(returning ? "PASS published once after the same note returned to the selection"
+                : "PASS local move out of selection stopped the staged cloud rename");
     }
 
     /** Only for the one generated Route image. Keep the PNG even when the peer deletes its placement. */

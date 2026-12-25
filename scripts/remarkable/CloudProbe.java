@@ -214,6 +214,7 @@ public final class CloudProbe {
     /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
     static final class Writer extends Local implements PublicationExchange {
         boolean lose;
+        Runnable afterRootUpload = () -> {};
         Runnable afterAcceptance = () -> {};
         volatile int mutations;
         volatile int uploads;
@@ -234,6 +235,7 @@ public final class CloudProbe {
                 uploads++;
             }
             var result = CloudProbe.send(local.PUT(HttpRequest.BodyPublishers.ofByteArray(original.payload())));
+            if ("root.docSchema".equals(original.filename()) && result.statusCode() / 100 == 2) afterRootUpload.run();
             if (root && result.statusCode() == 200) {
                 afterAcceptance.run();
                 if (lose) throw new IOException("Accepted response discarded");
