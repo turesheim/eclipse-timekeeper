@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -1539,7 +1540,7 @@ class VaultRemarkableWorkerTest {
         f.moveLocal(f.folder, "Filed");
         f.service.puts.clear();
         assertEquals(1, f.run().review());
-        assertEquals("MOVED", f.current().known().get(f.folder).problem());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(f.folder).problem());
         assertEquals("Studio", f.library().metadata(studio).name());
         assertEquals(studio.toString(), f.library().metadata(document).parent());
         assertTrue(f.service.puts.isEmpty());
@@ -1548,6 +1549,156 @@ class VaultRemarkableWorkerTest {
         assertEquals("Filed", f.library().metadata(studio).name());
         assertEquals(document, f.current().known().get(f.note).remote());
         assertEquals(3, f.run().unchanged());
+    }
+
+    @Test void aPeerCanMoveAnExcludedNotebookIntoADifferentBranchBeforeItsRename() {
+        var f = new Fixture(false);
+        var west = f.mkdir("Studio/West");
+        var east = f.mkdir("Studio/East");
+        var shelf = f.mkdir("Studio/East/Shelf");
+        var north = f.mkdir("Studio/North");
+        f.moveLocal(f.note, "Studio/West/Check.md");
+        assertEquals(7, f.run().accepted());
+        var initial = f.current().known();
+        var note = initial.get(f.note).remote();
+        f.select(false, true);
+        f.tabletMove(f.note, shelf, "Keep here");
+        var moved = f.library().metadata(note);
+        f.moveLocal(east, "Studio/Sunrise");
+        f.moveLocal(north, "Studio/Mountain");
+        f.service.puts.clear();
+        f.service.reads.reads.clear();
+        assertEquals(1, f.run().review());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(east).problem());
+        var issue = f.progress().body().path("issues").get(0);
+        assertEquals("EXCLUDED_CHILD", issue.path("reason").asText());
+        assertEquals("Sunrise", issue.path("name").asText());
+        assertTrue(issue.path("folder").asBoolean());
+        assertFalse(issue.path("comparison").asBoolean());
+        assertFalse(issue.toString().contains("Keep here"));
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertTrue(f.service.reads.reads.stream().filter(n -> n != null && n.startsWith(note.toString()))
+                .allMatch(n -> n.equals(note + ".docSchema") || n.equals(note + ".metadata")));
+        assertEquals("East", f.library().metadata(initial.get(east).remote()).name());
+        assertEquals("Mountain", f.library().metadata(initial.get(north).remote()).name());
+        assertEquals(moved, f.library().metadata(note));
+        f.tabletMove(f.note, west, "Back");
+        f.service.puts.clear();
+        assertEquals(0, f.run().review());
+        assertEquals("Sunrise", f.library().metadata(initial.get(east).remote()).name());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals("Back", f.library().metadata(note).name());
+        assertEquals(new VaultPath("Studio/West/Check.md"), f.path(f.note));
+    }
+
+    @Test void anUnchangedExcludedNotebookFollowsItsMovedAncestorInTheCloud() {
+        var f = new Fixture(false);
+        var east = f.mkdir("Studio/East");
+        var shelf = f.mkdir("Studio/Shelf");
+        f.moveLocal(f.note, "Studio/Shelf/Check.md");
+        assertEquals(5, f.run().accepted());
+        var initial = f.current().known();
+        var note = initial.get(f.note).remote();
+        f.select(false, true);
+        f.tabletMove(shelf, east, "Shelf");
+        f.moveLocal(east, "Studio/Sunrise");
+        f.service.puts.clear();
+        f.service.reads.reads.clear();
+        f.run();
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(east).problem());
+        assertTrue(f.service.puts.isEmpty());
+        assertTrue(f.service.reads.reads.stream().noneMatch(n -> n != null && n.startsWith(note.toString())));
+        assertEquals("East", f.library().metadata(initial.get(east).remote()).name());
+        assertEquals(initial.get(east).remote().toString(), f.library().metadata(initial.get(shelf).remote()).parent());
+    }
+
+    @Test void anUnverifiedExclusionHoldsTheRenameAndAHealthyHeaderReleasesIt() {
+        var f = new Fixture(false);
+        var shelf = f.mkdir("Studio/Shelf");
+        assertEquals(4, f.run().accepted());
+        var initial = f.current().known();
+        var note = initial.get(f.note).remote();
+        f.select(false, true);
+        f.tabletMove(f.note, f.folder, "New title");
+        f.moveLocal(shelf, "Studio/Desk");
+        var original = f.service.reads.intercept;
+        f.service.reads.intercept = request -> (note + ".metadata").equals(request.filename())
+                ? new Reply(200, null, new byte[] {1}) : original.apply(request);
+        f.service.puts.clear();
+        assertEquals(1, f.run().review());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(shelf).problem());
+        assertTrue(f.service.puts.isEmpty());
+        f.service.reads.intercept = original;
+        assertEquals(0, f.run().review());
+        assertEquals("Desk", f.library().metadata(initial.get(shelf).remote()).name());
+        assertEquals("New title", f.library().metadata(note).name());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
+    @Test void theNextFolderRenameRechecksAnExcludedPeerAfterTheRootChanged() {
+        var f = new Fixture(false);
+        var first = f.mkdir("Studio/First");
+        var second = f.mkdir("Studio/Second");
+        assertEquals(5, f.run().accepted());
+        var initial = f.current().known();
+        f.select(false, true);
+        f.tabletMove(f.note, f.folder, "New title");
+        f.moveLocal(first, "Studio/First renamed");
+        f.moveLocal(second, "Studio/Second renamed");
+        var read = f.service.reads.intercept;
+        var before = f.service.generation;
+        f.service.reads.intercept = request -> {
+            if (f.service.generation != before) {
+                f.service.reads.intercept = read;
+                int active = f.service.reads.sessions;
+                f.tabletMove(f.note, second, "Now here");
+                f.service.reads.sessions = active;
+            }
+            return read.apply(request);
+        };
+        assertEquals(1, f.run().review());
+        assertEquals(before + 2, f.service.generation);
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(second).problem());
+        var cloud = f.library();
+        assertEquals("First renamed", cloud.metadata(initial.get(first).remote()).name());
+        assertEquals("Second", cloud.metadata(initial.get(second).remote()).name());
+        assertEquals(initial.get(second).remote().toString(), cloud.metadata(initial.get(f.note).remote()).parent());
+    }
+
+    @Test void aPauseDuringAncestryChecksStopsBeforeReadingANewParent() throws Exception {
+        var f = new Fixture(false);
+        var shelf = f.mkdir("Studio/Shelf");
+        assertEquals(4, f.run().accepted());
+        f.select(false, true);
+        var plan = f.current();
+        var studio = plan.known().get(f.folder).remote();
+        var root = plan.known().get(VaultIndex.ROOT).remote();
+        var destination = plan.known().get(shelf).remote();
+        var nested = f.addRemote(destination, "On the tablet", null);
+        var note = plan.known().get(f.note);
+        var library = f.library();
+        var target = new Target(f.owner, plan.account(), f.note, note.remote(), UUID.randomUUID(),
+                library.root(), note.revision());
+        var change = new RemarkableMove(root, Set.of(root, studio, destination, nested), nested, "Keep here", 9876);
+        move(library, target, change).orElseThrow().send(f.independent(target));
+        f.moveLocal(shelf, "Studio/Desk");
+        var normal = f.service.reads.intercept;
+        f.service.reads.intercept = request -> {
+            if ((note.remote() + ".metadata").equals(request.filename())) f.select(true, true);
+            return normal.apply(request);
+        };
+        f.service.reads.reads.clear();
+        f.service.puts.clear();
+        f.run();
+        assertTrue(f.current().items().isEmpty());
+        assertFalse(f.service.reads.reads.contains(nested + ".metadata"));
+        assertTrue(f.service.puts.isEmpty());
+        f.service.reads.intercept = normal;
+        f.select(false, true);
+        assertEquals(1, f.run().review());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(shelf).problem());
+        assertTrue(f.service.reads.reads.contains(nested + ".metadata"));
+        assertTrue(f.service.puts.isEmpty());
     }
 
     @Test void anExcludedNotebookWithALostReceiptProtectsBothParentChainsUntilReadback() {
@@ -1659,7 +1810,7 @@ class VaultRemarkableWorkerTest {
         f.select(false, true);
         f.tabletMove(f.folder, VaultIndex.ROOT, "Changed");
         assertEquals(1, f.run().review());
-        assertEquals("MOVED", f.current().known().get(f.folder).problem());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(f.folder).problem());
         assertEquals(new VaultPath("Studio"), f.path(f.folder));
         assertEquals(new VaultPath("Studio/Local.md"), f.path(f.note));
     }

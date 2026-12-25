@@ -329,7 +329,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, attachment} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
@@ -340,8 +340,8 @@ async function progressFixture(page, {failure, retry, paused, attachment} = {}) 
   let state = {...progress, phase:'ATTENTION', queued:2, review:3, canRequest:true,
     lastSuccess:'2026-12-20T09:42:00Z', issues:[first,second], nextOffset:2};
   if (paused) state = {...progress, phase:'PAUSED'};
-  if (attachment) state = {...progress, phase:'ATTENTION', canRequest:true, review:1,
-    issues:[{...first, name:'Route', reason:'ATTACHMENT', comparison:false}]};
+  if (issue) state = {...progress, phase:'ATTENTION', canRequest:true, review:1,
+    issues:[{...first, ...issue, comparison:false}]};
   if (retry) state = {...progress, phase:'RETRYING', problem:'RATE_LIMITED', retryAt:'2026-12-20T10:30:00Z'};
   await page.route('**/api/v1/remarkable/sync**', async route => {
     const request = route.request(), params = new URL(request.url()).searchParams;
@@ -413,23 +413,29 @@ for (const failure of ['lost','stale']) test('refresh after ' + failure + ' sync
     expect(changes).toEqual(['POST']);
   });
 
-for (const [language, width, warning, link, refresh, current] of [
-  ['en-GB',1440,'Could not add the linked PNG','Review selection for Route','Refresh status','Up to date in the cloud'],
-  ['nb-NO',390,'Kunne ikke legge til den lenkede PNG-filen','Utvalg for Route','Oppdater status','Oppdatert i skyen']
-]) test('a linked PNG warning clears after the next sync in ' + language, async ({page,request}) => {
+for (const [scenario, issue, warnings, capture] of [
+  ['a linked PNG', {name:'Route', reason:'ATTACHMENT'},
+    ['Could not add the linked PNG','Kunne ikke legge til den lenkede PNG-filen'], 'attachment'],
+  ['an excluded child', {name:'Quay', folder:true, reason:'EXCLUDED_CHILD'},
+    ['could affect items outside your selection','kan det påvirke innhold utenfor utvalget ditt'], 'excluded-child']
+]) for (const [language, width, warning, link, refresh, current] of [
+  ['en-GB',1440,warnings[0],'Review selection for ','Refresh status','Up to date in the cloud'],
+  ['nb-NO',390,warnings[1],'Utvalg for ','Oppdater status','Oppdatert i skyen']
+]) test(scenario + ' warning clears after the next sync in ' + language, async ({page,request}) => {
   await page.setViewportSize({width,height:width === 390 ? 844 : 1000});
   await login(page,request,{language});
   await fixture(page,true,true);
-  const {changes,first,complete} = await progressFixture(page,{attachment:true});
+  const {changes,first,complete} = await progressFixture(page,{issue});
   const card = (await open(page)).locator('.remarkable-progress');
   await expect(card).toContainText(warning);
-  await expect(card.getByRole('link',{name:link})).toHaveAttribute('href',
+  await expect(card.getByRole('link',{name:link + issue.name})).toHaveAttribute('href',
     '#account/remarkable/selection/' + first.entryId);
-  await expect(card).not.toContainText('ATTACHMENT');
+  await expect(card).not.toContainText(issue.reason);
+  await expect(card.getByRole('link')).toHaveCount(1);
   await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
-  await captureScreenshot(page,{path:'test-results/remarkable-attachment-' + language + '.png',fullPage:true});
+  await captureScreenshot(page,{path:'test-results/remarkable-' + capture + '-' + language + '.png',fullPage:true});
   complete();
   await card.getByRole('button',{name:refresh}).press('Enter');
   await expect(card).toContainText(current);
