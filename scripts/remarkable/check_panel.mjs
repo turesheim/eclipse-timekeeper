@@ -66,9 +66,30 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
-  if (data.ambiguous) {
+  if (data.ambiguous || data.repaired) {
+    stage = 'inspect a local PNG before and after a file-only repair';
     await page.setViewportSize({width:1440,height:1250});
     const issues = card.locator('.remarkable-problem');
+    await expect(issues).toHaveCount(data.repaired ? 3 : 4);
+    const trail = issues.filter({hasText:'Trail map'});
+    if (data.repaired) {
+      await expect(trail).toHaveCount(0);
+    } else {
+      await expect(trail).toContainText('Could not add the linked PNG');
+      await expect(trail.getByRole('link',{name:/Review selection for Trail map/})).toBeVisible();
+    }
+    for (const name of ['Return','Workshop','Route']) {
+      await expect(issues.filter({hasText:name}).getByRole('link',{name:/Compare versions/})).toBeVisible();
+    }
+    const state = data.repaired ? 'repaired' : 'held';
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/attachment-' + state + '.png',fullPage:true});
+    if (data.repaired) {
+      console.log('PASS Desktop cleared just the repaired attachment warning');
+      await api.dispose();
+      return;
+    }
     const common = '# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n';
     const comparisons = [
       {name:'Workshop', file:'repeated-end', canChooseText:false, versions:[
@@ -80,8 +101,6 @@ async function exercise() {
     ];
     for (const {name,file,canChooseText,versions} of comparisons) {
       stage = 'inspect the original, local and peer paragraphs in ' + name;
-      await expect(issues).toHaveCount(3);
-      await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
       const item = issues.filter({hasText:name});
       await expect(item).toContainText('The paragraphs no longer match. Both versions are kept.');
       await item.getByRole('link',{name:'Compare versions of ' + name}).press('Enter');

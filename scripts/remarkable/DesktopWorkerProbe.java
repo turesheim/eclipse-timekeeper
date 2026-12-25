@@ -145,7 +145,7 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous").contains(args[0])) {
+        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
             resume(peer, original, key, exchange, other, args[0]);
             return;
@@ -299,6 +299,11 @@ public final class DesktopWorkerProbe {
                         original + "Meet at the hut 🐦\n", original.replace("Meet", "Stay"));
                 ambiguousEdit(store, vault, work, peer, exchange, passes, "Return.md", RETURN,
                         "Check supplies\nReturn to base\n", "Check supplies\nCheck supplies\n");
+                attachment(store, vault, work, peer, exchange, passes, false);
+                return;
+            }
+            if (stage.equals("repair")) {
+                attachment(store, vault, work, peer, exchange, passes, true);
                 return;
             }
             if (stage.equals("compatible")) {
@@ -398,6 +403,44 @@ public final class DesktopWorkerProbe {
                 && Arrays.equals(ours, store.transaction(OWNER, () -> vault.read(vault.get(local)))),
                 "An automatic merge guessed the edited paragraph");
         System.out.println("PASS " + name + " retained both versions without upload or replay");
+    }
+
+    /** Repair only a linked image across an application restart. The note's own validator must stay unchanged. */
+    private static void attachment(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, boolean repair) throws Exception {
+        var path = FOLDER.resolve("Trail map.md");
+        var image = FOLDER.resolve("Trail.png");
+        var png = store.transaction(OWNER, () -> vault.read(vault.get(FOLDER.resolve("Route.png"))));
+        var library = RemarkableLibrary.open(peer);
+        if (!repair) {
+            var local = store.transaction(OWNER, () -> {
+                vault.put(image, null, true, Arrays.copyOf(png, 35));
+                return VaultCollection.id(vault.put(path, null, true, "![Map](Trail.png)".getBytes(UTF_8)));
+            });
+            passes.run();
+            var held = work.plan(OWNER).known().get(local);
+            check("ATTACHMENT".equals(held.problem()) && !held.conflict() && !held.pending() && held.revision() == null
+                    && exchange.uploads == 0 && exchange.mutations == 0 && library.root().equals(peer.root()),
+                    "An unreadable local PNG should block the first upload");
+            System.out.println("PASS incomplete local PNG held without publishing any files");
+            return;
+        }
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(path)));
+        var before = work.plan(OWNER).known().get(local);
+        store.transaction(OWNER, () -> vault.put(image, vault.tag(vault.get(image)), false, png));
+        passes.run();
+        var accepted = work.plan(OWNER).known().get(local);
+        var after = RemarkableLibrary.open(peer);
+        check(accepted.problem() == null && !accepted.pending() && before.remote().equals(accepted.remote())
+                && before.problemTag().equals(accepted.acceptedTag()) && exchange.mutations == 1
+                && after.root().generation() == library.root().generation() + 1
+                && after.entries().size() == library.entries().size() + 1
+                && after.entries().entrySet().containsAll(library.entries().entrySet()),
+                "Repair failed to publish exactly the originally selected note");
+        var book = after.download(accepted.remote(), accepted.revision());
+        var placement = book.pages().get(1).placements().getFirst();
+        check(book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(png)), "Wrong repaired PNG");
+        System.out.println("PASS repaired PNG published once with the original Markdown and reserved notebook identity");
     }
 
     /** Only the peer's own synthetic v6 input. Never change an unreadable cloud page. */

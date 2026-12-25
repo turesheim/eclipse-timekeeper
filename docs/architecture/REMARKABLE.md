@@ -387,6 +387,13 @@ same rules as the Desktop file resolver. Ambiguous references, excluded
 subtrees, configuration files and missing dependencies block the note.
 Resolving a reference does not select its folder or any other file.
 
+Before the first publication, a missing, ambiguous, excluded or unreadable
+PNG blocks the entire proposal. Report `ATTACHMENT` for that note and
+resolve the dependencies afresh on the next pass. Repairing a linked file
+or removing a duplicate name can leave the Markdown validator unchanged.
+Keep the reserved notebook ID across these attempts. The existing quota
+and unsupported Markdown checks still apply.
+
 The private map records the source asset ID separately from the image
 ID used by the tablet. The worker rechecks the owner, selection,
 resolution and content hash during staging and before the root update.
@@ -607,7 +614,17 @@ confirmed parent IDs can receive children. An individually selected
 entry with an unselected parent goes directly under Dagsverk.
 
 A pass starts at most 50 operations and stops starting more after two
-minutes. Unchanged mappings require no claims or new copies. A pending
+minutes. The owner schedule remembers the first deferred entry by its
+local ID. A replacement worker can continue past a group of broken image
+links without spending every pass on the same files. It rechecks parent
+folders against the latest cloud root before touching any children.
+The next sweep starts at the beginning when the entry has gone, the
+selection or connection changes, or the worker reaches the end. Incoming
+discovery has its own cursor. A deferred cloud edit still counts as
+work to do when a competing worker holds the lease and the local note
+has no changes. The last successful sync time stays visible.
+
+Unchanged mappings require no claims or new copies. A pending
 root request is reconciled before considering new work. Text conflicts
 retain the local source at detection, the complete remote archive and
 the preceding common copy. Other documents can still progress. A missing
