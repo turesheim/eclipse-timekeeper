@@ -66,6 +66,43 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
+  if (data.ambiguous) {
+    await page.setViewportSize({width:1440,height:1250});
+    const issues = card.locator('.remarkable-problem');
+    const common = '# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n';
+    const comparisons = [
+      {name:'Workshop', file:'repeated-end', canChooseText:false, versions:[
+        common, common + 'Meet at the hut 🐦\n', common.replace('Meet','Stay')
+      ]},
+      {name:'Return', file:'reordered', canChooseText:true, versions:[
+        'Return to base\nCheck supplies\n', 'Check supplies\nReturn to base\n', 'Check supplies\nCheck supplies\n'
+      ]}
+    ];
+    for (const {name,file,canChooseText,versions} of comparisons) {
+      stage = 'inspect the original, local and peer paragraphs in ' + name;
+      await expect(issues).toHaveCount(3);
+      await expect(issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/})).toBeVisible();
+      const item = issues.filter({hasText:name});
+      await expect(item).toContainText('The paragraphs no longer match. Both versions are kept.');
+      await item.getByRole('link',{name:'Compare versions of ' + name}).press('Enter');
+      const review = page.locator('.remarkable-review');
+      await expect(review.locator('.remarkable-text')).toHaveCount(3);
+      expect(await review.locator('.remarkable-text').allTextContents()).toEqual(versions);
+      for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+        await expect(review.getByRole('radio',{name:label})).toBeEnabled({enabled:canChooseText});
+      }
+      await expect(review.getByRole('radio',{checked:true})).toHaveCount(0);
+      await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
+      await page.mouse.move(1,1);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.screenshot({path:'/evidence/' + file + '.png',fullPage:true});
+      await review.getByRole('link',{name:'Back to reMarkable'}).click();
+      console.log('PASS Desktop compared all three versions of ' + name + ' after restart');
+    }
+    await api.dispose();
+    return;
+  }
+
   if (data.format_check) {
     stage = 'check the affected notebook after a peer format change';
     await page.setViewportSize({width:1440,height:1250});

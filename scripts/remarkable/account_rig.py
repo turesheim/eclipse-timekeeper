@@ -67,7 +67,7 @@ def files(content):
                 'Missing layout conflict')
         pending = [row for row in mappings if 'unconfirmed' in row]
         require(len(pending) == 1 and pending[0]['unconfirmed']['operation'], 'Missing pending publication')
-        require(b'Return to base\n' in recovered.values(), 'Missing unconfirmed source')
+        require(b'Return to base\nCheck supplies\n' in recovered.values(), 'Missing unconfirmed source')
         for name, data in recovered.items():
             if name.endswith('.json'):
                 private = ('account', 'owner', 'connection', 'lease', 'credential', 'token', 'requested')

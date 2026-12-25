@@ -458,6 +458,23 @@ more worker passes must merge both edits exactly once. Only the format
 warning should disappear. Never change a version header on a real
 notebook. Retain the original and wait for a supported version.
 
+### Check repeated and reordered paragraphs
+
+After recovery, Dagsverk repeats the last sentence of `Workshop.md`
+while the peer edits that sentence. Two passes must preserve the
+original baseline and both edits without uploading files or replacing
+the local note. After another restart, Desktop opens the comparison
+and checks the exact text of all three versions. The separate layout
+conflict must still be available.
+
+The same run swaps the two lines of `Return.md`. The peer changes
+the first line to match the second. Looking only at that latest peer
+version would make the swap appear to change a single line. The worker
+must retain the accepted order and both edits without uploading. Desktop
+compares all three versions without selecting a winner. Keeping both
+is available for both notes. Only `Return.md` has matching paragraph
+counts and a safe text replacement after an explicit choice.
+
 ### Desktop evidence
 
 The full Desktop rehearsal writes these synthetic screenshots.
@@ -466,7 +483,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces

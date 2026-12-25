@@ -227,6 +227,9 @@ paragraphs at the end of the final text page. A trailing newline already starts
 an empty paragraph. An append can fill it, preserving its native ID
 and assigning new IDs only to the new separators. Independent edits
 to earlier paragraphs on the other side can merge with the append.
+If the added text repeats the end of the note, a concurrent edit to
+that ending needs review. The same applies if the tablet edit creates
+the repetition. The local text alone cannot identify which copy to edit.
 Different concurrent insertions, a split or an ambiguous page boundary
 require review. A changed span uses the longest unchanged scalar prefix and
 suffix, tombstones the removed IDs and assigns an unused author slot to
@@ -262,6 +265,9 @@ lines, then reopens the proposal and checks the complete mapping.
 - No visible change produces no proposal. A new empty projection, a
   split, a join, other changes to multiple existing paragraphs and
   an edit across inline formatting or deletion records require review.
+  Check local paragraph changes against the last accepted version as
+  well as the current page before publishing. A concurrent tablet edit
+  can match one half of a local swap and hide the change of order.
 - The source is bounded to 4 MiB on either side. The reader limits
   above still apply, including deleted IDs. An unknown record version
   on an edited page or exhaustion of its 255 author slots blocks insertion.
