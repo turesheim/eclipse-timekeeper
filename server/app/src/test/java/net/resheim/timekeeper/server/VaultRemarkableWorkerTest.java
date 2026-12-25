@@ -1149,6 +1149,77 @@ class VaultRemarkableWorkerTest {
         assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
     }
 
+    @Test void aRejectedWriteDoesNotLetLaterChildrenFollowAnAncestorOutOfScope() throws Exception {
+        checkMovedAncestor(false);
+    }
+
+    @Test void aConfirmedWriteDoesNotLetLaterChildrenFollowAnAncestorOutOfScope() throws Exception {
+        checkMovedAncestor(true);
+    }
+
+    private void checkMovedAncestor(boolean accepted) throws Exception {
+        var f = new Fixture(false);
+        var hill = f.mkdir("Studio/Hill");
+        f.mkdir("Studio/Hill/Camp");
+        f.mkdir("Studio/Valley");
+        f.mkdir("Studio/Valley/Camp");
+        var first = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Hill/Camp/A.md"), null, true, SOURCE)));
+        var next = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Hill/Camp/B.md"), null, true, SOURCE)));
+        var other = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Valley/Camp/C.md"), null, true, SOURCE)));
+        f.run();
+        var edited = new String(SOURCE, UTF_8).replace("Første", "Siste").getBytes(UTF_8);
+        f.replace(first, edited);
+        f.replace(next, edited);
+        f.replace(other, edited);
+        var prefix = f.current().known().get(next).remote() + "/";
+        f.service.puts.clear();
+        var before = f.service.generation;
+        Runnable move = () -> {
+            // The fixture checks each read against the most recent session. Resume the worker's after the peer call.
+            int active = f.service.reads.sessions;
+            f.tabletMove(hill, VaultIndex.ROOT, "Hill");
+            f.service.reads.sessions = active;
+        };
+        if (accepted) {
+            var read = f.service.reads.intercept;
+            f.service.reads.intercept = request -> {
+                if (f.service.generation != before) {
+                    f.service.reads.intercept = read;
+                    move.run();
+                }
+                return read.apply(request);
+            };
+        } else {
+            f.service.intercept = request -> {
+                if (request.filename() == null) {
+                    f.service.intercept = ignored -> null;
+                    move.run();
+                }
+                return null;
+            };
+        }
+        var result = f.run();
+        assertArrayEquals(accepted ? edited : SOURCE, f.accepted(first).source());
+        assertTrue(f.service.puts.stream().noneMatch(name -> name.startsWith(prefix)));
+        assertArrayEquals(SOURCE, f.accepted(next).source());
+        assertArrayEquals(edited, f.read(next));
+        assertArrayEquals(edited, f.accepted(other).source());
+        assertTrue(result.deferred() > 0);
+        assertEquals(before + (accepted ? 3 : 2), f.service.generation);
+        var paused = f.run();
+        assertEquals(1, paused.review());
+        assertEquals("MOVED", f.current().known().get(hill).problem());
+        assertEquals(new VaultPath("Studio/Hill/Camp/B.md"), f.path(next));
+        assertEquals(before + (accepted ? 3 : 2), f.service.generation);
+        f.tabletMove(hill, f.folder, "Hill");
+        f.run();
+        assertArrayEquals(edited, f.accepted(next).source());
+        assertEquals(before + 5, f.service.generation);
+    }
+
     @Test void aResumedPassRechecksTheCloudFolderAndRestartsIfTheNextEntryHasGone() throws Exception {
         var f = new Fixture(false);
         f.run();
@@ -1462,6 +1533,7 @@ class VaultRemarkableWorkerTest {
         f.select(false, true);
         f.tabletMove(f.folder, VaultIndex.ROOT, "Changed");
         assertEquals(1, f.run().review());
+        assertEquals("MOVED", f.current().known().get(f.folder).problem());
         assertEquals(new VaultPath("Studio"), f.path(f.folder));
         assertEquals(new VaultPath("Studio/Local.md"), f.path(f.note));
     }

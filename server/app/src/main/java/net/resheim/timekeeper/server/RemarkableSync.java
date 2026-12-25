@@ -50,6 +50,7 @@ final class RemarkableSync {
         private RemarkableLibrary library;
         private boolean finished;
         private boolean dispatched;
+        private boolean recheckFolders;
 
         Pass(RemarkableInventory inventory, RemarkableCloud cloud) {
             this.inventory = inventory;
@@ -105,13 +106,37 @@ final class RemarkableSync {
                 switch (attempt(lease, known, desired)) {
                     case ACCEPTED -> {
                         accepted++;
-                        if (item.folder()) folders.put(item.local(), lease.note().notebook());
+                        if (item.folder() && (item.parent() == null || folders.containsKey(item.parent())))
+                            folders.put(item.local(), lease.note().notebook());
                     }
                     case REVIEW -> review++;
                     case DEFER -> deferred++;
                 }
             }
+            if (recheckFolders) {
+                deferred = Math.max(1, deferred);
+                next = null;
+            }
             return new Batch(new Result(accepted, unchanged, review, deferred), next);
+        }
+
+        /** A peer may have moved an ancestor between our conditional write and the fresh observation. */
+        private void refresh(String expectedRoot) {
+            var previous = library;
+            library = RemarkableLibrary.open(cloud);
+            library.publisher();
+            if (library.root().hash().equals(expectedRoot)) return;
+            // The inventory is parent-first. Forget the whole affected branch, even unchanged subfolders.
+            for (var item : inventory.items()) {
+                var remote = folders.get(item.local());
+                if (remote == null) continue;
+                var id = remote.toString();
+                if (item.parent() != null && !folders.containsKey(item.parent())
+                        || !previous.entries().get(id).equals(library.entries().get(id))) {
+                    folders.remove(item.local());
+                    recheckFolders = true;
+                }
+            }
         }
 
         private String revision(UUID remote) {
@@ -138,11 +163,13 @@ final class RemarkableSync {
                 return switch (failure.problem) {
                     case UNSAFE, INCOMPLETE, UNSUPPORTED -> review(lease, failure.problem.name(), null);
                     case STALE -> {
-                        library = RemarkableLibrary.open(cloud);
+                        refresh(library.root().hash());
                         yield Action.DEFER;
                     }
                     default -> throw failure;
                 };
+            } catch (RemarkableWork.MoveOutsideSelection moved) {
+                return review(lease, "MOVED", null);
             } catch (RemarkableIllustrations.InvalidAttachment invalid) {
                 return review(lease, "ATTACHMENT", null);
             } catch (IOException | RemarkableSource.Conflict invalid) {
@@ -178,7 +205,7 @@ final class RemarkableSync {
         private Action publish(Lease lease, RemarkablePublication proposal, RemarkableCopy copy, Location location) {
             work.publish(lease, proposal, copy, location);
             dispatched = true;
-            library = RemarkableLibrary.open(cloud);
+            refresh(proposal.receipt().rootHash());
             return reconcile(lease);
         }
 
