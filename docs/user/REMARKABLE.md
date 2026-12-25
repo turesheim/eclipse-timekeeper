@@ -64,9 +64,11 @@ location first if another device has changed it.
 
 If a folder warning mentions items outside your selection, check its
 contents in both places. A tablet may have moved an excluded notebook
-into the folder since the last check. To keep that notebook outside
-the move, return it to its original folder. The next sync checks the
-folder again. You can leave the selection as it is.
+into the folder. Or you may have moved a note out of the selection
+in Dagsverk while the cloud folder was being renamed. To keep the
+notebook outside the move, place it outside that folder on the tablet.
+The next sync checks the folder again. You can leave the selection as
+it is.
 
 ## Troubleshooting
 

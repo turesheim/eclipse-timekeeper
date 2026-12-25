@@ -375,6 +375,10 @@ def exercise():
             worker(stage, fresh)
             with server(fresh, destination=True):
                 desktop(exclusion=outcome)
+        for stage, outcome in [('withdraw', 'held'), ('return', 'released')]:
+            worker(stage, fresh)
+            with server(fresh, destination=True):
+                desktop(exclusion=outcome, local_move=True)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -509,6 +513,7 @@ def main():
                              'route-moved.png', 'route-missing.png',
                              'pin-saved.png', 'pin-moved.png',
                              'exclusion-held.png', 'exclusion-released.png',
+                             'local-move-held.png', 'local-move-released.png',
                              'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client

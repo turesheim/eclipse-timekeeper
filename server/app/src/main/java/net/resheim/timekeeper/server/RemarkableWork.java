@@ -121,6 +121,8 @@ final class RemarkableWork {
                     || !local.toString().equals(state.path("local").textValue())) throw stale();
             var note = new Identity(owner, local, uuid(state.path("document")));
             var token = UUID.randomUUID();
+            // The matching inventory version carries any continuation into this attempt only.
+            state.remove("moveCursor");
             state.put("lease", token.toString()).put("until", store.now().plusSeconds(300).toString())
                     .put("fence", fence);
             row.save(state);
@@ -182,6 +184,17 @@ final class RemarkableWork {
     Optional<RemarkableCopy> baseline(Lease lease) {
         return checked(lease, false, current -> current.state.hasNonNull("base")
                 ? Optional.of(RemarkableCopy.load(store, uuid(current.state.get("base")), lease.note)) : Optional.empty());
+    }
+
+    /** Carry only the first unfinished check. This cannot advance a baseline or authorize publication. */
+    void deferMove(Lease lease, RemarkableMove.Cursor next) {
+        if (!lease.folder || lease.pending != null || lease.revision == null) throw stale();
+        checked(lease, true, current -> {
+            current.state.set("moveCursor", MAPPER.valueToTree(next));
+            current.state.remove(List.of("problem", "problemTag", "problemRevision"));
+            finish(current);
+            return null;
+        });
     }
 
     void release(Lease lease) {
@@ -253,17 +266,19 @@ final class RemarkableWork {
     }
 
     void publish(Lease lease, RemarkablePublication plan, RemarkableCopy candidate) {
-        publish(lease, plan, candidate, null);
+        publish(lease, plan, candidate, null, null);
     }
 
-    void publish(Lease lease, RemarkablePublication plan, RemarkableCopy candidate, Location location) {
+    void publish(Lease lease, RemarkablePublication plan, RemarkableCopy candidate, Location location,
+            RemarkableMove.Scope move) {
         var receipt = plan.receipt();
         if (store.currentConnection() != null || lease.pending != null || lease.folder != (candidate == null)
+                || (lease.folder && lease.revision != null) != (move != null)
                 || !lease.target(receipt.target().root()).equals(receipt.target())
                 || candidate != null && !candidate.matches(lease.note, receipt.itemHash(), receipt.manifest()))
             throw stale();
         try {
-            plan.send(guard(lease, candidate, location));
+            plan.send(guard(lease, candidate, location, move));
         } catch (RemarkableCloud.Failure failure) {
             // Only an explicit rejection settles a dispatched request without observation.
             switch (failure.problem) {
@@ -286,9 +301,10 @@ final class RemarkableWork {
     }
 
     /** Save the exact proposed bytes and receipt before the only irreversible request, never a token. */
-    private Guard guard(Lease lease, RemarkableCopy candidate, Location location) {
+    private Guard guard(Lease lease, RemarkableCopy candidate, Location location, RemarkableMove.Scope move) {
         return new Guard() {
             private boolean currentSource(Current current) {
+                if (move != null && !move.stillSelected(current.scope)) throw stale();
                 if (candidate == null) return true;
                 if (!RemarkableImages.current(store, current.scope, lease.note.entry(), candidate.images())) throw stale();
                 return candidate.matchesSource(current.entry);
