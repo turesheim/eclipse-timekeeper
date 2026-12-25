@@ -475,7 +475,7 @@ test('paused selection and an unsaved Notes choice cannot start a pass', async (
   expect(paused.changes).toEqual([]);
 });
 
-async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false} = {}) {
+async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false,changes} = {}) {
   const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
   const {first} = await progressFixture(page);
   const path = '/api/v1/remarkable/reviews/' + first.entryId;
@@ -525,9 +525,12 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
       common:'# Workshop\nMeet at 10:00\n- [ ] Bring plans',
       local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
       cloud:'# Workshop\nMeet at ' + (version === 1 ? '14:00' : '16:00') + '\n- [ ] Bring plans',
-      canUseLocal:!layout && !offline,canUseCloud:!offline,online:!offline,updated:version > 1,page:index,
+      canUseLocal:!layout && !offline,canUseCloud:!offline && !changes,online:!offline,updated:version > 1,page:index,
+      graphicChanges:changes && [{page:1,kind:version === 1 ? changes : 'MISSING'}],
       localLayout:graphic && index === 1 ? {...panels,unavailable:version > 1,panels:version > 1 ? [] : [panel]} : undefined,
-      originalLayout:panels,cloudLayout:layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels});
+      originalLayout:changes && index ? {...panels,panels:[panel]} : panels,
+      cloudLayout:changes ? {...panels,panels:index && version === 1 ? [panel] : []}
+        : layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels});
   });
   const account = await open(page);
   await account.locator('a[href="#account/remarkable/review/' + first.entryId + '"]').click();
@@ -618,6 +621,31 @@ test('a stale graphic choice reopens the same page and flags an unavailable loca
   await expect(card.getByRole('button',{name:'Forrige side'})).toBeVisible();
   await expect(card).toContainText('Sjekk notatet og vedleggene i Dagsverk');
   await expect(keep).not.toBeChecked();
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  expect(calls).toEqual([{choice:'BOTH'}]);
+});
+
+test('changed image position links to the right page and a stale choice reports removal', async ({page,request}) => {
+  await login(page,request,{language:'nb-NO'});
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{layout:true,graphic:true,changes:'PLACEMENT',failure:'stale'});
+  const jump = card.getByRole('button',{name:'Side 2 · Bildet er flyttet, beskåret eller har fått ny størrelse'});
+  await jump.press('Enter');
+  const heading = card.getByRole('heading',{name:'Side 2 av 2'});
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription(/Bildet er flyttet/);
+  await expect(card.locator('.remarkable-layout img')).toHaveCount(3);
+  const keep = card.getByRole('radio',{name:'Behold begge og stopp synkroniseringen av dette notatet'});
+  await keep.press('Space');
+  await card.getByRole('button',{name:'Lagre en egen kopi'}).press('Enter');
+  await expect(card.getByRole('alert')).toContainText('den nyeste grafikken');
+  await expect(heading).toHaveAccessibleDescription(/Bildet mangler på denne siden/);
+  await expect(card).not.toContainText('Bildet er flyttet');
+  await expect(card.locator('.remarkable-layout img')).toHaveCount(1);
+  await expect(keep).not.toBeChecked();
+  await expect(card.getByRole('radio').and(card.locator(':enabled'))).toHaveCount(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   expect(calls).toEqual([{choice:'BOTH'}]);
 });

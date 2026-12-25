@@ -754,6 +754,13 @@ side and contains no original PNG metadata. An unavailable graphic does
 not hide the native versions. A comparison never places ink over a new
 source graphic.
 
+The comparison links to each affected graphic page. Two tightly cropped
+previews can look identical after a move. Check the native page identity,
+live placements, PNG bytes and corners before describing an image as moved
+or missing. If another page occupies the same position, show the page
+change. Neither an absent preview nor the presence of a PNG in the archive
+is sufficient to determine whether an image is still placed.
+
 The ETag covers each PNG already mapped to the note. The comparison uses
 the current version of the original file if its link still resolves
 unambiguously within the allowed scope. A missing, excluded, ambiguous
