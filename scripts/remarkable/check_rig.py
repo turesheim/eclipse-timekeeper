@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 
+from postgres_rig import check_desktop
+
 
 HERE = Path(__file__).resolve().parent
 LAUNCHER = [sys.executable, '-B', HERE / 'cloud_rig.py']
@@ -43,8 +45,10 @@ def main():
     parser.add_argument('--rmfakecloud', type=Path, help='Optional offline copy of the pinned release')
     parser.add_argument('--application', action='store_true', help='Also exercise the packaged server and encrypted storage')
     parser.add_argument('--postgres', type=Path, help='Repeat the disposable worker scenario on PostgreSQL')
+    parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--evidence', type=Path, help='Include the application and its Chromium UI with synthetic evidence')
     args = parser.parse_args()
+    check_desktop(parser, args)
     # Keep the socket path below the Linux sockaddr_un limit even on long CI workspace paths.
     with tempfile.TemporaryDirectory(prefix='dv-rig-', dir='/tmp') as home:
         env = dict(os.environ, HOME=home)
@@ -80,6 +84,8 @@ def main():
                 app = [sys.executable, '-B', HERE / 'check_application.py', '--distribution', args.distribution]
                 if args.evidence:
                     app.extend(['--evidence', args.evidence, *sample])
+                if args.postgres_desktop:
+                    app.extend(['--postgres', args.postgres])
                 subprocess.run(app, env=env, check=True)
 
 

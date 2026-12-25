@@ -9,6 +9,11 @@ import subprocess
 import sys
 
 
+def check_desktop(parser, args):
+    if args.postgres_desktop and not (args.postgres and args.evidence):
+        parser.error('--postgres-desktop requires --postgres and --evidence with a PostgreSQL-profile distribution')
+
+
 def launcher(package, work):
     """Mount only a trusted Debian-style server installation, never a data directory."""
     package = package.resolve()
@@ -54,7 +59,9 @@ def isolated(version, command):
         file.write(password + '\n')
     run('initdb', '-D', 'cluster', '-U', 'fixture', '--pwfile=secret', '--no-locale', '--encoding=UTF8',
         '--auth-host=scram-sha-256', '--auth-local=scram-sha-256')
-    Path('secret').unlink()
+    desktop = Path('/probes/check_application.py').is_file()
+    if not desktop:
+        Path('secret').unlink()
     # JDBC reads this private file. The password never becomes part of a command line or a JDBC URL.
     with Path('.pgpass').open('x') as file:
         file.write(f'127.0.0.1:5432:postgres:fixture:{password}\n')
@@ -63,8 +70,11 @@ def isolated(version, command):
     try:
         print(f'PASS isolated cluster started with {summary}', flush=True)
         if command:
-            subprocess.run(command, check=True, timeout=150)
+            timeout = 600 if desktop else 150
+            subprocess.run(command, check=True, timeout=timeout)
     finally:
+        if desktop:
+            Path('secret').unlink()
         run('pg_ctl', '-D', 'cluster', '-m', 'fast', '-w', 'stop')
 
 
