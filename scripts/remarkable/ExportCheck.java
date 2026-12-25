@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -56,6 +57,36 @@ public final class ExportCheck {
         boolean retainedBy(Scene next) {
             return next.authors.entrySet().containsAll(authors.entrySet()) && records.equals(next.records);
         }
+
+        List<Block> ofType(int type) {
+            return records.stream().filter(record -> record.tag() >>> 24 == type).toList();
+        }
+    }
+
+    /** Explain differences on the original pages without weakening the full ordered comparison. */
+    private static final class Counts {
+        private int original, current, changedPages;
+
+        void compare(Collection<?> before, Collection<?> after) {
+            original += before.size();
+            current += after.size();
+            if (!before.equals(after)) changedPages++;
+        }
+
+        void report(String kind) {
+            if (original + current > 0) {
+                System.out.printf("Compared %s on existing pages. Before %d. After %d. Pages changed %d.%n",
+                        kind, original, current, changedPages);
+            }
+        }
+    }
+
+    private static Map<String, ByteBuffer> linked(RemarkableNotebook notebook, int index) {
+        var assets = new HashMap<String, ByteBuffer>();
+        for (var placement : notebook.pages().get(index).placements()) {
+            assets.computeIfAbsent(placement.member(), notebook::member);
+        }
+        return assets;
     }
 
     private static byte[] markdown(JsonNode path) throws IOException {
@@ -68,6 +99,13 @@ public final class ExportCheck {
 
     private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after) throws IOException {
         int changedScenes = 0, changedPanels = 0, panels = 0;
+        var ink = new Counts();
+        var declarations = new Counts();
+        var items = new Counts();
+        var placements = new Counts();
+        var images = new Counts();
+        var glyphs = new Counts();
+        var deletions = new Counts();
         var remaining = new HashSet<>(before.memberNames());
         remaining.addAll(after.memberNames());
         for (int index = 0; index < before.pages().size(); index++) {
@@ -75,7 +113,16 @@ public final class ExportCheck {
             require(page.equals(after.pages().get(index).id()));
             String name = before.document() + "/" + page + ".rm";
             remaining.remove(name);
-            if (!new Scene(before.member(name)).retainedBy(new Scene(after.member(name)))) changedScenes++;
+            var oldScene = new Scene(before.member(name));
+            var newScene = new Scene(after.member(name));
+            if (!oldScene.retainedBy(newScene)) changedScenes++;
+            ink.compare(oldScene.ofType(5), newScene.ofType(5));
+            declarations.compare(oldScene.ofType(14), newScene.ofType(14));
+            items.compare(oldScene.ofType(15), newScene.ofType(15));
+            placements.compare(before.pages().get(index).placements(), after.pages().get(index).placements());
+            images.compare(linked(before, index).entrySet(), linked(after, index).entrySet());
+            glyphs.compare(oldScene.ofType(3), newScene.ofType(3));
+            deletions.compare(oldScene.ofType(8), newScene.ofType(8));
             var original = RemarkablePreview.render(before, page);
             panels += original.size();
             if (!original.equals(RemarkablePreview.render(after, page))) changedPanels++;
@@ -84,9 +131,17 @@ public final class ExportCheck {
         remaining.removeIf(name -> before.memberNames().contains(name) && after.memberNames().contains(name)
                 && before.member(name).equals(after.member(name)));
         int extra = after.pages().size() - before.pages().size();
-        System.out.printf("Compared %d existing pages and %d panels. Added pages %d. "
+        System.out.printf("Compared %d existing %s and %d %s. Added pages %d. "
                 + "Pages with changed previews %d. Pages with other scene changes %d. Other changed members %d.%n",
-                before.pages().size(), panels, extra, changedPanels, changedScenes, remaining.size());
+                before.pages().size(), before.pages().size() == 1 ? "page" : "pages",
+                panels, panels == 1 ? "panel" : "panels", extra, changedPanels, changedScenes, remaining.size());
+        ink.report("stroke records");
+        declarations.report("image declaration records");
+        items.report("image item records including deletions");
+        placements.report("live image placements");
+        images.report("linked PNG files");
+        glyphs.report("glyph records");
+        deletions.report("scene tombstone records");
         return extra == 0 && changedPanels == 0 && changedScenes == 0 && remaining.isEmpty();
     }
 
