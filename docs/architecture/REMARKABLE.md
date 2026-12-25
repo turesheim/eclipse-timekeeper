@@ -668,6 +668,21 @@ change its day or week. If both sides choose different destinations,
 retain their names and request review. Neither a move out of scope nor
 an exclusion deletes anything.
 
+A directly selected note can leave a folder after the folder leaves
+the selection. Check every former ancestor back to a confirmed folder
+against the exact cloud revision in the last accepted mapping. Refuse
+missing, changed, pending or disputed ancestors. Such a path can only
+be used to move the selected item out. It never enables imports or new
+destinations. The dedicated folder receives the note if its local
+parent is outside the selection.
+
+Before renaming or moving a cloud folder, follow retained mappings
+upwards from excluded entries and tombstones. Hold a folder change if
+it would carry one of them along. A missing receipt means the notebook
+could still be under either parent. Protect both paths until readback.
+This check uses the saved locations and needs no excluded notebook
+contents. A separate selected branch can progress in the same pass.
+
 After a rejected update or a successful write followed by another
 client's change, check the confirmed folders against the new cloud
 index. A changed or missing ancestor invalidates its whole branch for

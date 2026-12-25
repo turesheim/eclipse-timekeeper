@@ -93,6 +93,16 @@ class VaultRemarkableWorkerTest {
             });
         }
 
+        void selectOnlyNote() {
+            store.transaction(owner, () -> {
+                var scope = new RemarkableSelection(store, limits, auth.binding());
+                var rules = object().put("paused", false);
+                rules.putArray("included").add(note.toString());
+                rules.putArray("excluded").add(folder.toString());
+                return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+            });
+        }
+
         Lease claim() { return work.claim(owner, note).orElseThrow(); }
         RemarkableSync.Result run() { return new RemarkableSync(work, service).run(owner); }
         RemarkableSchedule schedule() { return new RemarkableSchedule(store, limits, KEY, service); }
@@ -1465,6 +1475,121 @@ class VaultRemarkableWorkerTest {
         f.service.reads.intercept = original;
         assertEquals(1, f.discover(null).imported());
         assertEquals(new VaultPath("Studio/Tablet.md"), f.path(f.local(incoming)));
+    }
+
+    @Test void aPinnedNoteCanLeaveAnUnchangedFormerSelectionWithoutMovingItsSiblings() throws Exception {
+        var f = new Fixture(false);
+        var shelf = f.mkdir("Studio/Shelf");
+        f.moveLocal(f.note, "Studio/Shelf/Check.md");
+        var sibling = store.transaction(f.owner, () -> VaultCollection.id(
+                f.vault.put(new VaultPath("Studio/Shelf/Private.md"), null, true, SOURCE)));
+        assertEquals(5, f.run().accepted());
+        var initial = f.current().known();
+        var notebook = initial.get(f.note).remote();
+        var elsewhere = initial.get(sibling).remote();
+        var previous = f.library().metadata(elsewhere);
+        f.selectOnlyNote();
+        f.moveLocal(f.note, "Check again.md");
+        var edited = new String(SOURCE, UTF_8).replace("Første", "Andre").getBytes(UTF_8);
+        f.write(edited);
+        f.service.puts.clear();
+        f.service.reads.reads.clear();
+        assertEquals(0, f.run().review());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertFalse(f.service.reads.reads.stream().anyMatch(name -> name != null && name.startsWith(elsewhere + "/")));
+        var placed = f.library().metadata(notebook);
+        assertEquals(initial.get(VaultIndex.ROOT).remote().toString(), placed.parent());
+        assertEquals("Check again", placed.name());
+        assertArrayEquals(edited, f.accepted(f.note).source());
+        assertEquals(previous, f.library().metadata(elsewhere));
+        assertEquals(initial.get(shelf).remote().toString(), previous.parent());
+        f.service.puts.clear();
+        assertEquals(2, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void aChangedFormerAncestorCannotAuthorizeAMoveOrReceiveNewNotes() throws Exception {
+        var f = new Fixture(false);
+        var shelf = f.mkdir("Studio/Shelf");
+        f.moveLocal(f.note, "Studio/Shelf/Check.md");
+        assertEquals(4, f.run().accepted());
+        var initial = f.current().known();
+        var original = f.library().metadata(initial.get(f.note).remote());
+        f.tabletMove(f.folder, VaultIndex.ROOT, "Peer");
+        var unseen = f.addRemote(initial.get(shelf).remote(), "Unrelated", SOURCE);
+        f.selectOnlyNote();
+        f.service.puts.clear();
+        f.service.reads.reads.clear();
+        assertEquals(1, f.run().review());
+        assertEquals("MOVED", f.current().known().get(f.note).problem());
+        assertEquals(0, f.discover(null).imported());
+        assertNull(f.local(unseen));
+        assertFalse(f.service.reads.reads.stream().anyMatch(name -> name != null && name.startsWith(unseen + "/")));
+        assertEquals(original, f.library().metadata(initial.get(f.note).remote()));
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void aLocalFolderChangeDoesNotMoveAnExcludedPeerInTheCloud() {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var initial = f.current().known();
+        var studio = initial.get(f.folder).remote();
+        var document = initial.get(f.note).remote();
+        f.select(false, true);
+        f.moveLocal(f.folder, "Filed");
+        f.service.puts.clear();
+        assertEquals(1, f.run().review());
+        assertEquals("MOVED", f.current().known().get(f.folder).problem());
+        assertEquals("Studio", f.library().metadata(studio).name());
+        assertEquals(studio.toString(), f.library().metadata(document).parent());
+        assertTrue(f.service.puts.isEmpty());
+        f.select(false, false);
+        assertEquals(0, f.run().review());
+        assertEquals("Filed", f.library().metadata(studio).name());
+        assertEquals(document, f.current().known().get(f.note).remote());
+        assertEquals(3, f.run().unchanged());
+    }
+
+    @Test void anExcludedNotebookWithALostReceiptProtectsBothParentChainsUntilReadback() {
+        var f = new Fixture(false);
+        var west = f.mkdir("Studio/West");
+        f.mkdir("Studio/West/First");
+        var east = f.mkdir("Studio/East");
+        var next = f.mkdir("Studio/East/Second");
+        var free = f.mkdir("Studio/North");
+        f.moveLocal(f.note, "Studio/West/First/Check.md");
+        assertEquals(8, f.run().accepted());
+        var initial = f.current().known();
+        var note = initial.get(f.note).remote();
+        f.moveLocal(f.note, "Studio/East/Second/Check.md");
+        f.service.lose = true;
+        assertEquals(Problem.UNCERTAIN, assertThrows(Failure.class, f::run).problem);
+        f.service.lose = false;
+        assertTrue(f.current().known().get(f.note).pending());
+        f.select(false, true);
+        f.moveLocal(west, "Studio/Sunset");
+        f.moveLocal(east, "Studio/Sunrise");
+        f.moveLocal(free, "Studio/Mountain");
+        f.service.puts.clear();
+        assertEquals(2, f.run().review());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        var held = f.library();
+        assertEquals("West", held.metadata(initial.get(west).remote()).name());
+        assertEquals("East", held.metadata(initial.get(east).remote()).name());
+        assertEquals("Mountain", held.metadata(initial.get(free).remote()).name());
+        var accepted = held.metadata(note);
+        assertEquals(initial.get(next).remote().toString(), accepted.parent());
+        f.select(false, false);
+        f.service.puts.clear();
+        assertEquals(0, f.run().review());
+        assertFalse(f.current().known().get(f.note).pending());
+        assertEquals(2, f.service.puts.stream().filter("root"::equals).count());
+        // Readback confirms the sent validator. The local parent rename changed it after the send.
+        f.service.puts.clear();
+        assertEquals(0, f.run().review());
+        assertEquals(accepted, f.library().metadata(note));
+        assertEquals(8, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
     }
 
     @Test void oneRootChangeCarriesLocalRenameMoveAndIndependentTextWithoutChangingIdentity() throws Exception {

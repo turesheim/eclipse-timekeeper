@@ -323,9 +323,11 @@ public final class DesktopWorkerProbe {
                 pen(store, vault, work, peer, exchange, other, passes, "pen-added", "pen-moved");
                 routePicture(work, route, peer, exchange, other, passes, false);
                 moveFolder(store, vault, work, peer, exchange, passes, false);
+                pinnedNote(store, vault, work, peer, exchange, passes, false);
                 return;
             }
             if (stage.equals("repair")) {
+                pinnedNote(store, vault, work, peer, exchange, passes, true);
                 attachment(store, vault, work, peer, exchange, passes, true);
                 pen(store, vault, work, peer, exchange, other, passes, "pen-moved", "pen-erased");
                 routePicture(work, route, peer, exchange, other, passes, true);
@@ -437,6 +439,7 @@ public final class DesktopWorkerProbe {
             CloudProbe.Writer exchange, Runnable passes, boolean repair) throws Exception {
         var path = FOLDER.resolve("Trail map.md");
         var image = FOLDER.resolve("Trail.png");
+        int writes = exchange.mutations;
         var png = store.transaction(OWNER, () -> vault.read(vault.get(FOLDER.resolve("Route.png"))));
         var library = RemarkableLibrary.open(peer);
         if (!repair) {
@@ -459,7 +462,7 @@ public final class DesktopWorkerProbe {
         var accepted = work.plan(OWNER).known().get(local);
         var after = RemarkableLibrary.open(peer);
         check(accepted.problem() == null && !accepted.pending() && before.remote().equals(accepted.remote())
-                && before.problemTag().equals(accepted.acceptedTag()) && exchange.mutations == 1
+                && before.problemTag().equals(accepted.acceptedTag()) && exchange.mutations == writes + 1
                 && after.root().generation() == library.root().generation() + 1
                 && after.entries().size() == library.entries().size() + 1
                 && after.entries().entrySet().containsAll(library.entries().entrySet()),
@@ -529,6 +532,55 @@ public final class DesktopWorkerProbe {
         RemarkableText.read(book).bind(new RemarkableSource.Identity(OWNER, note, saved.remote()), returning ? change : original);
         System.out.println(returning ? "PASS queued edit reached the same notebook after the folder returned"
                 : "PASS moved folder held the second edit while the first was confirmed");
+    }
+
+    /** Desktop gives Tide its own rule and excludes Coast between these two worker processes. */
+    private static void pinnedNote(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, boolean move) throws Exception {
+        var coast = FOLDER.resolve("Coast");
+        var tide = coast.resolve("Tide.md");
+        if (!move) {
+            store.transaction(OWNER, () -> {
+                vault.mkdir(coast);
+                vault.put(tide, null, true, "Read the tide chart".getBytes(UTF_8));
+                return vault.put(coast.resolve("Wind.md"), null, true, "Check the forecast".getBytes(UTF_8));
+            });
+            passes.run();
+            return;
+        }
+        var plan = work.plan(OWNER);
+        var folder = store.transaction(OWNER, () -> VaultCollection.id(vault.get(coast)));
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(tide)));
+        var document = plan.known().get(local).remote();
+        var root = plan.known().get(VaultIndex.ROOT).remote();
+        var before = RemarkableLibrary.open(peer);
+        check(before.metadata(document).parent().equals(plan.known().get(folder).remote().toString())
+                && plan.items().stream().noneMatch(item -> item.local().equals(folder))
+                && plan.items().stream().anyMatch(item -> item.local().equals(local) && VaultIndex.ROOT.equals(item.parent())),
+                "Desktop did not retain just the selected note under Coast");
+        int writes = exchange.mutations;
+        var destination = new VaultPath("Tide chart.md");
+        var text = "Read the morning tide chart".getBytes(UTF_8);
+        store.transaction(OWNER, () -> {
+            var entry = vault.get(tide);
+            var moved = vault.move(entry, destination, vault.tag(entry));
+            return vault.put(destination, vault.tag(moved), false, text);
+        });
+        passes.run();
+        var accepted = work.plan(OWNER).known().get(local);
+        var after = RemarkableLibrary.open(peer);
+        var moved = after.metadata(document);
+        check(accepted.problem() == null && !accepted.pending() && document.equals(accepted.remote())
+                && moved.revision().equals(accepted.revision()) && root.toString().equals(moved.parent())
+                && "Tide chart".equals(moved.name()) && exchange.mutations == writes + 1
+                && after.root().generation() == before.root().generation() + 1
+                && before.entries().keySet().equals(after.entries().keySet())
+                && before.entries().entrySet().stream().allMatch(item -> document.toString().equals(item.getKey())
+                        || item.getValue().equals(after.entries().get(item.getKey()))),
+                "The pinned notebook failed to follow its ID or another item changed");
+        RemarkableText.read(after.download(document, moved.revision())).bind(
+                new RemarkableSource.Identity(OWNER, local, document), text);
+        System.out.println("PASS pinned note moved and changed once without moving its excluded sibling");
     }
 
     /** Only for the one generated Route image. Keep the PNG even when the peer deletes its placement. */
