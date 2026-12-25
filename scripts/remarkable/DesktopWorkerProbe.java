@@ -165,7 +165,7 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair").contains(args[0])) {
+        if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
             resume(peer, original, key, exchange, other, args[0]);
             return;
@@ -313,6 +313,10 @@ public final class DesktopWorkerProbe {
             var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
             var schedule = new RemarkableSchedule(store, limits, key, exchange);
             Runnable passes = () -> reconcile(store, limits, binding, schedule);
+            if (stage.equals("hold") || stage.equals("release")) {
+                excludedPeer(store, vault, work, peer, exchange, passes, stage.equals("release"));
+                return;
+            }
             if (stage.equals("ambiguous")) {
                 String original = "# Field notes\nBring the trail map\nUpdated plan\nMeet at the hut 🐦\n";
                 ambiguousEdit(store, vault, work, peer, exchange, passes, "Workshop.md", original,
@@ -581,6 +585,59 @@ public final class DesktopWorkerProbe {
         RemarkableText.read(after.download(document, moved.revision())).bind(
                 new RemarkableSource.Identity(OWNER, local, document), text);
         System.out.println("PASS pinned note moved and changed once without moving its excluded sibling");
+    }
+
+    /** A second client puts an excluded notebook in a folder that the local user is renaming. */
+    private static void excludedPeer(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, boolean returning) {
+        var coast = FOLDER.resolve("Coast");
+        var wind = coast.resolve("Wind.md");
+        var pier = FOLDER.resolve("Pier");
+        var quay = FOLDER.resolve("Quay");
+        if (!returning) {
+            store.transaction(OWNER, () -> vault.mkdir(pier));
+            passes.run();
+        }
+        var plan = work.plan(OWNER);
+        var known = plan.known();
+        var root = known.get(VaultIndex.ROOT).remote();
+        var studio = known.get(store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER)))).remote();
+        var previous = known.get(store.transaction(OWNER, () -> VaultCollection.id(vault.get(coast)))).remote();
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(returning ? quay : pier)));
+        var folder = known.get(local).remote();
+        var note = store.transaction(OWNER, () -> VaultCollection.id(vault.get(wind)));
+        var document = known.get(note).remote();
+        var before = RemarkableLibrary.open(peer);
+        check(plan.items().stream().noneMatch(item -> item.local().equals(note))
+                && (returning ? folder : previous).toString().equals(before.metadata(document).parent())
+                && "Pier".equals(before.metadata(folder).name()), "Expected the existing excluded notebook and folder");
+        var target = new Target(OWNER, plan.account(), note, document, UUID.randomUUID(),
+                before.root(), before.metadata(document).revision());
+        var location = new RemarkableMove(root, Set.of(root, studio, previous, folder), returning ? previous : folder,
+                "Wind", System.currentTimeMillis());
+        move(before, target, location).orElseThrow().send(new CloudProbe.Lease(target));
+        var placed = RemarkableLibrary.open(peer);
+        if (!returning) {
+            store.transaction(OWNER, () -> {
+                var entry = vault.get(pier);
+                return vault.move(entry, quay, vault.tag(entry));
+            });
+        }
+        int writes = exchange.mutations;
+        passes.run();
+        var after = RemarkableLibrary.open(peer);
+        var updated = work.plan(OWNER).known().get(local);
+        check((returning ? updated.problem() == null : "EXCLUDED_CHILD".equals(updated.problem()))
+                && folder.equals(updated.remote()) && (returning ? "Quay" : "Pier").equals(after.metadata(folder).name())
+                && exchange.mutations == writes + (returning ? 1 : 0)
+                && after.root().generation() == placed.root().generation() + (returning ? 1 : 0)
+                && after.entries().keySet().equals(placed.entries().keySet())
+                && after.entries().entrySet().stream().allMatch(item -> returning && folder.toString().equals(item.getKey())
+                        || item.getValue().equals(placed.entries().get(item.getKey())))
+                && note.equals(store.transaction(OWNER, () -> VaultCollection.id(vault.get(wind)))),
+                "The worker moved the excluded notebook or lost the queued rename");
+        System.out.println(returning ? "PASS published the folder rename once after the peer returned Wind"
+                : "PASS held the folder rename without touching the newly arrived excluded notebook");
     }
 
     /** Only for the one generated Route image. Keep the PNG even when the peer deletes its placement. */

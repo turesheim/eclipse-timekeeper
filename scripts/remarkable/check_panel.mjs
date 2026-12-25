@@ -75,6 +75,31 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
+  if (data.exclusion) {
+    stage = 'check the renamed folder after the peer moved an excluded notebook';
+    await page.setViewportSize({width:1440,height:1250});
+    const held = data.exclusion === 'held';
+    const issues = card.locator('.remarkable-problem');
+    await expect(issues).toHaveCount(held ? 4 : 3);
+    const quay = issues.filter({hasText:'Quay'});
+    if (held) {
+      await expect(quay).toContainText('Moving or renaming this folder could affect items outside your selection.');
+      await expect(quay.getByRole('link',{name:'Review selection for Quay'})).toBeVisible();
+    } else {
+      await expect(quay).toHaveCount(0);
+    }
+    await expect(card).not.toContainText('Wind');
+    for (const name of ['Return','Workshop','Route']) {
+      await expect(issues.filter({hasText:name}).getByRole('link',{name:/Compare versions/})).toBeVisible();
+    }
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/exclusion-' + data.exclusion + '.png',fullPage:true});
+    console.log('PASS Desktop checked the folder warning without exposing the excluded notebook');
+    await api.dispose();
+    return;
+  }
+
   if (data.ambiguous || data.repaired) {
     stage = 'inspect a local PNG before and after a file-only repair';
     await page.setViewportSize({width:1440,height:1250});

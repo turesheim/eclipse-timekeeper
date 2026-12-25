@@ -153,6 +153,10 @@ final class RemarkableWork {
         return checked(lease, false, current -> new RemarkableConnections(store, key).workerDevice());
     }
 
+    void check(Lease lease) {
+        checked(lease, true, current -> null);
+    }
+
     byte[] source(Lease lease) {
         return checked(lease, true, current -> new VaultCollection(store, limits).read(current.entry));
     }
@@ -228,7 +232,7 @@ final class RemarkableWork {
                 throw stale();
             var subtree = index.subtree(lease.note.entry());
             // Refuse to move unselected siblings, assets or an excluded subtree along with a folder.
-            if (!subtree.stream().allMatch(scope::active)) throw new MoveOutsideSelection();
+            if (!subtree.stream().allMatch(scope::active)) throw new RemarkableMove.ExcludedChild();
             var prior = VaultCollection.path(current.entry);
             var path = VaultCollection.path(directory);
             if (destination.equals(VaultIndex.ROOT)) {

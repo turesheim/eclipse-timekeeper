@@ -29,42 +29,86 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
 
     @Override public String toString() { return "RemarkableMove[]"; }
 
+    static final class ExcludedChild extends RuntimeException {}
+
     /** A former selection can prove a path out. It never authorizes a destination. */
     static final class Scope {
-        private final Map<UUID, Known> inactive = new HashMap<>();
-        private final Set<UUID> retained = new HashSet<>();
+        private static final int MAX_HEADERS = 100;
+        private final Map<UUID, Known> mapped = new HashMap<>();
+        private final Set<UUID> inactive = new HashSet<>();
+        private record Parent(String revision, UUID id) {
+            @Override public String toString() { return "Parent[]"; }
+        }
+        private final Map<UUID, Parent> observed = new HashMap<>();
+        private int headers;
 
         Scope(RemarkableInventory plan) {
             var active = new HashSet<UUID>();
             plan.items().forEach(item -> active.add(item.local()));
-            var byRemote = new HashMap<UUID, Known>();
             plan.known().forEach((local, item) -> {
-                byRemote.put(item.remote(), item);
-                if (!active.contains(local)) inactive.put(item.remote(), item);
+                mapped.put(item.remote(), item);
+                if (!active.contains(local)) inactive.add(item.remote());
             });
-            // Moving an ancestor also moves excluded peers and tombstones. Until readback either
-            // the accepted or the proposed location of an unconfirmed write may be in use.
-            var pending = new ArrayDeque<>(inactive.keySet());
+        }
+
+        /** The flat index can change a parent without changing any of its children. */
+        void checkFolderMove(UUID folder, RemarkableLibrary library, Runnable checkLease) {
+            var pending = new ArrayDeque<>(inactive);
+            var seen = new HashSet<UUID>();
             while (!pending.isEmpty()) {
-                var item = byRemote.get(pending.removeFirst());
-                if (item == null) continue;
-                protect(item.location(), pending);
-                protect(item.sentLocation(), pending);
+                var id = pending.removeFirst();
+                if (folder.equals(id)) throw new ExcludedChild();
+                if (!seen.add(id)) continue;
+                var known = mapped.get(id);
+                var entry = library.entries().get(id.toString());
+                // Never resolve an uncertain write or infer a deletion from this ancestry check.
+                if (known != null && (known.pending() || entry == null)) {
+                    follow(known.location(), pending);
+                    follow(known.sentLocation(), pending);
+                }
+                if (entry == null) {
+                    if (known == null) throw new ExcludedChild();
+                    continue;
+                }
+                if (known != null && known.location() != null && entry.hash().equals(known.revision())) {
+                    follow(known.location(), pending);
+                    continue;
+                }
+                // A peer can move an excluded item or an ancestor underneath an unmapped folder.
+                // Only inspect its header. The conditional root write guards this observation.
+                var parent = observed.get(id);
+                if (parent == null || !entry.hash().equals(parent.revision())) {
+                    if (headers >= MAX_HEADERS) throw new ExcludedChild();
+                    checkLease.run();
+                    headers++;
+                    parent = readParent(library, id);
+                    observed.put(id, parent);
+                }
+                if (parent.id() != null) pending.add(parent.id());
             }
         }
 
-        private void protect(Location location, ArrayDeque<UUID> pending) {
-            if (location == null) return;
-            var parent = location.remote().parent();
-            if (parent != null && retained.add(parent)) pending.addLast(parent);
+        private static Parent readParent(RemarkableLibrary library, UUID child) {
+            try {
+                var metadata = library.metadata(child);
+                var parent = metadata.parent();
+                return new Parent(metadata.revision(), parent.isEmpty() || "trash".equals(parent) ? null : id(parent));
+            } catch (Failure failure) {
+                // Hold the move for a fresh check. The selected folder itself can be fully supported.
+                if (failure.problem == Problem.UNSUPPORTED || failure.problem == Problem.INCOMPLETE
+                        || failure.problem == Problem.UNSAFE) throw new ExcludedChild();
+                throw failure;
+            }
         }
 
-        boolean hasExcludedChildren(UUID folder) { return retained.contains(folder); }
+        private static void follow(Location location, ArrayDeque<UUID> pending) {
+            if (location != null && location.remote().parent() != null) pending.add(location.remote().parent());
+        }
 
         Set<UUID> sourcePath(UUID parent, Collection<UUID> destinations, RemarkableLibrary library) {
             var allowed = new HashSet<>(destinations);
             while (!destinations.contains(parent)) {
-                var known = inactive.get(parent);
+                var known = inactive.contains(parent) ? mapped.get(parent) : null;
                 var entry = library.entries().get(parent.toString());
                 if (known == null || known.pending() || known.problem() != null || known.location() == null
                         || entry == null || !entry.hash().equals(known.revision()) || !allowed.add(parent))

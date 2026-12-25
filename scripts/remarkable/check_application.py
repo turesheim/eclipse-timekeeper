@@ -371,6 +371,10 @@ def exercise():
         worker('repair', fresh)
         with server(fresh, destination=True):
             desktop(repaired=True, pen='pen-erased')
+        for stage, outcome in [('hold', 'held'), ('release', 'released')]:
+            worker(stage, fresh)
+            with server(fresh, destination=True):
+                desktop(exclusion=outcome)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -504,6 +508,7 @@ def main():
                              'pen-added.png', 'pen-moved.png', 'pen-erased.png',
                              'route-moved.png', 'route-missing.png',
                              'pin-saved.png', 'pin-moved.png',
+                             'exclusion-held.png', 'exclusion-released.png',
                              'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client
