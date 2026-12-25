@@ -502,6 +502,7 @@ def main():
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
             captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',
                              'pen-added.png', 'pen-moved.png', 'pen-erased.png',
+                             'route-moved.png', 'route-missing.png',
                              'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client

@@ -1347,6 +1347,22 @@ without applying notebook annotations. An unverified source returns
 previews remain independent. Clients can omit the local column when
 the field is absent.
 
+The optional `graphicChanges` list identifies up to eight mapped graphics
+that differ between the common copy and the observed notebook. The list
+is the same on every page of a comparison. Use the zero-based `page` to
+open the affected page with the current validator.
+
+| `kind` | What changed |
+| --- | --- |
+| `PAGE` | The original page is absent or at a different position. |
+| `MISSING` | The same page has no live image placement, even if its PNG is still stored. |
+| `IMAGE` | The image, its data or the set of placements differs. |
+| `PLACEMENT` | The same image has different coordinates, size or cropping. |
+
+These observations concern the original mapped image. They never
+authorize a deletion or a text edit. A failed preview alone cannot
+produce `MISSING`. Offline comparisons use the retained notebook.
+
 `GET /remarkable/reviews/{entryId}/archive?copy=retained` downloads
 the native notebook recorded at conflict time. The other copy values
 are `base` and `cloud`. `PUT /remarkable/reviews/{entryId}` requires write

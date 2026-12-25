@@ -103,6 +103,31 @@ final class RemarkableReview {
         return result;
     }
 
+    /** Cropping can hide a move. A failed render cannot establish whether a placement is missing. */
+    private String graphicChange(int index) {
+        var original = base.notebook().pages().get(index);
+        if (index >= remote.pages().size() || !original.id().equals(remote.pages().get(index).id())) return "PAGE";
+        var before = original.placements().getFirst();
+        var placements = remote.pages().get(index).placements();
+        if (placements.isEmpty()) return "MISSING";
+        if (placements.size() != 1) return "IMAGE";
+        var current = placements.getFirst();
+        if (!before.asset().equals(current.asset())
+                || !base.notebook().member(before.member()).equals(remote.member(current.member()))) return "IMAGE";
+        if (!before.vertices().equals(current.vertices())) return "PLACEMENT";
+        return before.equals(current) ? null : "IMAGE";
+    }
+
+    private void graphicChanges(ObjectNode result) {
+        var changes = array();
+        // RemarkableIllustrations.verify binds one image per mapped page immediately after the text page.
+        for (int index = 1; index <= base.figures().size(); index++) {
+            var kind = graphicChange(index);
+            if (kind != null) changes.addObject().put("page", index).put("kind", kind);
+        }
+        if (!changes.isEmpty()) result.set("graphicChanges", changes);
+    }
+
     /** Show the current authored graphic for this mapped page without applying the notebook's ink to it. */
     private void localLayout(ObjectNode result, int index) {
         if (index >= base.notebook().pages().size() || base.figures().isEmpty()) return;
@@ -173,6 +198,7 @@ final class RemarkableReview {
                 .put("canUseCloud", online && incoming != null).put("canUseLocal", online && supported(local))
                 .put("page", index);
         result.set("originalLayout", page(base.notebook(), index));
+        graphicChanges(result);
         localLayout(result, index);
         result.set("cloudLayout", page(remote, index));
         return new ApiReplies(200, result, tag, null);

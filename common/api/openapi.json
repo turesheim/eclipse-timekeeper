@@ -39971,6 +39971,35 @@
           "originalLayout": {
             "$ref": "#/components/schemas/RemarkablePagePreview"
           },
+          "graphicChanges": {
+            "description": "Changes to mapped graphics since the common copy, in original page order. Includes other pages so the user can locate a change even when crops look identical. Omitted if none were identified.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4095
+                },
+                "kind": {
+                  "enum": [
+                    "PAGE",
+                    "MISSING",
+                    "IMAGE",
+                    "PLACEMENT"
+                  ]
+                }
+              },
+              "required": [
+                "page",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
           "localLayout": {
             "description": "Present only on pages mapped to a Dagsverk table, flowchart or linked PNG. The preview shows the current source graphic without notebook annotations. Unavailable if the original association or rendering cannot be verified.",
             "$ref": "#/components/schemas/RemarkablePagePreview"
