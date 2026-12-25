@@ -148,6 +148,9 @@ public final class ExportCheck {
     private static boolean check(JsonNode input) throws IOException {
         var paths = input.path("exports");
         require(paths.isArray() && paths.size() >= 2 && paths.size() <= 16);
+        var steps = input.path("steps");
+        if (input.hasNonNull("steps"))
+            require(steps.isArray() && steps.size() == paths.size() - 1 && !input.hasNonNull("expect"));
         stage = "initial notebook and source";
         var before = RemarkableNotebook.read(Path.of(paths.get(0).textValue()));
         var note = new RemarkableSource.Identity("export-check", UUID.randomUUID(), before.document());
@@ -167,6 +170,11 @@ public final class ExportCheck {
             source = update.orElse(source);
             var rebound = reader.bind(note, source);
             require(reader.patch(note, source, rebound).isEmpty());
+            if (steps.isArray()) {
+                stage = "expected Markdown at step " + index;
+                require(Arrays.equals(source, markdown(steps.get(index - 1))));
+                System.out.printf("Step %d. Markdown matched byte for byte.%n", index);
+            }
             System.out.printf("Step %d. Original anchors %d. Current anchors %d. Text %s. Repeat read unchanged.%n",
                     index, baseline.spans().size(), rebound.spans().size(), update.isPresent() ? "edited" : "unchanged");
             stage = "page order, native records and previews at step " + index;

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import importlib.util
+from io import StringIO
 import os
 from pathlib import Path
 import subprocess
@@ -90,6 +91,68 @@ class CloudRigTest(unittest.TestCase):
             sys.modules['postgres_rig'] = self.load('postgres_rig')
             sys.modules['check_cloud'] = self.load('check_cloud')
             return self.load('provision_rig')
+
+    def mixed_checker(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
+            sys.modules['check_cloud'] = self.load('check_cloud')
+            sys.modules['check_exports'] = self.load('check_exports')
+            return self.load('check_mixed_edits')
+
+    def test_failed_offline_proposal_keeps_notebook_path_and_diagnostics_private(self):
+        check = self.mixed_checker()
+        source = self.binary.with_name('private notebook.rmdoc')
+        source.write_bytes(b'private typed text')
+        error = subprocess.CalledProcessError(1, 'java', output=b'private ink', stderr=b'private text')
+        args = ['check', '--distribution', 'server.zip', '--images', str(self.binary), str(source)]
+        with (patch.object(sys, 'argv', args), patch.object(sys, 'path', sys.path.copy()),
+              patch.object(check.logging, 'disable'), patch.object(check, 'client', return_value=self.folder),
+              patch.object(check, 'IMAGE_SHA256', hashlib.sha256(self.binary.read_bytes()).hexdigest()),
+              patch.object(sys, 'stdout', StringIO()) as out, patch.object(sys, 'stderr', StringIO()) as err,
+              patch.object(check.subprocess, 'run', side_effect=error) as run,
+              self.assertRaisesRegex(SystemExit, 'BLOCKED') as failure):
+            check.main()
+        self.assertNotIn('private', str(failure.exception) + out.getvalue() + err.getvalue())
+        self.assertNotIn(str(source), run.call_args.args[0])
+        self.assertTrue(run.call_args.kwargs['capture_output'])
+        self.assertEqual(source.read_bytes(), b'private typed text')
+
+    def test_offline_proposal_refuses_a_changed_input_even_after_the_reader_succeeds(self):
+        check = self.mixed_checker()
+        with (patch.object(check.subprocess, 'run'), patch.object(sys, 'stdout', StringIO()) as output,
+              patch.object(check, 'check_pages', side_effect=lambda _: self.binary.write_bytes(b'replaced')),
+              self.assertRaisesRegex(ValueError, 'input changed')):
+            check.check_mixed_edits(self.folder, self.binary)
+        self.assertNotIn('PASS', output.getvalue())
+
+    def export_checker(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
+            sys.modules['check_cloud'] = self.load('check_cloud')
+            return self.load('check_exports')
+
+    def test_step_expectations_cover_every_edit_and_exclude_final_only_mode(self):
+        check = self.export_checker()
+        args = ['check', '--distribution', 'server.zip', '--expect-step', 'first.md',
+                'baseline.rmdoc', 'first.rmdoc', 'second.rmdoc']
+        for extra in ([], ['--expect', 'second.md'], ['--expect-step', 'second.md', '--expect-step', 'third.md']):
+            with (self.subTest(extra=extra), patch.object(sys, 'argv', args + extra), patch.object(sys, 'stderr'),
+                  patch.object(check, 'client', side_effect=AssertionError('started')), self.assertRaises(SystemExit) as error):
+                check.main()
+            self.assertEqual(2, error.exception.code)
+
+    def test_changing_an_intermediate_expectation_invalidates_a_successful_comparison(self):
+        check = self.export_checker()
+        first = self.binary.with_name('private first edit.md')
+        first.write_bytes(b'original')
+
+        def change(*args, **kwargs):
+            first.write_bytes(b'changed')
+            return subprocess.CompletedProcess(args, 0, b'PASS mapped readback', b'')
+
+        with (patch.object(check.subprocess, 'run', side_effect=change) as run,
+              patch.object(sys, 'stdout', StringIO()) as output, self.assertRaisesRegex(ValueError, 'input changed')):
+            check.compare(self.folder, [self.binary] * 3, steps=[first, self.binary])
+        self.assertNotIn(str(first), run.call_args.args[0])
+        self.assertEqual('', output.getvalue())
 
     def test_postgres_worker_only_runs_in_its_own_disposable_library(self):
         with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):

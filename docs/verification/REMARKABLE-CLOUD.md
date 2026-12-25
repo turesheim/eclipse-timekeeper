@@ -395,6 +395,38 @@ Dagsverk encryption key also passed. No production service was contacted.
 The rotation affected all clients of this disposable server. Individual
 device revocation and provider-side logout remain unverified.
 
+## Offline mixed edits on 24 December 2026
+
+The [packaged writer check](../development/REMARKABLE-RIG.md#test-edits-on-a-mixed-page)
+ran separately on two Paper Pro 3.30.0.115 browser exports and on the
+synthetic mixed notebook. It used the server from `6ef82739`, JDK 21
+and experimental rmscene commit `814a313c92d65eb8c9e13f2557a168003aa60718`.
+The server ZIP SHA-256 was
+`968e4a9c1946aa20f076c36b6102cdcfde3eb12a9119df573e52f42a6b82ac7f`.
+
+Both changes on each input preserved the neighboring character IDs,
+style and geometry bytes, handwriting, placed images and previews.
+The independent reader recovered the intended text and verified the
+page counts and author list after each edit. The automatic merge held
+all six proposals for layout review. The separate-page table notebook
+and a Markdown file failed the mixed-page check as expected.
+
+All three input notebooks retained their digests. The private exports
+stayed outside the rig. This run used no cloud account and did not
+test import, text reflow or editing on the tablet.
+
+### Checking every export in order
+
+With the same packaged server, the [device kit](../development/REMARKABLE-DEVICE.md)
+matched all four expected Markdown versions of the three-page notebook
+and both versions of the mixed page. The three-page notebook went from
+11 paragraphs to 12 on insertion and back to 11 on deletion.
+
+Repeating the second heading edit in place of the insertion had passed
+the final-only comparison. With `--expect-step` the comparison stopped
+at step 3. Replacing the last export with the earlier 11-paragraph
+version also failed because the native deletion was missing.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
