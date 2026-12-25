@@ -79,11 +79,16 @@ async function exercise() {
     stage = 'inspect a local PNG before and after a file-only repair';
     await page.setViewportSize({width:1440,height:1250});
     const issues = card.locator('.remarkable-problem');
-    await expect(issues).toHaveCount(data.repaired ? 3 : 4);
+    await expect(issues).toHaveCount(data.repaired ? 3 : 5);
+    await expect(card).toContainText(data.repaired ? '0 queued · 3 to review' : '1 queued · 5 to review');
+    const hill = issues.filter({hasText:'Hill'});
     const trail = issues.filter({hasText:'Trail map'});
     if (data.repaired) {
+      await expect(hill).toHaveCount(0);
       await expect(trail).toHaveCount(0);
     } else {
+      await expect(hill).toContainText('The name or location has changed. Check both folders before continuing.');
+      await expect(hill.getByRole('link',{name:'Review selection for Hill'})).toBeVisible();
       await expect(trail).toContainText('Could not add the linked PNG');
       await expect(trail.getByRole('link',{name:/Review selection for Trail map/})).toBeVisible();
     }
@@ -96,7 +101,7 @@ async function exercise() {
     await page.screenshot({path:'/evidence/attachment-' + state + '.png',fullPage:true});
     await compareRoute(page,issues,data.repaired);
     if (data.repaired) {
-      console.log('PASS Desktop cleared just the repaired attachment warning');
+      console.log('PASS Desktop cleared the repaired attachment and folder warnings and kept all three conflicts');
       await api.dispose();
       return;
     }

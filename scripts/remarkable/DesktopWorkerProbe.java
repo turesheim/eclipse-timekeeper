@@ -322,12 +322,14 @@ public final class DesktopWorkerProbe {
                 attachment(store, vault, work, peer, exchange, passes, false);
                 pen(store, vault, work, peer, exchange, other, passes, "pen-added", "pen-moved");
                 routePicture(work, route, peer, exchange, other, passes, false);
+                moveFolder(store, vault, work, peer, exchange, passes, false);
                 return;
             }
             if (stage.equals("repair")) {
                 attachment(store, vault, work, peer, exchange, passes, true);
                 pen(store, vault, work, peer, exchange, other, passes, "pen-moved", "pen-erased");
                 routePicture(work, route, peer, exchange, other, passes, true);
+                moveFolder(store, vault, work, peer, exchange, passes, true);
                 return;
             }
             if (stage.equals("compatible")) {
@@ -466,6 +468,67 @@ public final class DesktopWorkerProbe {
         var placement = book.pages().get(1).placements().getFirst();
         check(book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(png)), "Wrong repaired PNG");
         System.out.println("PASS repaired PNG published once with the original Markdown and reserved notebook identity");
+    }
+
+    /** Move a selected descendant to the unselected root just after the first notebook update. */
+    private static void moveFolder(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, Runnable passes, boolean returning) throws Exception {
+        var hill = FOLDER.resolve("Hill");
+        var rain = hill.resolve("Rain.md");
+        var snow = hill.resolve("Snow.md");
+        var original = "Check the forecast".getBytes(UTF_8);
+        var change = "Check the snow line".getBytes(UTF_8);
+        if (!returning) {
+            store.transaction(OWNER, () -> {
+                vault.mkdir(hill);
+                vault.put(rain, null, true, "Visit the lake".getBytes(UTF_8));
+                return vault.put(snow, null, true, original);
+            });
+            passes.run();
+        }
+        var folder = store.transaction(OWNER, () -> VaultCollection.id(vault.get(hill)));
+        var note = store.transaction(OWNER, () -> VaultCollection.id(vault.get(snow)));
+        var plan = work.plan(OWNER);
+        var root = plan.known().get(VaultIndex.ROOT).remote();
+        var studio = plan.known().get(store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER)))).remote();
+        var remote = plan.known().get(folder).remote();
+        var saved = plan.known().get(note);
+        var generation = peer.root().generation();
+        int writes = exchange.mutations;
+        Runnable relocate = () -> {
+            var base = RemarkableLibrary.open(peer);
+            var target = new Target(OWNER, plan.account(), folder, remote, UUID.randomUUID(),
+                    base.root(), base.metadata(remote).revision());
+            var destination = new RemarkableMove(root, Set.of(root, studio), returning ? studio : root,
+                    "Hill", System.currentTimeMillis());
+            move(base, target, destination).orElseThrow().send(new CloudProbe.Lease(target));
+        };
+        if (returning) {
+            check("MOVED".equals(plan.known().get(folder).problem()), "Lost the held folder after restart");
+            relocate.run();
+        } else {
+            store.transaction(OWNER, () -> {
+                vault.put(rain, vault.tag(vault.get(rain)), false, "Visit the camp".getBytes(UTF_8));
+                return vault.put(snow, vault.tag(vault.get(snow)), false, change);
+            });
+            exchange.afterAcceptance = () -> {
+                exchange.afterAcceptance = () -> {};
+                relocate.run();
+            };
+        }
+        passes.run();
+        var known = work.plan(OWNER).known();
+        var after = RemarkableLibrary.open(peer);
+        var version = after.metadata(saved.remote()).revision();
+        check(after.root().generation() == generation + 2 && exchange.mutations == writes + 1
+                && (returning ? known.get(folder).problem() == null : "MOVED".equals(known.get(folder).problem()))
+                && version.equals(known.get(note).revision()) && saved.remote().equals(known.get(note).remote())
+                && Arrays.equals(change, store.transaction(OWNER, () -> vault.read(vault.get(snow)))),
+                "Unexpected publication or loss of the queued edit during a peer move");
+        var book = after.download(saved.remote(), version);
+        RemarkableText.read(book).bind(new RemarkableSource.Identity(OWNER, note, saved.remote()), returning ? change : original);
+        System.out.println(returning ? "PASS queued edit reached the same notebook after the folder returned"
+                : "PASS moved folder held the second edit while the first was confirmed");
     }
 
     /** Only for the one generated Route image. Keep the PNG even when the peer deletes its placement. */
