@@ -68,10 +68,8 @@ final class RemarkableSync {
             for (var item : inventory.items()) {
                 if (item.local().equals(resumeEntry)) beforeResume = false;
                 UUID parent = item.parent() == null ? null : folders.get(item.parent());
-                if (item.parent() != null && parent == null) {
-                    deferred++;
-                    continue;
-                }
+                // The ancestor already requires review or another pass. Its children cannot progress independently.
+                if (item.parent() != null && parent == null) continue;
                 var desired = new Place(parent, item.title());
                 var known = inventory.known().get(item.local());
                 if (known != null) {

@@ -674,7 +674,10 @@ index. A changed or missing ancestor invalidates its whole branch for
 the rest of the pass, even when a child's own parent ID is unchanged.
 Finish checks in unrelated branches and restart at the top on the next
 pass. If a move would take a note outside its selection or move excluded
-children, preserve the local tree and show the folder for review.
+children, preserve the local tree and show the folder for review. A held
+folder alone does not put all its descendants on a five-second retry
+loop. Their queued edits remain visible and the ordinary poll can pick
+them up again when the folder returns.
 
 ### Newly discovered notebooks
 

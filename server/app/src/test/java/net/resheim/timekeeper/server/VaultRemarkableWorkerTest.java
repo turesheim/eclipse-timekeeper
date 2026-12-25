@@ -1211,6 +1211,7 @@ class VaultRemarkableWorkerTest {
         assertEquals(before + (accepted ? 3 : 2), f.service.generation);
         var paused = f.run();
         assertEquals(1, paused.review());
+        assertEquals(0, paused.deferred(), "Children behind a held folder should not trigger fast retries");
         assertEquals("MOVED", f.current().known().get(hill).problem());
         assertEquals(new VaultPath("Studio/Hill/Camp/B.md"), f.path(next));
         assertEquals(before + (accepted ? 3 : 2), f.service.generation);
