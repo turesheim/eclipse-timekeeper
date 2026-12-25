@@ -174,6 +174,33 @@ public final class CloudProbe {
             return index("root", Map.of(DOC.toString(), notebook(name), OTHER.toString(), other)).hash;
         }
 
+        private static Map<String, Reference> references(Map<String, RemarkableLibrary.Entry> entries) {
+            var result = new TreeMap<String, Reference>();
+            entries.forEach((name, entry) -> {
+                check(entry.kind() == (entry.children() == 0 ? 0 : 80_000_000), "Unexpected fixture schema");
+                result.put(name, new Reference(entry.hash(), entry.children(), entry.size()));
+            });
+            return result;
+        }
+
+        /** A synthetic peer supplies exactly one test page. An unrecognized page must never pass the real writer. */
+        void fixturePage(RemarkableLibrary base, UUID id, String page, byte[] expected, byte[] replacement)
+                throws IOException {
+            check(this instanceof Writer && Files.isRegularFile(Path.of("/web/instance_panel.mjs"))
+                    && base.root().schema() == 3 && page.startsWith(id + "/") && page.endsWith(".rm"),
+                    "Expected the disposable Desktop fixture");
+            var files = references(base.files(id, true));
+            check(files.get(page).hash.equals(JournalMarkdown.hash(expected)), "The peer page changed");
+            var root = references(base.entries());
+            String hash = JournalMarkdown.hash(replacement);
+            upload(hash, page, replacement);
+            files.put(page, new Reference(hash, 0, replacement.length));
+            root.put(id.toString(), index(id.toString(), files));
+            var candidate = index("root", root);
+            base.checkCurrent();
+            check(publish(candidate.hash, base.root().generation()) == 200, "Peer page publication failed");
+        }
+
         int publish(String hash, long generation) throws IOException {
             var body = JsonValues.object().put("generation", generation).put("hash", hash).put("broadcast", true);
             return CloudProbe.send(request("/sync/v3/root").header("Authorization", "Bearer " + session)
@@ -189,6 +216,7 @@ public final class CloudProbe {
         boolean lose;
         Runnable afterAcceptance = () -> {};
         volatile int mutations;
+        volatile int uploads;
         @Override public Reply send(Request original) throws IOException {
             if (original.method() != Method.PUT) return super.send(original);
             check(!RemarkableHttp.allowed(original), "Live transport allowed a mutation");
@@ -203,6 +231,7 @@ public final class CloudProbe {
                 check(endpoint.startsWith(SYNC) && endpoint.substring(SYNC.length()).matches("v3/files/[0-9a-f]{64}"),
                         "Unexpected file request");
                 local.header("rm-filename", original.filename()).header("x-goog-hash", original.checksum());
+                uploads++;
             }
             var result = CloudProbe.send(local.PUT(HttpRequest.BodyPublishers.ofByteArray(original.payload())));
             if (root && result.statusCode() == 200) {
