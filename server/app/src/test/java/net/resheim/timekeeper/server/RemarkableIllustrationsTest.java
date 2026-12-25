@@ -155,7 +155,8 @@ class RemarkableIllustrationsTest {
         var source = text.getBytes(UTF_8);
         var original = propose(source);
         var copy = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
-        for (String invalid : List.of(text.replace("| Søn", "| Lør | 1 |\r\n| Søn"),
+        for (String invalid : List.of(text.replace("\r\n| Søn | 2 |", ""),
+                text.replace("| Søn", "| Lør | 1 |\r\n| Søn"),
                 text.replace("| 2 |", "| 2 |\n| Man | 1 |"), text.replace("# Notes", "# Notes\n~~~"))) {
             var blocked = RemarkableMerge.compare(note, copy, invalid.getBytes(UTF_8), original.notebook(),
                     UUID.randomUUID(), RemarkablePanels.EMPTY);

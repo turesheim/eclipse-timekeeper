@@ -173,6 +173,14 @@ public final class DesktopWorkerProbe {
             var latest = store.transaction(OWNER, () -> vault.read(vault.get(local)));
             check(Arrays.equals(latest, inserted.getBytes(UTF_8)), "Lost an inserted paragraph or an existing edit");
             System.out.println("PASS peer insertion above WebDAV edit, blank paragraph and original suffix preserved");
+            String shorter = inserted.replace("map\n\nShared", "map\nShared");
+            WorkerProbe.peerEdit(peer, note, inserted, shorter);
+            var removed = peer.root();
+            reconcile(store, limits, binding, schedule);
+            check(exchange.mutations == 2 && removed.equals(peer.root()), "Replayed a peer deletion");
+            var result = store.transaction(OWNER, () -> vault.read(vault.get(local)));
+            check(Arrays.equals(result, shorter.getBytes(UTF_8)), "Removing a blank paragraph changed its neighbours");
+            System.out.println("PASS peer removed just the blank paragraph without changing the WebDAV edit");
             layout(store, limits, binding, schedule, work, peer);
         }
     }

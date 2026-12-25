@@ -141,6 +141,75 @@ class RemarkableMergeTest {
         noWrites(merge(local.getBytes(UTF_8), peer), Issue.STRUCTURE);
     }
 
+    @Test void aWholeInteriorParagraphNeedsAnExplicitNativeDeletionAndRetainsBothNeighbours() throws Exception {
+        String header = "\ufeff---\r\nkeep: yes\r\n---\r\n";
+        String body = "Before\r\nRemove 🐦  \nAfter\r\n";
+        byte[] original = (header + body).getBytes(UTF_8);
+        byte[] revised = (header + "Before\nAfter\r\n").getBytes(UTF_8);
+        var retained = RemarkableNewNotebook.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Draft", 1, original);
+        var map = RemarkableText.read(retained).bind(note, original);
+        var sent = compare(note, original, retained, map, revised, retained, UUID.randomUUID());
+        assertEquals(Issue.NONE, sent.issue());
+        assertNull(sent.localEdit());
+        var peer = sent.cloudEdit();
+        var text = RemarkableText.read(peer);
+        var saved = text.bind(note, revised);
+        assertEquals(map.spans().get(0).anchor(), saved.spans().get(0).anchor());
+        assertEquals(map.spans().get(2).anchor(), saved.spans().get(1).anchor());
+        assertEquals(map.spans().get(3).anchor(), saved.spans().get(2).anchor());
+        var received = compare(note, original, retained, map, original, peer, UUID.randomUUID());
+        assertEquals(Issue.NONE, received.issue());
+        assertArrayEquals(revised, received.localEdit());
+        assertNull(received.cloudEdit());
+        var agreed = compare(note, original, retained, map, revised, peer, UUID.randomUUID());
+        assertEquals(Issue.NONE, agreed.issue());
+        assertTrue(agreed.remember());
+        assertNull(agreed.localEdit());
+        assertNull(agreed.cloudEdit());
+        noWrites(compare(note, revised, peer, saved, revised, peer, UUID.randomUUID()), Issue.NONE);
+    }
+
+    @Test void aRemovedLineCanMergeWithAnIndependentEditButNotAnEditOfThatLine() throws Exception {
+        String shorter = "Same\nSame\n";
+        var remote = edit(BODY.replaceFirst("Same", "Tablet"));
+        var sent = merge(shorter.getBytes(UTF_8), remote);
+        assertEquals(Issue.NONE, sent.issue());
+        assertArrayEquals("Tablet\nSame\n".getBytes(UTF_8), sent.localEdit());
+        assertArrayEquals(sent.localEdit(), RemarkableText.read(sent.cloudEdit()).initialSource(note).orElseThrow());
+        var peer = edit(shorter);
+        var received = merge(BODY.replaceFirst("Same", "Local").replace("\n", "\r\n").getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, received.issue());
+        assertArrayEquals("Local\r\nSame\r\n".getBytes(UTF_8), received.localEdit());
+        assertArrayEquals("Local\nSame\n".getBytes(UTF_8), RemarkableText.read(received.cloudEdit()).initialSource(note).orElseThrow());
+        var checked = BODY.replace("[ ]", "[x]");
+        noWrites(merge(checked.getBytes(UTF_8), peer), Issue.OVERLAP);
+        noWrites(merge(shorter.getBytes(UTF_8), edit(checked)), Issue.OVERLAP);
+        // A tombstone from the old single run does not account for the newer checkbox character's ID.
+        var split = edit(checked);
+        var current = checked.getBytes(UTF_8);
+        var map = RemarkableText.read(split).bind(note, current);
+        noWrites(compare(note, current, split, map, current, peer, UUID.randomUUID()), Issue.STRUCTURE);
+        noWrites(compare(note, current, split, map, shorter.getBytes(UTF_8), split, UUID.randomUUID()), Issue.STRUCTURE);
+    }
+
+    @Test void absenceOfAnInsertedParagraphIsNotProofOfDeletion() throws Exception {
+        String added = BODY.replace("- [ ]", "Check the original\n- [ ]");
+        var prior = edit(added);
+        byte[] extended = added.getBytes(UTF_8);
+        var map = RemarkableText.read(prior).bind(note, extended);
+        // A stale download has exactly the same surviving anchors and no tombstone for the missing line.
+        noWrites(compare(note, extended, prior, map, extended, book, UUID.randomUUID()), Issue.STRUCTURE);
+        var repeated = edit(BODY.replace("- [ ]", "Repeat\nRepeat\n- [ ]"));
+        byte[] twice = BODY.replace("- [ ]", "Repeat\nRepeat\n- [ ]").getBytes(UTF_8);
+        var repeatedMap = RemarkableText.read(repeated).bind(note, twice);
+        var once = BODY.replace("- [ ]", "Repeat\n- [ ]").getBytes(UTF_8);
+        noWrites(compare(note, twice, repeated, repeatedMap, once, repeated, UUID.randomUUID()), Issue.STRUCTURE);
+        noWrites(merge(BODY.stripTrailing().getBytes(UTF_8), book), Issue.STRUCTURE);
+        noWrites(merge(BODY.substring(5).getBytes(UTF_8), book), Issue.STRUCTURE);
+        noWrites(merge("Same\n".getBytes(UTF_8), book), Issue.STRUCTURE);
+    }
+
     @Test void appendingAfterAFinalNewlineReusesTheBlankAnchorAndPreservesIndependentPeerEdits() throws Exception {
         String header = "\ufeff---\r\nkeep: yes\r\n---\r\n";
         String appended = header + BODY.replace("\n", "\r\n") + "- [ ] 🫐 Øya\r\nNext\n";
