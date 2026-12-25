@@ -28,16 +28,30 @@ async function exercise() {
   await page.locator('#token').fill(data.token);
   await page.locator('#login-form [type="submit"]').click();
   await page.locator('#workspace').waitFor();
-  if (data.reopen || data.complete) {
+  if (data.reopen || data.complete || data.restored) {
     await page.locator('[data-tab=notes]').click();
     const navigation = page.locator('#notes-navigation');
     await navigation.getByRole('button',{name:'Studio',exact:true}).click();
-    await checkTasks(page,navigation,api,headers);
+    if (!data.restored) await checkTasks(page,navigation,api,headers);
     if (data.complete) await editJournal(api,headers);
     if (data.reopen) {
       await verifyJournal(page,navigation,api,headers);
       await verifyImportedNotes(page,navigation,api,headers);
       await resolveLayout(page,api,headers);
+    }
+    if (data.restored) {
+      await verifyImportedNotes(page,navigation,api,headers);
+      stage = 'restored account without cloud access';
+      await page.setViewportSize({width:1440,height:1000});
+      await page.locator('#account').click();
+      await page.locator('#account-navigation a[href="#account/remarkable"]').click();
+      const card = page.locator('.remarkable-connection');
+      await expect(card.getByLabel('One-time code',{exact:true})).toHaveValue('');
+      await expect(card.getByRole('button',{name:'Disconnect'})).toHaveCount(0);
+      await page.mouse.move(1,1);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.screenshot({path:'/evidence/restored-connection.png',fullPage:true});
+      console.log('PASS restored account opened the merged source and drawing without a paired device');
     }
     await api.dispose();
     return;
@@ -324,7 +338,7 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   await expect(page.locator('#notes-body')).toHaveValue('# Field notes\nBring the trail map\nShared plan\nMeet at the lake 🐦\n');
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await page.screenshot({path:'/evidence/peer-append.png',fullPage:true});
+  if (!data.restored) await page.screenshot({path:'/evidence/peer-append.png',fullPage:true});
   stage = 'open imported drawing in Notes';
   await page.setViewportSize({width:1440,height:1550});
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Ink and images\.md$/}).click();
@@ -369,7 +383,8 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   stage = 'capture drawing';
   await expect(image).toBeInViewport({ratio:1});
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
+  const capture = data.restored ? 'restored-drawing.png' : 'remarkable-drawing.png';
+  await page.screenshot({path:'/evidence/' + capture,fullPage:true});
   console.log('PASS Desktop rendered every worker PNG pixel, stored PNG and Markdown bytes unchanged');
 }
 

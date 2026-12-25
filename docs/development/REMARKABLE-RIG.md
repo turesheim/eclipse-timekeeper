@@ -351,6 +351,24 @@ native previews and requires another explicit choice. Keeping both must preserve
 latest local PNG and Markdown and save a separate native file that
 matches the cloud download byte for byte.
 
+### Recover an account with an unconfirmed write
+
+Before the layout decision, the test worker creates `Return.md` and
+discards the successful cloud response. The packaged server exports a
+portable ZIP while the conflict and the pending creation are both present.
+[The recovery check](../../scripts/remarkable/account_rig.py) compares
+the file inventory, sizes and digests with the actual ZIP members.
+It checks the saved drawing, conflict, source maps and unconfirmed
+operation. A reader can export but cannot start an import.
+
+An independent synthetic owner uploads the ZIP in chunks, previews it
+and confirms the import using the reviewed version. Repeating the same
+request must return the same receipt. A second export must reproduce
+every private reMarkable file byte for byte. Chromium opens the merged
+note and the drawing under the second account and checks that the
+connection form is unpaired. The first owner still decides the conflict.
+The test keeps both ZIPs inside the disposable namespace.
+
 This handoff is limited to the new home and socket created by
 `check_rig.py`. On H2 the server stays stopped during worker writes. Its bundled
 HTTP client cannot publish, even in the test. The standalone application
@@ -360,8 +378,8 @@ The full Desktop rehearsal writes these synthetic screenshots.
 
 | Client | Viewport | Files |
 | --- | --- | --- |
-| Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png` |
-| Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png` |
+| Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
+| Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces
