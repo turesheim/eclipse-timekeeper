@@ -27,6 +27,7 @@ API = '/api/v1/remarkable'
 LOCAL = ('127.0.0.1', 8080)
 HOSTS = ('webapp-prod.cloud.remarkable.engineering', 'eu.tectonic.remarkable.com')
 PANEL = Path('/web/check_panel.mjs')
+INSTANCE_PANEL = Path('/web/instance_panel.mjs')
 WORKER = Path('/worker')
 POSTGRES = Path(__file__).resolve() == Path('/probes/check_application.py') and Path('/postgres_rig.py').is_file()
 
@@ -61,7 +62,7 @@ def fixture_tls():
 
 
 @contextmanager
-def server(key):
+def server(key, *, destination=False):
     env = dict(os.environ, DAGSVERK_SERVER_DB_URL='jdbc:h2:/tmp/test', DAGSVERK_SERVER_TOKENS_FILE='/tmp/tokens.json',
                DAGSVERK_SERVER_SETUP_FILE='/tmp/setup.json' if Path('setup.json').exists() else 'NONE',
                DAGSVERK_REMARKABLE_DEVICE_KEY=key, TIMEKEEPER_CONNECT_SHARED='false',
@@ -71,11 +72,23 @@ def server(key):
                '-Djdk.net.hosts.file=/tmp/hosts', '-Djavax.net.ssl.trustStore=/tmp/fixture.p12',
                '-Djavax.net.ssl.trustStorePassword=changeit', '-Dquarkus.http.host=127.0.0.1',
                '-Dquarkus.http.port=8080', '-jar', 'timekeeper-server/quarkus-run.jar']
+    if INSTANCE_PANEL.is_file():
+        require(WORKER.is_dir(), 'Instance recovery needs an isolated worker')
+        storage = '/tmp/destination-backups' if destination else '/tmp/source-backups'
+        command.insert(1, '-Dtimekeeper.instance-backup.storage=' + storage)
+        env.update(DAGSVERK_PACKAGE_ID='dagsverk')
+    if destination:
+        require(INSTANCE_PANEL.is_file(), 'Missing isolated recovery fixture')
+        env.update(DAGSVERK_SERVER_DB_URL='jdbc:h2:/tmp/destination', DAGSVERK_SERVER_TOKENS_FILE='NONE',
+                   DAGSVERK_SERVER_SETUP_FILE='/tmp/destination-setup.json',
+                   DAGSVERK_INSTANCE_RESTORE_STORAGE='/tmp/destination-restore')
     if POSTGRES:
-        require(WORKER.is_dir() and Path('/tmp/secret').is_file(), 'Missing isolated PostgreSQL fixture')
+        secret = '/tmp/destination-secret' if destination else '/tmp/secret'
+        require(WORKER.is_dir() and Path(secret).is_file(), 'Missing isolated PostgreSQL fixture')
         # The recovery helper supplies an explicit JDBC password before Quarkus starts.
-        env.update(DAGSVERK_SERVER_DB_URL='jdbc:postgresql://127.0.0.1:5432/postgres', DAGSVERK_SERVER_DB_USER='fixture',
-                   DAGSVERK_SERVER_DB_PASSWORD_FILE='/tmp/secret')
+        port = 5433 if destination else 5432
+        env.update(DAGSVERK_SERVER_DB_URL=f'jdbc:postgresql://127.0.0.1:{port}/postgres',
+                   DAGSVERK_SERVER_DB_USER='fixture', DAGSVERK_SERVER_DB_PASSWORD_FILE=secret)
         command[1:1] = ['-Duser.home=/tmp', '-Dquarkus.profile=postgresql']
     with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as process:
@@ -160,6 +173,9 @@ def exercise():
                              permissions=['read'] if role == 'reader' else ['read', 'write']))
     Path('tokens.json').write_text(json.dumps(registry))
     key = base64.b64encode(secrets.token_bytes(32)).decode()
+    password = secrets.token_urlsafe(32)
+    passphrase = secrets.token_urlsafe(32)
+    preserved = None
 
     def desktop(role='writer', **fields):
         result = subprocess.run(['/node', PANEL], input=json.dumps(dict(token=tokens[role], **fields)).encode(),
@@ -199,18 +215,21 @@ def exercise():
                 and not state['automaticWrites'], 'Expected the seeded read-only library')
         return tag
 
-    def worker(stage):
+    def worker(stage, device_key=key):
         # Only the disposable test exchange can publish. Both processes open the same database.
         command = ['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true']
         if POSTGRES:
             command.extend(['-Duser.home=/tmp', '-Ddagsverk.rig.postgres=true'])
         command.extend(['-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage])
-        result = subprocess.run(command, input=json.dumps(dict(key=key, code=code())).encode(), timeout=150)
+        result = subprocess.run(command, input=json.dumps(dict(key=device_key, code=code())).encode(), timeout=150)
         require(result.returncode == 0, 'Desktop worker did not complete')
 
     def review_layout():
+        nonlocal preserved
         from account_rig import roundtrip
-        roundtrip(tokens)
+        if INSTANCE_PANEL.is_file():
+            desktop(instance='backup', password=password, passphrase=passphrase)
+        preserved = roundtrip(tokens)
         require(not call(role='other')[0]['paired'], 'Account import installed a cloud session')
         call(path=API + '/selection', role='other', status=409)
         desktop(role='other', restored=True)
@@ -233,7 +252,7 @@ def exercise():
         setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
     with server(key):
         if PANEL.exists():
-            desktop(setup=setup, password=secrets.token_urlsafe(32), code=code(), checklist=WORKER.is_dir())
+            desktop(setup=setup, password=password, code=code(), checklist=WORKER.is_dir())
         state, before = call()
         require(state['available'] and not state['paired'], 'Unexpected initial state')
         tag = scan(pair(before))
@@ -288,6 +307,27 @@ def exercise():
         call('POST', API + '/check', tag=tag, status=409)
         call('DELETE', tag=tag)
         print('PASS unavailable credential requires reconnect and permits local disconnect', flush=True)
+
+    if INSTANCE_PANEL.is_file():
+        from account_rig import export, files
+        fresh = base64.b64encode(secrets.token_bytes(32)).decode()
+        challenge, _ = create_challenge(Path('destination-setup.json'), owner='bootstrap')
+        with server(fresh, destination=True):
+            desktop(instance='restore', setup=challenge, password=secrets.token_urlsafe(32), passphrase=passphrase)
+        with server(fresh, destination=True):
+            state, tag = call()
+            require(not state['paired'] and not state['reconnect'], 'Restore retained a device credential')
+            require(files(export(tokens['writer'])) == preserved, 'Instance recovery changed native evidence')
+            call(path=selection, status=409)
+            pair(tag)
+            scope, _ = call(path=selection)
+            require(scope['paused'] and all(scope[name] == saved[name] for name in ('included', 'excluded')),
+                    'Recovered selection should be paused with the original rules')
+            require(call(path=API + '/sync')[0]['phase'] == 'PAUSED', 'Recovered schedule became active')
+            desktop(resume=True)
+            require(not call(path=selection)[0]['paused'], 'Explicit resume did not take effect')
+        worker('resume', fresh)
+        print('PASS restored native files, mandatory re-pair, paused selection and explicit resume', flush=True)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -362,7 +402,10 @@ def main():
     parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write synthetic screenshots')
     parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--postgres', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--instance-restore', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.instance_restore and not args.desktop_fixture:
+        parser.error('Instance recovery requires the disposable worker fixture')
     if args.postgres and not args.desktop_fixture:
         parser.error('PostgreSQL Desktop requires the disposable worker fixture')
     if args.desktop_fixture and not args.evidence:
@@ -385,6 +428,9 @@ def main():
         '--ro-bind', Path(__file__).with_name('cloud_rig.py').resolve(), '/probes/cloud_rig.py']
     with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
         captures = ['remarkable-index.png', 'remarkable-scope.png']
+        if args.instance_restore:
+            command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
+            captures.append('instance-paused.png')
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])
@@ -409,7 +455,7 @@ def main():
             from postgres_rig import launcher
             command.extend(launcher(args.postgres, Path(work)))
         command.extend([PYTHON, '-E', '-s', '-B', '/probes/check_application.py'])
-        result = subprocess.run(command, timeout=660)
+        result = subprocess.run(command, timeout=960 if args.instance_restore else 660)
         require(result.returncode == 0, 'Packaged application test failed')
         if args.evidence:
             args.evidence.mkdir(mode=0o700, parents=True)

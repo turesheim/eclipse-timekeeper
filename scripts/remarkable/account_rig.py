@@ -104,3 +104,4 @@ def roundtrip(tokens):
     require(files(export(other)) == expected, 'Recovery changed native data on re-export')
     print('PASS portable restore to a second account, repeat import, exact maps, notebooks, conflict and pending write',
           flush=True)
+    return expected
