@@ -309,16 +309,23 @@ On H2 the temporary application stops so [the test worker](../../scripts/remarka
 can open the same H2 database with the original ephemeral encryption key.
 It uses the paired device to publish to the disposable library. A second
 device edits a heading and adds a mixed notebook under the selected folder.
+It also edits a Monday, its week and a calendar event. The rig creates
+these in the configured journal and event folders under Studio. All
+three must have distinct notebook IDs. The event uses a synthetic
+occurrence from an imported file, so no calendar feed is needed.
 
 Before the next worker pass the application restarts. A WebDAV client
 changes the second line. The test expects a read-only write to fail and
 a stale retry to leave the edit intact. In the same session, Desktop
 checks two tasks in a different note. The rig compares the authored
-Markdown, the original task IDs and a five-minute work record.
+Markdown, the original task IDs and a five-minute work record. A second
+client updates the day label and edits other lines in the week and
+event through their own APIs. Both stale retries must return HTTP 412.
 
 Two worker passes must publish exactly once for each changed notebook,
-merge the text edits, import the drawing once and leave all six other
-cloud entries unchanged. The second device reopens both tasks and appends
+merge the text edits, import the drawing once and leave all nine other
+cloud entries unchanged. This includes the daily notebook, whose new
+label belongs only in Dagsverk. The second device reopens both tasks and appends
 a line after the final newline of the merged note. Two more worker passes
 must restore the original checklist and import the new line without
 sending either edit back. The peer then inserts a reminder and a blank
@@ -327,7 +334,12 @@ accept the peer's explicit removal of just the blank paragraph.
 After the H2 restart or directly on PostgreSQL, Chromium checks both tasks and their work history,
 the merged source including the final line break, the stored Markdown and
 attachment bytes, and every decoded pixel of the drawing against the
-independent worker run.
+independent worker run. It also opens the merged week and compares the
+day, week and event APIs with the original vault entries. Daily history
+must record exactly one additional note version and one label change,
+both with the packaged build identity. Only the
+event body appears on the second device. The event download must retain
+the exact UTF-8 byte order mark, comments, metadata and CRLF endings.
 
 The worker also publishes a route with an embedded PNG. Resizing the
 linked file must leave the cloud notebook intact and open a layout
@@ -348,7 +360,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 
 | Client | Viewport | Files |
 | --- | --- | --- |
-| Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `peer-append.png`, `route-saved.png` |
+| Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
