@@ -22,7 +22,7 @@ IMAGES = f'https://codeload.github.com/ricklupton/rmscene/zip/{IMAGE_REVISION}'
 SAMPLES = (
     'figures.rmdoc', 'source.md', 'mapping.json', 'table.png', 'flowchart.png',
     'first-edit.rmdoc', 'first-edit.md', 'second-edit.rmdoc', 'second-edit.md',
-    'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json',
+    'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json', 'removed.rmdoc',
     'mixed/original.rmdoc', 'mixed/original.md', 'mixed/first-edit.rmdoc', 'mixed/first-edit.md',
     'mixed/second-edit.rmdoc', 'mixed/second-edit.md',
 )
