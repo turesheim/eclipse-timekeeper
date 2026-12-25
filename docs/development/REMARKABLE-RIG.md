@@ -573,6 +573,19 @@ edit must reach the original notebook exactly once. The two attachment
 screenshots also show the folder warning appear and clear. The other
 three comparisons must stay open.
 
+### Keep one note when excluding a folder
+
+In the same rehearsal, Desktop opens `Studio/Coast` and uses the keyboard
+to choose **Keep on move** for `Tide.md`. It excludes Coast and saves.
+On reopening the folder, only Tide should be checked. The next worker
+moves it to `Tide chart.md` at the top level and changes one line.
+
+Check `pin-saved.png` and `pin-moved.png`. The same direct rule should
+appear before and after the move. Wind stays in the excluded folder.
+The worker verifies the new text and the existing notebook ID under
+the dedicated Dagsverk folder. Two passes must change the cloud root
+only once and leave every other entry identical.
+
 ### Follow a pen mark through three restarts
 
 The same disposable peer edits the restored `Ink and images` notebook
@@ -623,7 +636,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png`, `pin-saved.png`, `pin-moved.png` |
 | Desktop with `--instance-restore` | 1440 × 1550 px | `pen-added.png`, `pen-moved.png`, `pen-erased.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run

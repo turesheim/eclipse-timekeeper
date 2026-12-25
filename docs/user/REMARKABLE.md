@@ -58,6 +58,11 @@ a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
 
+In the isolated test, a directly selected note can move to the top of
+the Dagsverk folder when you exclude its previous folder. Check the old
+location first if another device has changed it. A folder rename or move
+can also need review if it would move an excluded notebook.
+
 ## Troubleshooting
 
 - **Sign-in returns to the login page.** On a forwarded HTTP port,

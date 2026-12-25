@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
@@ -46,6 +45,7 @@ final class RemarkableSync {
     private final class Pass {
         private final RemarkableInventory inventory;
         private final RemarkableCloud cloud;
+        private RemarkableMove.Scope moves;
         private final Map<UUID, UUID> folders = new HashMap<>();
         private RemarkableLibrary library;
         private boolean finished;
@@ -241,6 +241,11 @@ final class RemarkableSync {
 
         private record Routing(Location location, UUID inbound, RemarkableMove outbound) {}
 
+        private RemarkableMove.Scope moves() {
+            if (moves == null) moves = new RemarkableMove.Scope(inventory);
+            return moves;
+        }
+
         private Routing route(Location previous, Place desired, Place observed) {
             if (previous == null) return null;
             if (desired.equals(observed)) return new Routing(Location.same(desired), null, null);
@@ -249,14 +254,16 @@ final class RemarkableSync {
             if (!local && !remote) return new Routing(previous, null, null);
             if (local && remote || desired.parent() == null || observed.parent() == null) return null;
             var mapped = destinations();
-            if (!mapped.containsValue(observed.parent()) || !mapped.containsValue(desired.parent())) return null;
+            if (!mapped.containsValue(desired.parent())) return null;
             if (local) {
                 // A disambiguating local suffix does not rename the tablet notebook on a parent-only move.
                 var title = desired.title().equals(previous.local().title()) ? observed.title() : desired.title();
-                var move = new RemarkableMove(mapped.get(VaultIndex.ROOT), Set.copyOf(mapped.values()),
+                var checked = moves().sourcePath(observed.parent(), mapped.values(), library);
+                var move = new RemarkableMove(mapped.get(VaultIndex.ROOT), checked,
                         desired.parent(), title, System.currentTimeMillis());
                 return new Routing(new Location(desired, new Place(desired.parent(), title)), null, move);
             }
+            if (!mapped.containsValue(observed.parent())) return null;
             var destination = mapped.entrySet().stream().filter(item -> item.getValue().equals(observed.parent()))
                     .map(Map.Entry::getKey).findFirst().orElseThrow();
             return new Routing(new Location(desired, observed), destination, null);
@@ -279,6 +286,7 @@ final class RemarkableSync {
             if (route == null) return review(lease, "MOVED", null);
             if (lease.folder()) {
                 if (route.outbound() != null) {
+                    if (moves().hasExcludedChildren(document)) return review(lease, "MOVED", null);
                     var ready = work.merged(lease, metadata.revision(), null);
                     var rename = move(library, ready.target(library.root()), route.outbound())
                             .orElseThrow(() -> new Failure(Problem.STALE));

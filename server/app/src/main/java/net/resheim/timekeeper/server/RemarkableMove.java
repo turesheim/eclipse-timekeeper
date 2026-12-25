@@ -5,11 +5,17 @@ import static net.resheim.timekeeper.server.RemarkableCloud.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import com.fasterxml.jackson.core.JsonToken;
+
+import net.resheim.timekeeper.server.RemarkableInventory.Known;
+import net.resheim.timekeeper.server.RemarkableInventory.Location;
 
 /** Both ancestor chains must stay within the caller's explicitly mapped destination tree. */
 record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, long modified) {
@@ -22,6 +28,53 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
     }
 
     @Override public String toString() { return "RemarkableMove[]"; }
+
+    /** A former selection can prove a path out. It never authorizes a destination. */
+    static final class Scope {
+        private final Map<UUID, Known> inactive = new HashMap<>();
+        private final Set<UUID> retained = new HashSet<>();
+
+        Scope(RemarkableInventory plan) {
+            var active = new HashSet<UUID>();
+            plan.items().forEach(item -> active.add(item.local()));
+            var byRemote = new HashMap<UUID, Known>();
+            plan.known().forEach((local, item) -> {
+                byRemote.put(item.remote(), item);
+                if (!active.contains(local)) inactive.put(item.remote(), item);
+            });
+            // Moving an ancestor also moves excluded peers and tombstones. Until readback either
+            // the accepted or the proposed location of an unconfirmed write may be in use.
+            var pending = new ArrayDeque<>(inactive.keySet());
+            while (!pending.isEmpty()) {
+                var item = byRemote.get(pending.removeFirst());
+                if (item == null) continue;
+                protect(item.location(), pending);
+                protect(item.sentLocation(), pending);
+            }
+        }
+
+        private void protect(Location location, ArrayDeque<UUID> pending) {
+            if (location == null) return;
+            var parent = location.remote().parent();
+            if (parent != null && retained.add(parent)) pending.addLast(parent);
+        }
+
+        boolean hasExcludedChildren(UUID folder) { return retained.contains(folder); }
+
+        Set<UUID> sourcePath(UUID parent, Collection<UUID> destinations, RemarkableLibrary library) {
+            var allowed = new HashSet<>(destinations);
+            while (!destinations.contains(parent)) {
+                var known = inactive.get(parent);
+                var entry = library.entries().get(parent.toString());
+                if (known == null || known.pending() || known.problem() != null || known.location() == null
+                        || entry == null || !entry.hash().equals(known.revision()) || !allowed.add(parent))
+                    throw new RemarkableWork.MoveOutsideSelection();
+                parent = known.location().remote().parent();
+                if (parent == null) throw new RemarkableWork.MoveOutsideSelection();
+            }
+            return allowed;
+        }
+    }
 
     private static UUID id(String value) {
         try {

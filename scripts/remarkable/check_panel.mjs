@@ -101,6 +101,7 @@ async function exercise() {
     await page.screenshot({path:'/evidence/attachment-' + state + '.png',fullPage:true});
     await compareRoute(page,issues,data.repaired);
     if (data.repaired) {
+      await pinnedNote(page,card,true);
       console.log('PASS Desktop cleared the repaired attachment and folder warnings and kept all three conflicts');
       await api.dispose();
       return;
@@ -133,6 +134,7 @@ async function exercise() {
       await review.getByRole('link',{name:'Back to reMarkable'}).click();
       console.log('PASS Desktop compared all three versions of ' + name + ' after restart');
     }
+    await pinnedNote(page,card,false);
     await api.dispose();
     return;
   }
@@ -541,6 +543,45 @@ async function verifyDrawing(page,navigation,api,headers) {
   const capture = data.pen ? data.pen + '.png' : data.restored ? 'restored-drawing.png' : 'remarkable-drawing.png';
   await page.screenshot({path:'/evidence/' + capture,fullPage:true});
   console.log('PASS Desktop verified the Markdown bytes, stored PNG and every rendered pixel in ' + capture);
+}
+
+async function pinnedNote(page,card,moved) {
+  stage = 'follow a direct rule after excluding its parent';
+  await card.getByRole('link',{name:'Choose notes and folders'}).click();
+  const rules = page.locator('.remarkable-selection');
+  const open = name => rules.getByRole('button',{name:'Open folder ' + name,exact:true}).click();
+  const choice = name => rules.getByLabel('Include ' + name,{exact:true});
+  if (!moved) {
+    await open('Studio');
+    await open('Coast');
+    await expect(choice('Wind.md')).toBeChecked();
+    await rules.getByRole('button',{name:'Keep on move (Tide.md)'}).press('Enter');
+    await expect(choice('Tide.md')).toHaveAccessibleDescription('Included directly');
+    await rules.getByRole('navigation',{name:'Selection folder path'}).getByRole('button',{name:'Studio'}).click();
+    await choice('Coast').uncheck();
+    await rules.getByRole('button',{name:'Save selection'}).click();
+    await expect(rules.getByRole('status')).toContainText('Selection saved',{timeout:30000});
+    await open('Studio');
+    await expect(choice('Coast')).not.toBeChecked();
+    await open('Coast');
+    await expect(choice('Wind.md')).toHaveAccessibleDescription('Not selected');
+    await expect(choice('Wind.md')).not.toBeChecked();
+  }
+  const note = choice(moved ? 'Tide chart.md' : 'Tide.md');
+  await expect(note).toBeChecked();
+  await expect(note).toHaveAccessibleDescription('Included directly');
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/' + (moved ? 'pin-moved.png' : 'pin-saved.png'),fullPage:true});
+  if (moved) {
+    await open('Studio');
+    await expect(choice('Coast')).toHaveAccessibleDescription('Excluded');
+    await open('Coast');
+    await expect(choice('Wind.md')).toBeVisible();
+    await expect(choice('Wind.md')).not.toBeChecked();
+    await expect(choice('Tide.md')).toHaveCount(0);
+    console.log('PASS Desktop retained the direct rule and kept Coast and Wind outside the selection');
+  }
 }
 
 async function compareRoute(page,issues,removed) {
