@@ -187,6 +187,7 @@ public final class CloudProbe {
     /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
     static final class Writer extends Local implements PublicationExchange {
         boolean lose;
+        Runnable afterAcceptance = () -> {};
         volatile int mutations;
         @Override public Reply send(Request original) throws IOException {
             if (original.method() != Method.PUT) return super.send(original);
@@ -204,7 +205,10 @@ public final class CloudProbe {
                 local.header("rm-filename", original.filename()).header("x-goog-hash", original.checksum());
             }
             var result = CloudProbe.send(local.PUT(HttpRequest.BodyPublishers.ofByteArray(original.payload())));
-            if (root && lose && result.statusCode() == 200) throw new IOException("Accepted response discarded");
+            if (root && result.statusCode() == 200) {
+                afterAcceptance.run();
+                if (lose) throw new IOException("Accepted response discarded");
+            }
             return new Reply(result.statusCode(), null, result.body());
         }
     }
@@ -406,9 +410,13 @@ public final class CloudProbe {
                 + panels.getFirst().images() + " placed images");
     }
 
-    public static void main(String[] args) throws Exception {
+    static void checkLoopback() throws IOException {
         for (var nic : NetworkInterface.networkInterfaces().toList())
             check(nic.isLoopback(), "Test requires an isolated loopback-only network");
+    }
+
+    public static void main(String[] args) throws Exception {
+        checkLoopback();
         if (args.length > 0) {
             check(args.length == 1 && Set.of("seed", "check").contains(args[0]), "Unknown mode");
             persistent(args[0].equals("seed"));

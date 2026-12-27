@@ -215,6 +215,34 @@ The same stale-decision test failed on the previous package `e8f1f7f3`.
 The server regression passed on H2 and PostgreSQL 18. Only the disposable
 test worker could publish to the isolated library.
 
+## Graphic comparisons and PostgreSQL recovery on 23 December 2026
+
+The focused server package of `f7d25615` (SHA-256
+`b2e82bdb410b65ce9deab0664f2cf3315157040afc2464fe3e97f68d631d50cf`)
+passed the offline Desktop rehearsal. The comparison showed the changed
+local route between the original and current native previews. After an
+independent edit, the stale decision failed and the same page showed
+the newer local image. Saving a separate copy retained the original
+Markdown and the latest PNG. All 21 reMarkable Chromium cases and
+three focused Linux WebKit comparisons passed over HTTPS.
+
+The [isolated worker test](../development/REMARKABLE-RIG.md#exercise-worker-recovery-on-postgresql)
+used that package with rmfakecloud v0.0.34 and separate temporary
+PostgreSQL 17.12 and 18.7 clusters on Linux x86-64. Both runs passed.
+
+- A second JVM stopped immediately after the server accepted the root
+  update. Its lease excluded another claimant. After the simulated lease
+  expiry the worker reopened the database, verified the exact source
+  and original notebook identity, and sent no second mutation.
+- Two periodic workers in a single JVM shared the database through
+  separate pools. A local edit advanced the root once. The same tests
+  for peer appends, retained conflicts, mixed imports and linked image
+  replacement passed on both versions.
+
+These results exercise worker process loss with the database and
+rmfakecloud still running. They do not establish database failover,
+operation on a NAS, a production cloud update or tablet compatibility.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

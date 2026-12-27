@@ -43,6 +43,7 @@ The options determine which additional checks run.
 | --- | --- |
 | `--distribution` | The ZIP matches its adjacent SHA-256 checksum. |
 | `--offline` | Both pinned downloads and both Python wheels match their required hashes. |
+| `--postgres DIR` | A disposable PostgreSQL 17 or 18 cluster starts and stops inside the isolated namespace. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
 | `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
 | `--install` | The normal home path fits a Unix socket and the systemd user manager responds. |
@@ -69,6 +70,8 @@ wheels, verifies both downloads and runs the independent graphic reader
 and the full mixed-notebook rehearsal. It discards the environment and
 temporary library when finished.
 
+- Add [`--postgres /usr/lib/postgresql/18`](#exercise-worker-recovery-on-postgresql)
+  to repeat the worker scenario on a disposable PostgreSQL cluster.
 - Add `--application` for the packaged HTTPS and account tests or
   `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
   and its extra prerequisites.
@@ -136,6 +139,39 @@ type 250 warning and BLOCKED line are the expected unknown-record diagnostic.
 Omit `--images` for the wheel-only text and ink case. For offline runs supply
 the downloaded `rmfakecloud-x64` with `--rmfakecloud /path/to/rmfakecloud-x64`
 to `check_rig.py`, `prepare` or `install`. The digest check still applies.
+
+## Exercise worker recovery on PostgreSQL
+
+Use a trusted Debian or Ubuntu x86-64 installation of `postgresql-18`
+or `postgresql-17` with `libpq5` and the required system libraries.
+Use the package directory containing `bin` and `lib`. An extracted package
+tree also works if the matching `share/postgresql` and
+`lib/x86_64-linux-gnu/libpq.so.5` exist under the same prefix. The
+four-file offline kit does not include OS packages.
+
+```sh
+pg=/usr/lib/postgresql/18
+python3.13 -B scripts/remarkable/provision_rig.py --check --postgres "$pg"
+python3.13 -B scripts/remarkable/provision_rig.py --postgres "$pg" \
+  --distribution server/target/distribution/timekeeper-server.zip
+```
+
+The default H2 run comes first. The extra run starts a separate
+rmfakecloud library, initializes a new cluster on private loopback and
+uses the packaged JDBC driver. No database address, login or existing
+data directory is needed. A random password, the database files and
+the database log live in the namespace's temporary filesystem. The
+option has no effect on the permanent service or the H2 database used
+by the Desktop rehearsal.
+
+A second worker JVM exits abruptly just after rmfakecloud accepts a root
+update, before the worker can record the response. The first process
+checks that the lease still holds. After advancing only the test clock,
+it reopens the database and checks that the original notebook and exact
+Markdown were recovered without another root update. Look for
+`PostgreSQL replica JVM stopped` and `PostgreSQL reopen and no replay`.
+The two periodic workers then repeat the remaining scenarios with
+separate connection pools in one JVM.
 
 ## Compare native exports locally
 

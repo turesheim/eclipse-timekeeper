@@ -78,17 +78,54 @@ class CloudRigTest(unittest.TestCase):
             self.prepare()
         self.assertEqual((moved / 'data').read_bytes(), b'existing data')
 
-    def provisioning(self):
-        def load(name):
-            path = Path(self.rig.__file__).with_name(name + '.py')
-            spec = importlib.util.spec_from_file_location(name, path)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
+    def load(self, name):
+        path = Path(self.rig.__file__).with_name(name + '.py')
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
+    def provisioning(self):
         with patch.dict(sys.modules, cloud_rig=self.rig):
-            sys.modules['check_cloud'] = load('check_cloud')
-            return load('provision_rig')
+            sys.modules['postgres_rig'] = self.load('postgres_rig')
+            sys.modules['check_cloud'] = self.load('check_cloud')
+            return self.load('provision_rig')
+
+    def test_postgres_never_runs_against_a_user_library_or_desktop_database(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
+            check = self.load('check_cloud')
+        common = ['cloud', '--distribution', str(self.binary), '--postgres', '/usr/lib/postgresql/18']
+        for mode in (['--persistent'], ['--seed'], ['--rmfakecloud', str(self.binary), '--desktop-fixture', str(self.folder)]):
+            with (self.subTest(mode=mode), patch.object(sys, 'argv', common + mode),
+                  patch.object(sys, 'stderr'), patch.object(check, 'namespace', side_effect=AssertionError('started'))):
+                with self.assertRaises(SystemExit) as error:
+                    check.main()
+                self.assertEqual(2, error.exception.code)
+        self.assertFalse(self.folder.exists())
+
+    def test_postgres_refuses_a_host_process_and_unrelated_or_incomplete_packages(self):
+        fixture = self.load('postgres_rig')
+        with patch.object(fixture.subprocess, 'run', side_effect=AssertionError('unexpected command')):
+            with self.assertRaisesRegex(SystemExit, 'loopback-only'):
+                fixture.isolated('18', [])
+            self.folder.mkdir()
+            for invalid in ('data', 'lib/postgresql/16', 'lib/postgresql/18'):
+                with self.assertRaisesRegex(SystemExit, 'PostgreSQL'):
+                    fixture.launcher(self.folder / invalid, self.folder)
+            self.assertEqual([], list(self.folder.iterdir()))
+
+    def test_postgres_preflight_failure_prevents_downloads_and_installation(self):
+        setup = self.provisioning()
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--check', '--postgres', str(self.folder),
+                                                    '--save-downloads', str(self.folder), '--install']))
+        self.enterContext(patch.object(setup, 'check_user_manager'))
+        self.enterContext(patch.object(setup, 'probe'))
+        self.enterContext(patch.object(setup.shutil, 'which', return_value='/jdk/bin/java'))
+        self.enterContext(patch.object(setup, 'urlopen', side_effect=AssertionError('unexpected download')))
+        self.enterContext(patch.object(setup, 'install', side_effect=AssertionError('unexpected installation')))
+        with self.assertRaisesRegex(SystemExit, 'PostgreSQL'):
+            setup.main()
+        self.assertFalse(self.folder.exists())
 
     def test_offline_setup_refuses_missing_or_changed_inputs_without_downloading(self):
         setup = self.provisioning()
