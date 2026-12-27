@@ -686,6 +686,8 @@
   "ui.make_time_count": "La tiden telle.",
   "ui.track_work_and_manage_your_projects_in_the_browser": "Registrer arbeid og administrer prosjektene dine i nettleseren.",
   "ui.sign_in_method": "Innloggingsmetode",
+  "ui.session_use_https": "Kunne ikke gjenopprette økten. Åpne Dagsverk via HTTPS slik at nettleseren kan sende den sikre informasjonskapselen for økten. Logg deretter inn på nytt.",
+  "ui.session_cookie_required": "Kunne ikke gjenopprette økten. Logg inn på nytt. Nettleseren må sende den sikre informasjonskapselen for økten til Dagsverk.",
   "ui.username_and_password": "Brukernavn og passord",
   "ui.first_administrator_setup": "Oppsett av første administrator",
   "ui.recover_account": "Gjenopprett konto",
