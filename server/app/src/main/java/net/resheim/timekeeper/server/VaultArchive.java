@@ -25,7 +25,9 @@ final class VaultArchive {
         json.writeObjectFieldStart("vault");json.writeNumberField("format",1);var settings=object().put("journalFolder","journal").put("eventsFolder","events").put("assetsFolder","assets").put("syncObsidianConfig",false).put("hideJournalFolder",false).put("recentNotesDays",VaultSettings.RECENT_DAYS).put("editorCursor","default");
         AccountArchive.records(connection,owner,VaultSettings.TYPE,value->settings.setAll(logical(value,SETTINGS_FIELDS)));json.writeObjectField("settings",settings);
         json.writeArrayFieldStart("entries");AccountArchive.records(connection,owner,VaultIndex.ENTRY,value->json.writeTree(logical(value,ENTRY_FIELDS)));json.writeEndArray();
-        json.writeArrayFieldStart("files");files(connection,owner,(path,source)->json.writeTree(object().put("path",path).put("bytes",source.length()).put("sha256",source.digest())));json.writeEndArray();json.writeEndObject();
+        json.writeArrayFieldStart("files");files(connection,owner,(path,source)->json.writeTree(object().put("path",path).put("bytes",source.length()).put("sha256",source.digest())));json.writeEndArray();
+        RemarkableArchive.metadata(connection,owner,json);
+        json.writeEndObject();
     }
     static byte[] read(ZipFile zip,JsonNode file,int maximum)throws IOException{
         String path=file.path("path").asText();long size=file.path("bytes").asLong(-1);
@@ -34,9 +36,13 @@ final class VaultArchive {
         try(var stream=zip.getInputStream(entry)){byte[] bytes=stream.readNBytes((int)size+1);if(bytes.length!=size||!ArchiveJournalFiles.digest(bytes).equals(file.path("sha256").asText()))throw ApiFailure.validation();return bytes;}
     }
     static Set<String> verify(ZipFile zip,JsonNode vault)throws IOException{
-        if(!vault.isObject()||vault.path("format").asInt()!=1||!names(vault).equals(Set.of("format","settings","entries","files"))||!vault.path("entries").isArray()||!vault.path("files").isArray())throw ApiFailure.validation();
+        var fields=names(vault);
+        fields.remove("remarkable");
+        if(!vault.isObject()||vault.path("format").asInt()!=1||!fields.equals(Set.of("format","settings","entries","files"))||!vault.path("entries").isArray()||!vault.path("files").isArray())throw ApiFailure.validation();
+        if(vault.has("remarkable")&&vault.path("entries").isEmpty())throw ApiFailure.validation();
         var paths=new HashSet<String>();
         for(var file:vault.path("files")){if(!names(file).equals(Set.of("path","bytes","sha256"))||!paths.add(file.path("path").asText()))throw ApiFailure.validation();read(zip,file,VaultLimits.MAXIMUM_FILE);}
+        if(vault.has("remarkable"))paths.addAll(RemarkableArchive.verify(zip,vault.get("remarkable")));
         graph(vault);return paths;
     }
     private static Map<UUID,ObjectNode> graph(JsonNode vault){
@@ -138,6 +144,7 @@ final class VaultArchive {
                 if(!VaultCollection.id(entry).equals(VaultIndex.ROOT))state.changed(retained,1,false);
             }
             if(!used.equals(files.keySet()))throw ApiFailure.validation();
+            RemarkableArchive.restore(zip,vault.path("remarkable"),store);
         }catch(IOException unavailable){throw new ApiFailure(503,"UNAVAILABLE");}
         // An explicitly restored layout is authoritative, independent of whether
         // the target's Notes tab was visited before this import.

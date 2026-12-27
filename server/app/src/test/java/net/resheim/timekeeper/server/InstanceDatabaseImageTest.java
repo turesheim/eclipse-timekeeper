@@ -88,6 +88,26 @@ class InstanceDatabaseImageTest {
         }
     }
 
+    @Test void cloudSessionsAreOmittedWhileMappingsAndRecoveryEvidenceSurviveAFullRestore() throws Exception {
+        try(var source=database();var target=database()) {
+            seed(source);
+            for(String type:List.of("RM_AUTH","RM_SCHEDULE","RM_SCOPE","RM_WORK","RM_COPY","RM_RECOVERY"))
+                execute(source,"INSERT INTO tk_resource VALUES('a',?,?,1,?)",type,UUID.randomUUID(),
+                        object().put("marker","preserved-"+type).toString());
+            source.commit();
+            Path image=snapshot(source,"cloud.json");
+            var text=Files.readString(image);
+            assertFalse(text.contains("preserved-RM_AUTH"));
+            assertFalse(text.contains("preserved-RM_SCHEDULE"));
+            for(String type:List.of("RM_SCOPE","RM_WORK","RM_COPY","RM_RECOVERY"))assertTrue(text.contains("preserved-"+type));
+            InstanceDatabaseImage.replace(target,image);target.commit();
+            assertEquals(-1,Files.mismatch(image,snapshot(target,"restored-cloud.json")));
+            try(var rows=source.createStatement().executeQuery("SELECT COUNT(*) FROM tk_resource WHERE entity_type='RM_AUTH'")){
+                assertTrue(rows.next());assertEquals(1,rows.getInt(1));
+            }
+        }
+    }
+
     @Test void preflightRejectsInvalidPrivateRecordsAndRemovesScratchDatabase() throws Exception {
         try(var source=database()) {
             seed(source);Path image=snapshot(source,"source.json");String valid=Files.readString(image);

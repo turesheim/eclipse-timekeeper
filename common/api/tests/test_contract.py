@@ -100,6 +100,15 @@ class ContractTest(unittest.TestCase):
             if op['operationId'] != 'remarkableReview':
                 self.assertIn({'$ref': '#/components/parameters/IfMatch'}, op['parameters'])
 
+    def test_native_recovery_file_paths_cannot_supply_credentials_or_commands(self):
+        entry = validator('AccountArchiveRemarkableFile')
+        record = dict(path='vault/remarkable/' + ID + '/notebook.rmdoc', bytes=43, sha256='c' * 64)
+        entry.validate(record)
+        for name in ['credentials.json', 'queue.json', '../source.md', 'notebook.pdf', 'source.md/other']:
+            self.assertFalse(entry.is_valid({**record, 'path': 'vault/remarkable/' + ID + '/' + name}))
+        for invalid in [dict(bytes=-1), dict(bytes=67108865), dict(sha256='bad'), dict(ownerId='other')]:
+            self.assertFalse(entry.is_valid({**record, **invalid}))
+
     def test_client_retirement_is_optional_boolean_and_portable(self):
         client={'name':'Historical client','color':'#176653'}
         for schema in ['ClientInput','TransferClient']:

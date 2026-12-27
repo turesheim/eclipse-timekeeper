@@ -548,6 +548,29 @@ under the owner's native storage quota. A subsequent resolution can
 retire the previous pair. Retention is independent of the note revision
 window. A quota error rolls back the entire decision.
 
+### Portable recovery
+
+Account ZIP files with private reMarkable data add an optional
+`vault.remarkable` inventory. Each record names one allowlisted path,
+byte length and SHA-256. Under `vault/remarkable/`, each selection has a
+rule file and each mapped entry has a `mapping.json`. Its references
+identify copies in adjacent directories. Each holds the complete
+`notebook.rmdoc`, original `source.md` and, for a common or proposed
+version, `spans.json`. Unconfirmed changes include the proposed operation
+ID and observed hashes. A conflict carries the local and native inputs.
+The account ZIP contains neither the paired device token nor its encrypted
+envelope, scheduler leases or executable publication requests.
+
+An uploaded archive is untrusted. Validate every file and store its bytes
+as private recovery data counted against the owner's Notes quota.
+Importing a replacement gives reMarkable a new generation while preserving
+the vault identity used by existing clients. Imports never install
+credentials, active selections, mappings or outbound jobs. Export the
+account again to recover the retained files. Automated adoption of a
+portable mapping requires separate validation against a live account and
+is unavailable. See [instance backup](INSTANCE-BACKUP.md) for the distinct
+whole-database recovery path.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.
