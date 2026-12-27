@@ -7,6 +7,9 @@ import static net.resheim.timekeeper.server.RemarkableCloud.*;
 import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -124,6 +127,46 @@ final class WorkerProbe implements AutoCloseable {
         notebook(base, target, changed).orElseThrow().send(new CloudProbe.Lease(target));
     }
 
+    /** The peer adds a new copy under the mapped folder. Check what the worker actually stores in Notes. */
+    private void incoming(RemarkableCloud peer) throws Exception {
+        var work = new RemarkableWork(store, limits, KEY);
+        var folder = store.transaction(OWNER, () -> VaultCollection.id(vault.get(DIRECTORY)));
+        var parent = work.plan(OWNER).known().get(folder).remote();
+        var base = RemarkableLibrary.open(peer);
+        var target = new Target(OWNER, base.account(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                base.root(), null);
+        var original = CloudProbe.copyForImport(target.item(), parent);
+        notebook(base, target, original).orElseThrow().send(new CloudProbe.Lease(target));
+        var root = peer.root();
+        int sent = writer.mutations;
+        pass(true, "ATTENTION"); // The previous note still needs review. Other notes must continue to sync.
+        var note = store.transaction(OWNER, () -> vault.get(DIRECTORY.resolve("Ink and images.md")));
+        var local = VaultCollection.id(note);
+        check(target.item().equals(work.plan(OWNER).known().get(local).remote()), "Incoming identity changed");
+        var lease = work.claim(OWNER, local).orElseThrow();
+        var retained = work.baseline(lease).orElseThrow().open();
+        work.release(lease);
+        check(retained.previews().size() == 1, "Expected one mapped panel");
+        String name = retained.previews().getFirst().filename();
+        byte[] asset = store.transaction(OWNER, () -> JournalAssets.bytes(new JournalAssets(store).get(name)));
+        byte[] source = store.transaction(OWNER, () -> vault.read(vault.get(local)));
+        var preview = RemarkablePreview.render(original, original.pages().getFirst().id()).getFirst();
+        check(preview.png().equals(java.nio.ByteBuffer.wrap(asset)), "Displayed PNG differs from accepted page");
+        check(Arrays.equals(source, retained.source()) && new String(source, UTF_8).endsWith("![[" + name + "]]"),
+                "Missing portable preview reference");
+        for (var member : original.memberNames())
+            check(original.member(member).equals(retained.notebook().member(member)), "Changed original member");
+        pass(true, "ATTENTION");
+        check(sent == writer.mutations && root.equals(peer.root()) && work.plan(OWNER).known().size() == 4,
+                "Repeated import published or duplicated the drawing");
+        var output = Path.of("/desktop-fixture");
+        if (Files.isDirectory(output)) {
+            Files.write(output.resolve("note.md"), source, StandardOpenOption.CREATE_NEW);
+            Files.write(output.resolve("panel.png"), asset, StandardOpenOption.CREATE_NEW);
+        }
+        System.out.println("PASS mixed notebook import, original members, portable Markdown, PNG and repeat pass");
+    }
+
     static void run(Device device, Device other) throws Exception {
         var peer = connect(new CloudProbe.Writer(), other);
         var untouched = RemarkableLibrary.open(peer).entries();
@@ -169,6 +212,7 @@ final class WorkerProbe implements AutoCloseable {
             check(latest.size() == untouched.size() + 3 && latest.entrySet().containsAll(untouched.entrySet()),
                     "Changed an unrelated item or duplicated a document");
             System.out.println("PASS independent edits, Markdown byte preservation, overlap review and stable identities");
+            reopened.incoming(peer);
         }
     }
 }

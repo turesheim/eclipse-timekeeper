@@ -309,6 +309,21 @@ public final class CloudProbe {
         return files;
     }
 
+    static RemarkableNotebook copyForImport(UUID notebook, UUID parent) throws IOException {
+        var files = new TreeMap<String, byte[]>();
+        for (var member : members("original").entrySet()) {
+            check(member.getKey().startsWith(DOC.toString()), "Unexpected fixture namespace");
+            var bytes = member.getValue();
+            if (member.getKey().equals(DOC + ".metadata")) {
+                var metadata = JsonValues.object().put("type", "DocumentType").put("visibleName", "Ink and images")
+                        .put("parent", parent.toString()).put("lastModified", "1001");
+                bytes = JsonValues.MAPPER.writeValueAsBytes(metadata);
+            }
+            files.put(notebook + member.getKey().substring(DOC.toString().length()), bytes);
+        }
+        return RemarkableNotebook.assemble(files);
+    }
+
     private static RemarkableNotebook verify(RemarkableLibrary library, Reference other, String name) throws IOException {
         check(library.root().schema() == 3 && library.ids().size() == 2, "Inventory");
         check(other.hash.equals(library.entries().get(OTHER.toString()).hash()), "Unrelated root changed");

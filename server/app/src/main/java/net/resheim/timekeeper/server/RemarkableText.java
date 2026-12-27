@@ -46,6 +46,8 @@ final class RemarkableText {
         }
     }
 
+    boolean hasText() { return !lines.isEmpty(); }
+
     /** No visible characters means a graphics-only or empty document, never a request to erase a note. */
     Optional<byte[]> initialSource(Identity note) {
         checkDocument(note);

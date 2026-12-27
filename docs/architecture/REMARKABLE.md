@@ -272,6 +272,34 @@ stroke respectively. The added blank page produced none. A synthetic page
 with a checkmark, table and second image rendered as one crop. These
 observations establish neither tablet layout after reflow nor native writes.
 
+### Portable previews for the test worker
+
+For an incoming notebook, the worker renders visible groups in manifest
+page order. It appends each PNG as an Obsidian-compatible file embed such
+as `![[remarkable-<sha256>.png]]`. The filename comes from the PNG bytes.
+The configured journal asset folder holds one copy per owner. Bare names
+allow the Notes resolver to find the same attachment after a note moves.
+If the name already belongs to different data or a deleted asset, the
+transaction rolls back. Users can resolve an ambiguous name in Notes.
+
+The private version 2 source map records the ordered page, author,
+group, anchoring, stroke and image counts and attachment name for each
+embed. Typed offsets cover the original Markdown prefix only. The worker
+removes the exact mapped suffix before comparing text. Similar links
+elsewhere in the document remain user text. An ink-only note has an
+empty typed span list. The accepted native archive supplies the original
+strokes, placements and image binaries for every crop.
+
+A changed crop produces a new name. Old assets stay available to
+historical revisions and retained conflicts. No cleanup is scheduled.
+An edit to the mapped references, removal of the last visible content
+or an unverified change to an annotated layout requires review. Keep
+both copies to recover the original when text-only resolution is unsafe.
+The worker commits the note, journal attachments, source map and native
+archive together. Rendering is bounded to 16 graphic pages, 32 panels,
+5 MB per PNG and 16 MB of PNGs per document. The existing asset and
+vault quotas also apply. The worker never loads Markdown URLs.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on

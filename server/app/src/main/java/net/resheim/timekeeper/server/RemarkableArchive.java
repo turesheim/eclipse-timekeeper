@@ -82,13 +82,14 @@ final class RemarkableArchive {
             output.accept(prefix + "notebook.rmdoc", decode(row, "archive", "archiveHash"));
             byte[] map = Base64.getDecoder().decode(row.path("mapping").asText());
             if (map.length > 0) {
-                var baseline = MAPPER.readValue(map, RemarkableSource.Baseline.class);
+                var baseline = MAPPER.readValue(map, RemarkableCopy.Mapping.class);
                 if (!baseline.identity().equals(new RemarkableSource.Identity(owner, uuid(row.get("local")),
                         uuid(row.get("document"))))) throw new IOException("Invalid native source map");
                 var spans = object().put("version", baseline.version()).put("digest", baseline.digest())
                         .put("local", baseline.identity().entry().toString())
                         .put("document", baseline.identity().notebook().toString());
                 spans.set("spans", MAPPER.valueToTree(baseline.spans()));
+                if (!baseline.previews().isEmpty()) spans.set("previews", MAPPER.valueToTree(baseline.previews()));
                 output.accept(prefix + "spans.json", MAPPER.writeValueAsBytes(spans));
             }
         });

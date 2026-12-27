@@ -198,6 +198,25 @@ class VaultRemarkableWorkerTest {
             return new RemarkableIncoming(store, limits, KEY, service).run(owner, cursor);
         }
 
+        RemarkableNotebook sketch(UUID document, boolean mixed, boolean erased) throws IOException {
+            var plan = current();
+            var base = library();
+            var prior = base.entries().get(document.toString());
+            var target = new Target(owner, plan.account(), UUID.randomUUID(), document, UUID.randomUUID(),
+                    base.root(), prior == null ? null : prior.hash());
+            var book = RemarkableNotebookTest.sketch(document, plan.known().get(folder).remote(), mixed, erased);
+            notebook(base, target, book).orElseThrow().send(independent(target));
+            return book;
+        }
+
+        byte[] read(UUID local) { return store.transaction(owner, () -> vault.read(vault.get(local))); }
+
+        RemarkableCopy.Contents accepted(UUID local) throws IOException {
+            var lease = work.claim(owner, local).orElseThrow();
+            try { return work.baseline(lease).orElseThrow().open(); }
+            finally { work.release(lease); }
+        }
+
         UUID local(UUID remote) {
             return current().known().entrySet().stream().filter(row -> row.getValue().remote().equals(remote))
                     .map(java.util.Map.Entry::getKey).findFirst().orElse(null);
@@ -396,6 +415,13 @@ class VaultRemarkableWorkerTest {
         var principal = tokens.authenticate("Bearer test-a");
         var f = overlap(new Fixture("a", false));
         try {
+            var document = UUID.randomUUID();
+            f.sketch(document, true, false);
+            assertEquals(1, f.discover(null).imported());
+            var drawing = f.local(document);
+            var preview = f.accepted(drawing).previews().getFirst().filename();
+            var image = store.transaction(f.owner, () -> JournalAssets.bytes(new JournalAssets(store).get(preview)));
+            var markdown = f.read(drawing);
             var pending = store.transaction(f.owner, () -> VaultCollection.id(f.vault.put(
                     new VaultPath("Studio/Pending.md"), null, true, source("Pending"))));
             f.service.lose = true;
@@ -417,14 +443,18 @@ class VaultRemarkableWorkerTest {
                         assertNull(exported.put(path, in.readAllBytes()));
                     }
                 }
-                assertEquals(3, exported.keySet().stream().filter(name -> name.endsWith("/notebook.rmdoc")).count());
-                assertEquals(2, exported.keySet().stream().filter(name -> name.endsWith("/spans.json")).count());
+                assertEquals(4, exported.keySet().stream().filter(name -> name.endsWith("/notebook.rmdoc")).count());
+                assertEquals(3, exported.keySet().stream().filter(name -> name.endsWith("/spans.json")).count());
+                try (var in = zip.getInputStream(zip.getEntry("assets/" + preview))) {
+                    assertArrayEquals(image, in.readAllBytes());
+                }
                 assertTrue(exported.values().stream().anyMatch(bytes -> java.util.Arrays.equals(bytes, source("Browser"))));
                 assertTrue(exported.values().stream().anyMatch(bytes -> java.util.Arrays.equals(bytes, source("Pending"))));
                 var json = exported.entrySet().stream().filter(entry -> entry.getKey().endsWith(".json"))
                         .map(entry -> new String(entry.getValue(), UTF_8)).collect(java.util.stream.Collectors.joining());
                 assertTrue(json.contains("unconfirmed"));
                 assertTrue(json.contains("OVERLAP"));
+                assertTrue(json.contains(preview));
                 assertTrue(json.contains(f.note.toString()));
                 assertFalse(json.contains(sealed));
                 for (String field : java.util.List.of("account", "owner", "lease", "credential", "token", "requested"))
@@ -443,6 +473,8 @@ class VaultRemarkableWorkerTest {
                     VaultArchive.restore(download.file(), vault, store);
                     assertEquals(prior, state.get().path("collectionId").asText());
                     assertArrayEquals(source("Browser"), collection.read(collection.get(f.note)));
+                    assertArrayEquals(markdown, collection.read(collection.get(drawing)));
+                    assertArrayEquals(image, JournalAssets.bytes(new JournalAssets(store).get(preview)));
                     assertEquals(exported.values().stream().mapToLong(bytes -> bytes.length).sum(),
                             state.get().path("nativeBytes").asLong());
                     for (String type : java.util.List.of(RemarkableConnections.AUTH, RemarkableSelection.SCOPE,
@@ -668,6 +700,96 @@ class VaultRemarkableWorkerTest {
         assertTrue(store.transaction(f.owner, () -> f.auth.status().body().path("reconnect").asBoolean()));
         assertEquals("REMARKABLE_RECONNECT", assertThrows(ApiFailure.class, () -> schedule.claim(f.owner)).code);
         assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void importsInkAsAnOwnedPngAndKeepsTheOriginalWhenTheLastStrokeDisappears() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var document = UUID.randomUUID();
+        var sketch = f.sketch(document, false, false);
+        f.service.puts.clear();
+        assertEquals(new RemarkableIncoming.Result(1, 0, null), f.discover(null));
+        var local = f.local(document);
+        var retained = f.accepted(local);
+        assertTrue(retained.inkOnly());
+        assertEquals(sketch.memberNames(), retained.notebook().memberNames());
+        for (var member : sketch.memberNames()) assertEquals(sketch.member(member), retained.notebook().member(member));
+        var file = retained.previews().getFirst().filename();
+        var source = ("![[" + file + "]]").getBytes(UTF_8);
+        assertArrayEquals(source, f.read(local));
+        var original = store.transaction(f.owner, () -> JournalAssets.bytes(new JournalAssets(store).get(file)));
+        assertEquals("image/png", JournalAssets.mediaType(file, original));
+        assertArrayEquals(original, RemarkableReview.bytes(RemarkablePreview.render(sketch,
+                sketch.pages().getFirst().id()).getFirst().png()));
+        assertNull(store.transaction(UUID.randomUUID().toString(), () -> new JournalAssets(store).existing(file)));
+        assertEquals(4, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        f.moveLocal(local, "Studio/Drawing.md");
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(source, f.read(local));
+        assertEquals(local, f.local(document));
+        var base = f.library();
+        var target = new Target(f.owner, f.current().account(), local, document, UUID.randomUUID(), base.root(),
+                base.metadata(document).revision());
+        var erased = RemarkableNotebookTest.sketch(document, f.current().known().get(f.folder).remote(), false, true);
+        var updated = erased.replaceMetadata(RemarkableReview.bytes(f.accepted(local).notebook().member(document + ".metadata")));
+        notebook(base, target, updated).orElseThrow().send(f.independent(target));
+        f.service.puts.clear();
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(local).problem());
+        assertTrue(f.current().known().get(local).conflict());
+        assertArrayEquals(source, f.read(local));
+        assertArrayEquals(original, store.transaction(f.owner, () -> JournalAssets.bytes(new JournalAssets(store).get(file))));
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void acceptsPenErasureWithoutDuplicatingMixedTextOrReplacingTheHistoricalPreview() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var document = UUID.randomUUID();
+        f.sketch(document, true, false);
+        assertEquals(1, f.discover(null).imported());
+        var local = f.local(document);
+        var prior = f.accepted(local);
+        var before = prior.previews().getFirst();
+        assertEquals(1, before.images());
+        assertEquals(1, before.strokes());
+        f.sketch(document, true, true);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        var after = f.accepted(local);
+        var current = after.previews().getFirst();
+        assertEquals(0, current.strokes());
+        assertEquals(1, current.images());
+        assertNotEquals(before.filename(), current.filename());
+        assertArrayEquals(prior.typed(prior.source()), after.typed(f.read(local)));
+        assertEquals("Same\nØy😀\nA\nSame\n\n\n![[" + current.filename() + "]]", new String(f.read(local), UTF_8));
+        assertEquals(4, f.run().unchanged());
+        assertEquals(2, store.transaction(f.owner, () -> new JournalAssets(store).list().size()));
+        store.transaction(f.owner, () -> {
+            var entry = f.vault.get(local);
+            return f.vault.put(VaultCollection.path(entry), f.vault.tag(entry), false, "User edit".getBytes(UTF_8));
+        });
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(local).problem());
+        assertArrayEquals("User edit".getBytes(UTF_8), f.read(local));
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void aConflictingAssetNeverOverwritesBytesOrLeavesAPartialImport() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var document = UUID.randomUUID();
+        var book = f.sketch(document, false, false);
+        var name = RemarkablePanels.render(book).links().getFirst().filename();
+        var unrelated = "Other bytes".getBytes(UTF_8);
+        store.transaction(f.owner, () -> new JournalAssets(store).save(name, null, unrelated));
+        var before = f.retained();
+        assertEquals(new RemarkableIncoming.Result(0, 1, null), f.discover(null));
+        assertNull(f.local(document));
+        assertThrows(ApiFailure.class, () -> store.transaction(f.owner, () -> f.vault.get(new VaultPath("Studio/Sketch.md"))));
+        assertArrayEquals(unrelated, store.transaction(f.owner, () -> JournalAssets.bytes(new JournalAssets(store).get(name))));
+        assertEquals(before, f.retained());
     }
 
     @Test void onlyEnabledFolderChildrenBecomeOrdinaryNotesAndDiscoveryNeverReimportsAnExcludedPeer() throws Exception {

@@ -121,8 +121,10 @@ final class RemarkableIncoming {
     private static Prepared prepare(RemarkableInventory plan, Metadata metadata, RemarkableLibrary library) throws IOException {
         var identity = new Identity(plan.owner(), UUID.randomUUID(), metadata.id());
         var notebook = library.download(metadata.id(), metadata.revision());
-        byte[] bytes = RemarkableText.read(notebook).initialSource(identity).orElseThrow(() -> new Failure(Problem.UNSUPPORTED));
-        return new Prepared(identity, bytes, RemarkableCopy.prepare(identity, bytes, notebook));
+        var panels = RemarkablePanels.render(notebook);
+        byte[] bytes = panels.append(RemarkableText.read(notebook).initialSource(identity).orElse(new byte[0]));
+        if (bytes.length == 0) throw new Failure(Problem.UNSUPPORTED);
+        return new Prepared(identity, bytes, RemarkableCopy.prepare(identity, bytes, notebook, panels));
     }
 
     /** Recheck before downloading and again under the owner lock before creating either object. */

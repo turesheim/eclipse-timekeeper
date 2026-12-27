@@ -60,7 +60,10 @@ def main():
     mode.add_argument('--seed', action='store_true', help='Initialize only an empty private rig with a synthetic notebook')
     parser.add_argument('--distribution', required=True, type=Path, help='Packaged server ZIP with adjacent .sha256')
     parser.add_argument('--images', type=Path, help='Optional pinned experimental rmscene source ZIP')
+    parser.add_argument('--desktop-fixture', type=Path, help='New directory for the disposable worker’s synthetic note and PNG')
     args = parser.parse_args()
+    if args.desktop_fixture and not args.rmfakecloud:
+        parser.error('Only the disposable worker can supply a Desktop fixture')
     if args.persistent and args.images:
         parser.error('--images is only used to generate fixtures with --seed or --rmfakecloud')
     command = namespace()
@@ -76,6 +79,9 @@ def main():
             verify(server, SERVER_SHA256)
             server.chmod(0o500)
             command.extend(['--ro-bind', server, '/rmfakecloud'])
+            if args.desktop_fixture:
+                args.desktop_fixture.mkdir(mode=0o700)
+                command.extend(['--bind', args.desktop_fixture.resolve(), '/desktop-fixture'])
         else:
             private(ROOT)
             private(ROOT / 'client')

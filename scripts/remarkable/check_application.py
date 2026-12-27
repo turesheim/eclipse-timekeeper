@@ -232,8 +232,11 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', required=True, type=Path)
-    parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write two synthetic screenshots')
+    parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write synthetic screenshots')
+    parser.add_argument('--desktop-fixture', type=Path, help='Synthetic note and panel from the disposable worker check')
     args = parser.parse_args()
+    if args.desktop_fixture and not args.evidence:
+        parser.error('A Desktop fixture requires --evidence')
     dist = args.distribution.resolve()
     print('Dagsverk distribution SHA-256', verify(dist, dist.with_suffix('.zip.sha256').read_text().split()[0]), flush=True)
     private(ROOT)
@@ -249,6 +252,13 @@ def main():
         '--ro-bind', Path(__file__).resolve(), '/probes/check_application.py',
         '--ro-bind', Path(__file__).with_name('cloud_rig.py').resolve(), '/probes/cloud_rig.py']
     with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
+        captures = ['remarkable-index.png', 'remarkable-scope.png']
+        if args.desktop_fixture:
+            for name in ('note.md', 'panel.png'):
+                file = args.desktop_fixture / name
+                require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
+                command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
+            captures.append('remarkable-drawing.png')
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
@@ -266,7 +276,7 @@ def main():
         require(result.returncode == 0, 'Packaged application test failed')
         if args.evidence:
             args.evidence.mkdir(mode=0o700, parents=True)
-            for name in ('remarkable-index.png', 'remarkable-scope.png'):
+            for name in captures:
                 shutil.copyfile(Path(work) / name, args.evidence / name)
 
 
