@@ -215,10 +215,11 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   stage = 'reopen peer text edit';
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Workshop\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Field notes');
+  await expect(page.locator('#notes-formatted')).toContainText('Bring the trail map');
   await expect(page.locator('#notes-formatted')).toContainText('Shared plan');
   await expect(page.locator('#notes-formatted')).toContainText('Meet at the lake');
   await page.locator('#notes-panel button[aria-controls="notes-body"]').click();
-  await expect(page.locator('#notes-body')).toHaveValue('# Field notes\nShared plan\nMeet at the lake 🐦\n');
+  await expect(page.locator('#notes-body')).toHaveValue('# Field notes\nBring the trail map\n\nShared plan\nMeet at the lake 🐦\n');
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({path:'/evidence/peer-append.png',fullPage:true});

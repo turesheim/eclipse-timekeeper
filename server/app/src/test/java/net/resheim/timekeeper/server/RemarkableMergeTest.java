@@ -98,6 +98,49 @@ class RemarkableMergeTest {
         assertArrayEquals(append.getBytes(UTF_8), RemarkableText.read(local.cloudEdit()).initialSource(note).orElseThrow());
     }
 
+    @Test void aLocalInsertionAndAPeerTaskEditKeepEveryExistingAnchorAndMixedLineEnding() throws Exception {
+        var peer = edit(BODY.replace("[ ]", "[x]"));
+        var local = "\ufeff---\r\nprivate: true\n---\nSame\r\nNy 🐦  \n\r\n- [ ] Read [[Øya]]\nSame\r\n";
+        var expected = local.replace("[ ]", "[x]").getBytes(UTF_8);
+        var operation = UUID.randomUUID();
+        var result = compare(note, INITIAL, book, baseline, local.getBytes(UTF_8), peer, operation);
+        assertEquals(Issue.NONE, result.issue());
+        assertArrayEquals(expected, result.localEdit());
+        var changed = result.cloudEdit();
+        var saved = RemarkableText.read(changed).bind(note, expected);
+        for (int i = 0; i < baseline.spans().size(); i++)
+            assertEquals(baseline.spans().get(i).anchor(), saved.spans().get(i == 0 ? i : i + 2).anchor());
+        assertEquals(operation, saved.spans().get(1).anchor().author());
+        assertEquals(1, saved.spans().get(1).anchor().counter());
+        assertEquals(8, saved.spans().get(2).anchor().counter());
+        noWrites(compare(note, expected, changed, saved, expected, changed, UUID.randomUUID()), Issue.NONE);
+    }
+
+    @Test void aPeerInsertionCanMergeWithAnEditBelowItAndDoesNotEcho() throws Exception {
+        String addition = "Inspection 🫐\n";
+        var peer = edit(BODY.replace("- [ ]", addition + "- [ ]"));
+        var local = BODY.replace("[ ]", "[x]").replace("\n", "\r\n");
+        var merged = merge(local.getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, merged.issue());
+        var expected = local.replace("- [x]", "Inspection 🫐\r\n- [x]").getBytes(UTF_8);
+        assertArrayEquals(expected, merged.localEdit());
+        var accepted = RemarkableText.read(merged.cloudEdit()).bind(note, expected);
+        assertEquals(baseline.spans().get(1).anchor(), accepted.spans().get(2).anchor());
+        var same = merge(BODY.replace("- [ ]", addition + "- [ ]").getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, same.issue());
+        assertNull(same.localEdit());
+        assertNull(same.cloudEdit());
+        noWrites(merge(BODY.replace("- [ ]", "Different\n- [ ]").getBytes(UTF_8), peer), Issue.OVERLAP);
+    }
+
+    @Test void repeatedTextCannotChooseBetweenPossibleInsertionPoints() throws Exception {
+        var repeated = BODY.replaceFirst("Same", "Same\nSame");
+        noWrites(merge(repeated.getBytes(UTF_8), book), Issue.STRUCTURE);
+        var local = BODY.replace("- [ ]", "Renamed\n- [ ]");
+        var peer = edit(BODY.replaceFirst("Same", "Renamed"));
+        noWrites(merge(local.getBytes(UTF_8), peer), Issue.STRUCTURE);
+    }
+
     @Test void appendingAfterAFinalNewlineReusesTheBlankAnchorAndPreservesIndependentPeerEdits() throws Exception {
         String header = "\ufeff---\r\nkeep: yes\r\n---\r\n";
         String appended = header + BODY.replace("\n", "\r\n") + "- [ ] 🫐 Øya\r\nNext\n";

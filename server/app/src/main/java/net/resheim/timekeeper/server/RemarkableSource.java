@@ -55,21 +55,30 @@ final class RemarkableSource {
 
     /** UTF-8 offsets are half-open. BOM, frontmatter and line terminators stay outside the spans. */
     static Baseline bind(Identity identity, byte[] source, List<Anchor> anchors) {
+        return new Baseline(1, identity, JournalMarkdown.hash(source), locate(identity, source, anchors, 0, 0));
+    }
+
+    /** A local insertion has no native IDs until a proposal has been verified. Never persist a partial map. */
+    private static List<Span> locate(Identity identity, byte[] source, List<Anchor> anchors, int at, int added) {
         Objects.requireNonNull(identity);
         int start = bodyStart(identity, source);
         var spans = new ArrayList<Span>();
         var seen = new HashSet<Anchor>();
+        int line = 0;
         for (int i = start; i <= source.length; i++) {
             if (i < source.length && source[i] != '\n') continue;
-            int end = i > start && i < source.length && source[i - 1] == '\r' ? i - 1 : i;
-            if (spans.size() >= anchors.size()) throw new Conflict(identity, "missing line");
-            Anchor anchor = anchors.get(spans.size());
-            if (anchor == null || !seen.add(anchor)) throw new Conflict(identity, "ambiguous anchor");
-            spans.add(new Span(anchor, start, end));
+            if (line < at || line >= at + added) {
+                int end = i > start && i < source.length && source[i - 1] == '\r' ? i - 1 : i;
+                if (spans.size() >= anchors.size()) throw new Conflict(identity, "missing line");
+                Anchor anchor = anchors.get(spans.size());
+                if (anchor == null || !seen.add(anchor)) throw new Conflict(identity, "ambiguous anchor");
+                spans.add(new Span(anchor, start, end));
+            }
+            line++;
             start = i + 1;
         }
-        if (spans.size() != anchors.size()) throw new Conflict(identity, "extra line");
-        return new Baseline(1, identity, JournalMarkdown.hash(source), spans);
+        if (spans.size() != anchors.size() || line != anchors.size() + added) throw new Conflict(identity, "extra line");
+        return spans;
     }
 
     static String literalBody(Identity identity, byte[] source) {
@@ -104,29 +113,35 @@ final class RemarkableSource {
         return original.equals(text) || index == prior.size() - 1 && original.isEmpty();
     }
 
-    static boolean appendOnly(List<Line> prior, List<String> after) {
-        if (after.size() <= prior.size()) return false;
-        for (int i = 0; i < prior.size(); i++)
-            if (!matchesPrefix(prior, i, after.get(i))) return false;
-        return true;
+    /** Only one gap can separate an unchanged prefix and suffix. An overlap makes the location ambiguous. */
+    static int localInsertion(Identity identity, List<Line> prior, List<String> after) {
+        if (after.size() <= prior.size()) throw new Conflict(identity, "no inserted paragraphs");
+        int prefix = 0;
+        while (prefix < prior.size() && matchesPrefix(prior, prefix, after.get(prefix))) prefix++;
+        if (prefix == prior.size()) return prefix;
+        int suffix = 0;
+        while (suffix < prior.size()
+                && prior.get(prior.size() - 1 - suffix).text().equals(after.get(after.size() - 1 - suffix))) suffix++;
+        if (prefix == 0 || prefix + suffix != prior.size()
+                || !prior.get(prefix - 1).anchor().page().equals(prior.get(prefix).anchor().page()))
+            throw new Conflict(identity, "ambiguous insertion");
+        return prefix;
     }
 
-    /** Preserve an unanchored local suffix byte for byte while patching the already mapped lines. */
-    static byte[] patchBeforeAppend(Identity identity, byte[] local, List<Line> merged) {
-        int remaining = merged.size();
-        for (int i = bodyStart(identity, local); i < local.length; i++) {
-            if (local[i] != '\n' || --remaining != 0) continue;
-            int end = i > 0 && local[i - 1] == '\r' ? i - 1 : i;
-            byte[] prefix = Arrays.copyOf(local, end);
-            var map = bind(identity, prefix, merged.stream().map(Line::anchor).toList());
-            var update = patch(identity, prefix, map, merged);
-            if (update.isEmpty()) return local;
-            var out = new ByteArrayOutputStream();
-            out.writeBytes(update.get());
-            out.write(local, end, local.length - end);
-            return out.toByteArray();
-        }
-        throw new Conflict(identity, "missing appended paragraphs");
+    // Repeated text is safe on this side because each original LF retains its own identity.
+    static int nativeInsertion(List<Line> prior, List<Line> remote) {
+        int at = 0;
+        while (at < prior.size() && remote.get(at) != null && prior.get(at).anchor().equals(remote.get(at).anchor()))
+            at++;
+        return at;
+    }
+
+    static byte[] patchAroundInsertion(Identity identity, byte[] local, List<Line> merged, int at, int added) {
+        var spans = locate(identity, local, merged.stream().map(Line::anchor).toList(), at, added);
+        byte[] result = replace(identity, local, spans, merged);
+        if (bodyStart(identity, result) != spans.getFirst().start())
+            throw new Conflict(identity, "edit would change the frontmatter boundary");
+        return result;
     }
 
     /** Returns no candidate for an exact no-op. A split, join or reorder requires review. */
@@ -134,49 +149,65 @@ final class RemarkableSource {
         var original = project(identity, source, baseline);
         if (remote.size() < original.size()) throw new Conflict(identity, "line count decreased");
         if (original.equals(remote)) return Optional.empty();
-        var output = new ByteArrayOutputStream();
-        if (remote.size() > original.size()) {
-            for (int i = 0; i < original.size(); i++) {
-                var prior = original.get(i);
-                var next = remote.get(i);
-                if (next == null || !prior.anchor().equals(next.anchor()) || !matchesPrefix(original, i, next.text()))
-                    throw new Conflict(identity, "append changed existing paragraphs");
-            }
-            // Match the last source separator, falling back to LF for a single line.
-            int last = baseline.spans().getLast().start();
-            boolean crlf = last >= 2 && source[last - 2] == '\r' && source[last - 1] == '\n';
-            output.writeBytes(source);
-            if (original.getLast().text().isEmpty())
-                output.writeBytes(encodeLine(identity, remote.get(original.size() - 1).text()));
-            for (Line line : remote.subList(original.size(), remote.size())) {
-                if (line == null || line.anchor() == null
-                        || !line.anchor().page().equals(original.getLast().anchor().page()))
-                    throw new Conflict(identity, "missing or foreign page anchor");
-                if (crlf) output.write('\r');
-                output.write('\n');
-                output.writeBytes(encodeLine(identity, line.text()));
-            }
-        } else {
-            int copied = 0;
-            for (int i = 0; i < original.size(); i++) {
-                Line next = remote.get(i);
-                Line prior = original.get(i);
-                if (next == null || !prior.anchor().equals(next.anchor()))
-                    throw new Conflict(identity, "line identity or order changed");
-                if (prior.equals(next)) continue;
-                Span span = baseline.spans().get(i);
-                output.write(source, copied, span.start() - copied);
-                output.writeBytes(encodeLine(identity, next.text()));
-                copied = span.end();
-            }
-            output.write(source, copied, source.length - copied);
-        }
-        byte[] result = output.toByteArray();
+        byte[] result = remote.size() == original.size() ? replace(identity, source, baseline.spans(), remote)
+                : insert(identity, source, baseline.spans(), original, remote);
         // Rebinding rejects duplicate anchors, including collisions with old lines.
         var rebound = bind(identity, result, remote.stream().map(Line::anchor).toList());
         if (rebound.spans().getFirst().start() != baseline.spans().getFirst().start())
             throw new Conflict(identity, "edit would change the frontmatter boundary");
         return Optional.of(result);
+    }
+
+    private static byte[] replace(Identity identity, byte[] source, List<Span> spans, List<Line> remote) {
+        ByteArrayOutputStream output = null;
+        int copied = 0;
+        for (int i = 0; i < spans.size(); i++) {
+            var span = spans.get(i);
+            var next = remote.get(i);
+            if (next == null || !span.anchor().equals(next.anchor()))
+                throw new Conflict(identity, "line identity or order changed");
+            var bytes = encodeLine(identity, next.text());
+            if (Arrays.equals(bytes, 0, bytes.length, source, span.start(), span.end())) continue;
+            if (output == null) output = new ByteArrayOutputStream();
+            output.write(source, copied, span.start() - copied);
+            output.writeBytes(bytes);
+            copied = span.end();
+        }
+        if (output == null) return source;
+        output.write(source, copied, source.length - copied);
+        return output.toByteArray();
+    }
+
+    private static byte[] insert(Identity identity, byte[] source, List<Span> spans, List<Line> prior, List<Line> remote) {
+        int at = nativeInsertion(prior, remote);
+        int added = remote.size() - prior.size();
+        boolean append = at == prior.size();
+        if (at == 0) throw new Conflict(identity, "missing first paragraph");
+        UUID page = prior.get(at - 1).anchor().page();
+        if (!append && !page.equals(prior.get(at).anchor().page()))
+            throw new Conflict(identity, "ambiguous page boundary");
+        for (int i = 0; i < prior.size(); i++) {
+            var next = remote.get(i < at ? i : i + added);
+            if (next == null || !prior.get(i).anchor().equals(next.anchor())
+                    || !(append ? matchesPrefix(prior, i, next.text()) : prior.get(i).text().equals(next.text())))
+                throw new Conflict(identity, "insertion changed existing paragraphs");
+        }
+        // Keep the existing separator with its original anchor. New lines use that separator's spelling.
+        int offset = spans.get(at - 1).end();
+        int start = spans.get(append ? at - 1 : at).start();
+        boolean crlf = start >= 2 && source[start - 2] == '\r' && source[start - 1] == '\n';
+        var output = new ByteArrayOutputStream();
+        output.write(source, 0, offset);
+        if (append && prior.getLast().text().isEmpty()) output.writeBytes(encodeLine(identity, remote.get(at - 1).text()));
+        for (Line line : remote.subList(at, at + added)) {
+            if (line == null || line.anchor() == null || !page.equals(line.anchor().page()))
+                throw new Conflict(identity, "missing or foreign page anchor");
+            if (crlf) output.write('\r');
+            output.write('\n');
+            output.writeBytes(encodeLine(identity, line.text()));
+        }
+        output.write(source, offset, source.length - offset);
+        return output.toByteArray();
     }
 
     private static byte[] encodeLine(Identity identity, String value) {

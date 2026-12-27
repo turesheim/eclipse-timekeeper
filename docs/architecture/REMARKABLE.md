@@ -220,19 +220,28 @@ case matched `rmscene` 0.8.0 byte for byte. This check covers a scene.
 The generated format 2 manifest still needs a tablet import test.
 
 For an existing document the writer first binds the retained scene to
-the exact source map. It can change one paragraph or append paragraphs
-at the end of the final text page. A trailing newline already starts
+the exact source map. It can change one paragraph, insert consecutive
+paragraphs between two existing ones on the same page, or append
+paragraphs at the end of the final text page. A trailing newline already starts
 an empty paragraph. An append can fill it, preserving its native ID
 and assigning new IDs only to the new separators. Independent edits
 to earlier paragraphs on the other side can merge with the append.
-Different concurrent appends, a split or an extra blank page require
-review. A changed span uses the longest unchanged scalar prefix and
+Different concurrent insertions, a split or an ambiguous page boundary
+require review. A changed span uses the longest unchanged scalar prefix and
 suffix, tombstones the removed IDs and assigns an unused author slot to
 insertions. A stable operation UUID makes a retry reproducible. The
 writer retains the other runs, styles, geometry, non-text records and
 unrelated ZIP members. It updates known page counts for characters and
 lines, then reopens the proposal and checks the complete mapping.
 
+- For a local insertion, the unchanged prefix and suffix must meet at
+  exactly one position. The proposal inserts new LF IDs before the
+  existing separator. For an incoming insertion, every existing paragraph
+  must keep its anchor, text and order. New paragraphs reuse the adjacent
+  source separator, including CRLF. Independent edits on the other side
+  are aligned with the original anchors. If they make the local position
+  ambiguous, retain both versions for review. Splits, joins and insertions
+  before the initial page anchor remain unsupported.
 - Multiple task completions or reopenings on one page can share a
   proposal. The Notes checklist parser must identify the same tasks,
   marker offsets, nesting and assignments on both sides. Only the
