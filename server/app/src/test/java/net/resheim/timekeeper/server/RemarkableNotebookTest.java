@@ -40,6 +40,20 @@ class RemarkableNotebookTest {
             + "AAAAAQAAAAIAAAACAAAAAwAAAAAAAAA=");
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+    // Synthetic v6 records encoded independently with the pinned rmscene fixture writer. Runs are
+    // deliberately out of order and include a two-character tombstone and two formatting markers.
+    private static final byte[] AUTHORS = Base64.getDecoder().decode("GQAAAAABAQkBDBMAAAAQfYtjAbp8zEW4avVPPMhg3AEA");
+    private static final String TEXT = "11010000000101071f00002cef0000001cd30000001cce00000007"
+            + "0c1b0000002f013c3f013b4f000054000000006c0800000006010a53616d650a"
+            + "0c1d0000002f01373f01184f013b54000000006c0a0000000801c39879f09f98800a"
+            + "0c1a0000002f01103f00004f011554000000006c07000000050153616d650a"
+            + "0c0e0000002f01153f01144f01175402000000"
+            + "0c1a0000002f01173f01164f011854000000006c0700000000012401000000"
+            + "0c1a0000002f01183f01174f013754000000006c0700000000012402000000"
+            + "0c160000002f013b3f013a4f013c54000000006c03000000010141"
+            + "2c120000001c0d0000000100001f010f2c0200000011013c100000000000000000407dc00000000000406d404400006a44";
+    private static final String PLAIN = "Same\nØy😀\nA\nSame\n";
+    private final RemarkableSource.Identity note = new RemarkableSource.Identity("alice", UUID.randomUUID(), DOC);
 
     private static byte[] page(byte[]... blocks) {
         var data = new ByteArrayOutputStream();
@@ -80,6 +94,67 @@ class RemarkableNotebookTest {
         var failure = assertThrows(IOException.class, () -> RemarkableNotebook.read(file));
         assertEquals("Invalid or unsupported reMarkable notebook", failure.getMessage());
         assertNull(failure.getCause());
+    }
+
+    private RemarkableNotebook withText(String hex) throws IOException {
+        var map = members();
+        map.put(FIRST + ".rm", page(DECLARATIONS, HexFormat.of().parseHex(hex), TABLE, AUTHORS));
+        return RemarkableNotebook.read(write(map));
+    }
+
+    @Test void importsInNativeOrderAndPatchesOnlyTheMappedParagraph() throws Exception {
+        var original = withText(TEXT);
+        var typed = RemarkableText.read(original);
+        assertArrayEquals(PLAIN.getBytes(UTF_8), typed.initialSource(note).orElseThrow());
+        String start = "\ufeff---\r\nprivate: !opaque\r\n...\r\nSame\r\nØy😀\nA\r\n";
+        byte[] source = (start + "Same\n").getBytes(UTF_8);
+        var base = typed.bind(note, source);
+        assertEquals(new RemarkableSource.Anchor(A, UUID.fromString("01638b7d-7cba-45cc-b86a-f54f3cc860dc"), 58),
+                base.spans().get(2).anchor());
+        assertTrue(typed.patch(note, source, base).isEmpty());
+        assertThrows(RemarkableSource.Conflict.class, () -> typed.bind(note, (start + "other\n").getBytes(UTF_8)));
+        var other = new RemarkableSource.Identity(note.owner(), note.entry(), UUID.randomUUID());
+        assertThrows(RemarkableSource.Conflict.class, () -> typed.initialSource(other));
+
+        // The second "Same" occurs first in the wire order.
+        var edited = RemarkableText.read(withText(TEXT.replaceFirst("53616d65", "4e657874")));
+        var mapper = JsonValues.MAPPER;
+        var restored = mapper.readValue(mapper.writeValueAsBytes(base), RemarkableSource.Baseline.class);
+        byte[] next = edited.patch(note, source, restored).orElseThrow();
+        assertArrayEquals((start + "Next\n").getBytes(UTF_8), next);
+        assertTrue(edited.patch(note, next, edited.bind(note, next)).isEmpty());
+        assertEquals(1, original.pages().getFirst().placements().size());
+        assertArrayEquals(PLAIN.getBytes(UTF_8), RemarkableText.read(original).initialSource(note).orElseThrow());
+    }
+
+    @Test void distinguishesInkOnlyPagesAndFollowsManifestOrder() throws Exception {
+        var map = members();
+        var graphics = RemarkableText.read(RemarkableNotebook.read(write(map)));
+        assertTrue(graphics.initialSource(note).isEmpty());
+        byte[] source = PLAIN.getBytes(UTF_8);
+        var base = RemarkableText.read(withText(TEXT)).bind(note, source);
+        assertThrows(RemarkableSource.Conflict.class, () -> graphics.patch(note, source, base));
+        map.put(FIRST + ".rm", page(AUTHORS, HexFormat.of().parseHex(TEXT)));
+        map.put(SECOND + ".rm", page(AUTHORS, HexFormat.of().parseHex(TEXT.replace("53616d65", "50616765"))));
+        var both = RemarkableText.read(RemarkableNotebook.read(write(map)));
+        byte[] initial = both.initialSource(note).orElseThrow();
+        assertEquals(PLAIN + "\n" + PLAIN.replace("Same", "Page"), new String(initial, UTF_8));
+        assertEquals(B, both.bind(note, initial).spans().getLast().anchor().page());
+        assertThrows(RemarkableSource.Conflict.class, () -> both.patch(note, source, base));
+    }
+
+    @Test void refusesAmbiguousOrdersInvalidUtf8AndExcessiveTombstonesButRetainsTheOriginal() throws Exception {
+        for (String invalid : List.of(TEXT + TEXT, TEXT.replace("00010107", "00010207"),
+                TEXT.replace("2f013c", "2f023c"), TEXT.replace("2f013c", "2f013a"),
+                TEXT.replace("4f013c", "4f017f"), TEXT.replace("4f0000", "4f0110"),
+                TEXT.replace("3f013b", "3f0000").replace("4f013c", "4f0000"),
+                TEXT.replace("c39879", "ff9879"), TEXT.replace("5402000000", "54ffffff7f"))) {
+            var book = withText(invalid);
+            var error = assertThrows(IOException.class, () -> RemarkableText.read(book));
+            assertEquals("Invalid or unsupported reMarkable text", error.getMessage());
+            assertNull(error.getCause());
+            assertEquals(ByteBuffer.wrap(Files.readAllBytes(directory.resolve("private.rmdoc"))), book.original());
+        }
     }
 
     @Test void keepsOriginalArchiveAndResolvesLivePlacementsInManifestOrder() throws Exception {

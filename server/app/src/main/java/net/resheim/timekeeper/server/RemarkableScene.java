@@ -30,22 +30,31 @@ final class RemarkableScene {
     private final List<Placement> placements = new ArrayList<>();
     private final HashSet<String> checkedAssets = new HashSet<>();
     private final HashSet<Item> imageIds = new HashSet<>();
+    private int strokeRecords;
 
-    static RemarkableNotebook.Page read(UUID page, byte[] bytes, String folder, Map<String, byte[]> members)
-            throws IOException {
-        var data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    interface Visitor {
+        void record(int tag, ByteBuffer body) throws IOException;
+    }
+
+    static void visit(ByteBuffer page, Visitor visitor) throws IOException {
+        var data = page.slice().order(ByteOrder.LITTLE_ENDIAN);
         require(data.remaining() >= HEADER.length && data.slice(0, HEADER.length).equals(ByteBuffer.wrap(HEADER)));
         data.position(HEADER.length);
-        var scene = new RemarkableScene();
-        int strokeRecords = 0;
-        var images = new ArrayList<ByteBuffer>();
         for (int count = 0; data.hasRemaining(); count++) {
             require(count < 100_000);
             int length = data.getInt();
             int tag = data.getInt();
-            var body = take(data, length);
+            visitor.record(tag, take(data, length));
+        }
+    }
+
+    static RemarkableNotebook.Page read(UUID page, byte[] bytes, String folder, Map<String, byte[]> members)
+            throws IOException {
+        var scene = new RemarkableScene();
+        var images = new ArrayList<ByteBuffer>();
+        visit(ByteBuffer.wrap(bytes), (tag, body) -> {
             switch (tag >>> 24) {
-                case 5 -> strokeRecords++;
+                case 5 -> scene.strokeRecords++;
                 case 14 -> {
                     require(tag == 0x0e030300);
                     scene.declare(body, folder, members);
@@ -56,9 +65,9 @@ final class RemarkableScene {
                 }
                 default -> { /* Leave all other scene content untouched. */ }
             }
-        }
+        });
         for (var image : images) scene.place(image);
-        return new RemarkableNotebook.Page(page, strokeRecords, scene.placements);
+        return new RemarkableNotebook.Page(page, scene.strokeRecords, scene.placements);
     }
 
     private void declare(ByteBuffer data, String folder, Map<String, byte[]> members) throws IOException {
@@ -150,31 +159,31 @@ final class RemarkableScene {
     }
 
     // UUID.bytes_le stores the first three fields little endian and the last eight bytes in wire order.
-    private static UUID uuid(ByteBuffer data) throws IOException {
+    static UUID uuid(ByteBuffer data) throws IOException {
         var raw = take(data, 16);
         long high = (long) raw.getInt() << 32 | (long) Short.toUnsignedInt(raw.getShort()) << 16
                 | Short.toUnsignedInt(raw.getShort());
         return new UUID(high, raw.order(ByteOrder.BIG_ENDIAN).getLong());
     }
 
-    private static ByteBuffer take(ByteBuffer data, int length) throws IOException {
+    static ByteBuffer take(ByteBuffer data, int length) throws IOException {
         require(length >= 0 && length <= data.remaining());
         var value = data.slice(data.position(), length).order(ByteOrder.LITTLE_ENDIAN);
         data.position(data.position() + length);
         return value;
     }
 
-    private static ByteBuffer nested(ByteBuffer data, int tag) throws IOException {
+    static ByteBuffer nested(ByteBuffer data, int tag) throws IOException {
         require(data.get() == tag);
         return take(data, data.getInt());
     }
 
-    private static Item id(ByteBuffer data, int tag) throws IOException {
+    static Item id(ByteBuffer data, int tag) throws IOException {
         require(data.get() == tag);
         return new Item(Byte.toUnsignedInt(data.get()), unsigned(data));
     }
 
-    private static int count(ByteBuffer data) throws IOException {
+    static int count(ByteBuffer data) throws IOException {
         long value = unsigned(data);
         require(value <= Integer.MAX_VALUE);
         return (int) value;
