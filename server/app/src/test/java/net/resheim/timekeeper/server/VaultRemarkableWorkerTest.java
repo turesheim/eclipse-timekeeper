@@ -1045,6 +1045,41 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
     }
 
+    @Test void aLayoutDecisionTracksTheLinkedPictureThroughConfirmationButIgnoresUnrelatedFiles() throws Exception {
+        var f = new Fixture(false);
+        var picture = f.picture("Studio/Map.png");
+        var other = f.picture("Studio/Other.png");
+        var source = "Trip\n\n![Map](Map.png)".getBytes(UTF_8);
+        f.write(source);
+        assertEquals(3, f.run().accepted());
+        f.service.puts.clear();
+        f.replace(picture, swatch(2, 0xff0000)); // Different width. Preserve both layouts.
+        assertEquals(1, f.run().review());
+        var first = f.observe().page(0, null);
+        assertFalse(first.body().path("updated").asBoolean());
+        f.replace(other);
+        assertEquals(first.etag(), f.observe().page(0, null).etag());
+
+        // Both versions differ from the common PNG. A single "changed" flag cannot distinguish them.
+        f.replace(picture, swatch(2, 0x008800));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(first.etag(), "BOTH", null)).status);
+        var fresh = f.observe();
+        var page = fresh.page(0, null);
+        assertTrue(page.body().path("updated").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> fresh.page(1, first.etag())).status);
+        var decision = fresh.review().choose(object().put("choice", "BOTH"), page.etag());
+        fresh.confirm();
+        f.moveLocal(picture, "Studio/Moved.png");
+        f.picture("Studio/Map.png");
+        assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner,
+                () -> f.reviews.apply(fresh, decision))).status);
+        assertTrue(f.current().known().get(f.note).conflict());
+        assertArrayEquals(source, f.read());
+        assertEquals("Check (reMarkable).rmdoc", f.resolve(f.observe().page(0, null).etag(), "BOTH", null)
+                .body().path("copyName").asText());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
     @Test void missingExcludedAmbiguousAndEscapingReferencesCannotPublishAPartialNotebook() throws Exception {
         var f = new Fixture(false);
         var other = new Fixture(false);

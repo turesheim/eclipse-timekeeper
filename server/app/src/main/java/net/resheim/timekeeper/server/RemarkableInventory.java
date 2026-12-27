@@ -63,8 +63,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
                 throw ApiFailure.conflict();
             JsonNode placement = row.get("location");
             var location = placement == null ? null : MAPPER.convertValue(placement, Location.class);
-            boolean changed = row.has("images") && !RemarkableImages.current(store, scope, local,
-                    List.of(MAPPER.convertValue(row.get("images"), RemarkableImages.Dependency[].class)));
+            boolean changed = !RemarkableImages.current(store, scope, local, RemarkableImages.tracked(row));
             mappings.put(local, new Known(remote, row.path("version").asLong(), row.path("revision").textValue(), row.path("acceptedTag").textValue(),
                     row.hasNonNull("receipt"), location, row.path("problem").textValue(), row.path("problemTag").textValue(),
                     row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed));

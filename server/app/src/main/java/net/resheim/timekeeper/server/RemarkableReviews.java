@@ -29,7 +29,7 @@ final class RemarkableReviews {
         this.key = key;
     }
 
-    record Snapshot(Identity note, Binding binding, String validator, String name, String reason, byte[] local,
+    record Snapshot(Identity note, Binding binding, String validator, String name, String reason, byte[] local, boolean changed,
             String revision, Location location, RemarkableCopy base, RemarkableCopy variant, Device device) {
         @Override public String toString() { return "Snapshot[]"; }
     }
@@ -37,7 +37,7 @@ final class RemarkableReviews {
     record View(Snapshot snapshot, RemarkableReview review, RemarkableLibrary library, String revision) {
         @Override public String toString() { return "View[]"; }
         ApiReplies page(int index, String match) {
-            return review.page(snapshot.name, snapshot.reason, !revision.equals(snapshot.revision), index, match);
+            return review.page(snapshot.name, snapshot.reason, snapshot.changed || !revision.equals(snapshot.revision), index, match);
         }
 
         void confirm() {
@@ -51,7 +51,7 @@ final class RemarkableReviews {
     }
 
     private record Current(Binding binding, RemarkableSelection scope, ObjectNode entry, RemarkableState row,
-            ObjectNode work, String validator) {
+            ObjectNode work, String validator, boolean changed) {
         @Override public String toString() { return "Current[]"; }
     }
 
@@ -77,9 +77,10 @@ final class RemarkableReviews {
                 || !scope.collection().equals(work.path("collection").textValue())
                 || !id.toString().equals(work.path("local").textValue()))
             throw expected == null ? ApiFailure.notFound() : stale();
-        var validator = etag(object().put("scope", scope.fence()).put("local", etag(entry)).put("work", etag(work)));
+        var local = RemarkableImages.reviewTag(store, scope, entry, work);
+        var validator = etag(object().put("scope", scope.fence()).put("local", local).put("work", etag(work)));
         if (expected != null && !expected.equals(validator)) throw stale();
-        return new Current(binding, scope, entry, row, work, validator);
+        return new Current(binding, scope, entry, row, work, validator, !local.equals(work.path("problemTag").textValue()));
     }
 
     Snapshot snapshot(UUID id) {
@@ -87,7 +88,7 @@ final class RemarkableReviews {
         var work = current.work;
         var note = new Identity(store.owner(), id, uuid(work.get("document")));
         return new Snapshot(note, current.binding, current.validator, path(current.entry).name(), work.path("problem").asText(),
-                new VaultCollection(store, limits).read(current.entry), work.path("problemRevision").textValue(),
+                new VaultCollection(store, limits).read(current.entry), current.changed, work.path("problemRevision").textValue(),
                 MAPPER.convertValue(work.get("location"), Location.class),
                 RemarkableCopy.load(store, uuid(work.get("base")), note),
                 RemarkableCopy.load(store, uuid(work.get("variant")), note),

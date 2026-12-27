@@ -16,6 +16,7 @@ import org.commonmark.node.Paragraph;
 import org.commonmark.parser.IncludeSourceSpans;
 import org.commonmark.parser.Parser;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Follow only locally established PNG dependencies. Incoming Markdown can never request a local attachment. */
@@ -166,6 +167,33 @@ final class RemarkableImages {
             result.add(new Dependency(figure.sourceAsset(), figure.imageHash(), link));
         }
         return List.copyOf(result);
+    }
+
+    static List<Dependency> tracked(JsonNode work) {
+        return work.has("images") ? List.of(JsonValues.MAPPER.convertValue(work.get("images"), Dependency[].class))
+                : List.of();
+    }
+
+    /** A review concerns the note and its established attachments, even when two edits both differ from the base. */
+    static String reviewTag(ServerStore store, RemarkableSelection scope, ObjectNode note, ObjectNode work) {
+        var tag = JsonValues.etag(note);
+        var images = tracked(work);
+        if (images.isEmpty()) return tag;
+        var index = new VaultIndex(store);
+        var version = JsonValues.object().put("note", tag);
+        var attachments = version.putArray("images");
+        for (var image : images) {
+            String revision = null;
+            try {
+                var file = resolve(store, index, note, image.link());
+                // Do not follow a replacement or inspect its bytes. An unavailable link is a distinct state.
+                if (scope.assetAllowed(file) && image.entry().equals(id(file))) revision = JsonValues.etag(file);
+            } catch (ApiFailure unavailable) {
+                if (unavailable.status >= 500) throw unavailable;
+            }
+            attachments.add(revision);
+        }
+        return JsonValues.etag(version);
     }
 
     static boolean current(ServerStore store, RemarkableSelection scope, UUID local, List<Dependency> dependencies) {
