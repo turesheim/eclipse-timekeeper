@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -40,6 +41,12 @@ class CloudRigTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Digest mismatch'):
             self.rig.prepare(self.binary)
         self.assertEqual(self.rig.SERVER.read_bytes(), previous)
+
+    def test_an_overlong_private_socket_never_creates_an_installation(self):
+        self.rig.SOCKET = self.folder / ('ø' * 54)
+        with self.assertRaisesRegex(SystemExit, 'Home path too long'):
+            self.prepare()
+        self.assertFalse(self.folder.exists())
 
     def test_repeat_setup_keeps_private_rig_keys_and_library(self):
         self.prepare()
@@ -119,13 +126,59 @@ class CloudRigTest(unittest.TestCase):
         setup = self.provisioning()
         self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
         self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary), '--install']))
+        self.enterContext(patch.object(setup, 'prerequisites'))
         self.enterContext(patch.object(setup, 'obtain', return_value=('server', 'images')))
         self.enterContext(patch.object(setup, 'environment', return_value='python'))
+        self.enterContext(patch.object(setup, 'wheels'))
         install = self.enterContext(patch.object(setup, 'install'))
         with patch.object(setup.subprocess, 'run', side_effect=[None, SystemExit('test failed')]):
             with self.assertRaisesRegex(SystemExit, 'test failed'):
                 setup.main()
         install.assert_not_called()
+
+    def test_denied_network_namespace_stops_setup_before_creating_a_cache_or_contacting_upstream(self):
+        setup = self.provisioning()
+        self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
+        cache = self.folder / 'cache'
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary),
+                                                     '--save-downloads', str(cache)]))
+        self.enterContext(patch.object(setup, 'urlopen', side_effect=AssertionError('unexpected download')))
+        self.enterContext(patch.object(setup, 'namespace', return_value=['bwrap', '--unshare-all']))
+        error = subprocess.CalledProcessError(1, 'bwrap', output=b'private diagnostics')
+        with patch.object(setup.subprocess, 'run', side_effect=error) as run:
+            with self.assertRaisesRegex(SystemExit, 'network namespace') as failure:
+                setup.main()
+        self.assertNotIn('private diagnostics', str(failure.exception))
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][:2], ['bwrap', '--unshare-all'])
+        self.assertFalse(cache.exists())
+
+    def test_check_can_run_before_a_build_and_never_installs_or_downloads(self):
+        setup = self.provisioning()
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--check', '--install',
+                                                     '--save-downloads', str(self.folder)]))
+        self.enterContext(patch.object(setup, 'probe'))
+        self.enterContext(patch.object(setup.shutil, 'which', return_value='/jdk/bin/java'))
+        manager = self.enterContext(patch.object(setup, 'check_user_manager'))
+        self.enterContext(patch.object(setup, 'urlopen', side_effect=AssertionError('unexpected download')))
+        self.enterContext(patch.object(setup, 'install', side_effect=AssertionError('unexpected installation')))
+        self.enterContext(patch.object(setup.venv, 'EnvBuilder'))
+        with patch.object(setup.subprocess, 'run', side_effect=AssertionError('unexpected command')):
+            setup.main()
+        manager.assert_called_once_with()
+        self.assertFalse(self.folder.exists())
+
+    def test_incomplete_python_installation_never_creates_a_download_directory(self):
+        setup = self.provisioning()
+        self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary),
+                                                     '--save-downloads', str(self.folder)]))
+        self.enterContext(patch.object(setup, 'prerequisites'))
+        self.enterContext(patch.object(setup, 'urlopen', side_effect=AssertionError('unexpected download')))
+        with patch.object(setup.venv.EnvBuilder, 'create', side_effect=OSError('ensurepip unavailable')):
+            with self.assertRaisesRegex(SystemExit, 'venv'):
+                setup.main()
+        self.assertFalse(self.folder.exists())
 
     def application(self):
         path = Path(self.rig.__file__).with_name('check_application.py')

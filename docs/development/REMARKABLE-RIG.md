@@ -19,6 +19,42 @@ The home directory must be on a filesystem with Unix sockets and the full
 socket path must fit in 107 bytes.
 
 Follow [repository setup](REPOSITORY.md) for the build prerequisites.
+Before building or downloading files, check the machine from the repository root.
+
+```sh
+python3.13 -B scripts/remarkable/provision_rig.py --check
+```
+
+This creates a temporary Python environment, verifies a loopback-only
+network namespace and checks the compiler and isolated Java runtime.
+Use the same options you intend to run with. For example, after installing
+the [Desktop prerequisites](#exercise-the-packaged-application) and
+copying an offline kit, check the full setup with this command.
+
+```sh
+python3.13 -B scripts/remarkable/provision_rig.py --check --install \
+  --distribution server/target/distribution/timekeeper-server.zip \
+  --offline /path/to/downloads --evidence /path/to/new-evidence
+```
+
+The options determine which additional checks run.
+
+| Option | What `--check` verifies |
+| --- | --- |
+| `--distribution` | The ZIP matches its adjacent SHA-256 checksum. |
+| `--offline` | Both pinned downloads and both Python wheels match their required hashes. |
+| `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
+| `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
+| `--install` | The normal home path fits a Unix socket and the systemd user manager responds. |
+
+The check never downloads the kit, starts the service or creates the
+evidence directory. It cannot establish that the application or fonts
+work with the sample notebook. Run the rehearsal to verify those.
+If namespaces are blocked, use a Linux environment that permits them.
+Keep the private network boundary in place.
+
+### Rehearse the installation
+
 Use the ZIP and adjacent checksum from a trusted build of this branch
 or [build and package the current commit](WEB-ACCEPTANCE.md#build-and-package-the-exact-source).
 Run this command from the repository root. It uses a new virtual

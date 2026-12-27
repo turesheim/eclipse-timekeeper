@@ -308,6 +308,22 @@ async def isolated():
             await asyncio.to_thread(exercise)
 
 
+def browser_mounts():
+    root = Path(__file__).resolve().parents[2]
+    browsers = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', Path.home() / '.cache/ms-playwright'))
+    require(shutil.which('node') and (root / 'server/web/node_modules/@playwright/test').is_dir()
+            and browsers.is_dir(), 'Install the browser prerequisites first')
+    command = ['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
+               '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
+               '--ro-bind', browsers.resolve(), '/browsers', '--ro-bind', shutil.which('node'), '/node',
+               '--ro-bind-try', '/etc/fonts', '/etc/fonts', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache']
+    # Optional on minimal hosts where only DejaVu is installed. Keep the font inside this test.
+    if font := os.environ.get('DAGSVERK_RIG_EMOJI_FONT'):
+        require(Path(font).is_file(), 'Set DAGSVERK_RIG_EMOJI_FONT to a local Noto Color Emoji font file')
+        command.extend(['--ro-bind', Path(font).resolve(), '/tmp/.local/share/fonts/NotoColorEmoji.ttf'])
+    return command
+
+
 def main():
     os.umask(0o077)
     if Path(__file__).resolve() == Path('/probes/check_application.py'):
@@ -351,20 +367,10 @@ def main():
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
-            browsers = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', Path.home() / '.cache/ms-playwright'))
-            require(shutil.which('node') and (root / 'server/web/node_modules/@playwright/test').is_dir()
-                    and browsers.is_dir(), 'Install the browser prerequisites first')
             screenshots = Path(work) / 'screenshots'
             screenshots.mkdir()
-            # Optional on minimal hosts where only DejaVu is installed. Keep the font inside this test.
-            if font := os.environ.get('DAGSVERK_RIG_EMOJI_FONT'):
-                require(Path(font).is_file(), 'Set DAGSVERK_RIG_EMOJI_FONT to a local Noto Color Emoji font file')
-                command.extend(['--ro-bind', Path(font).resolve(), '/tmp/.local/share/fonts/NotoColorEmoji.ttf'])
-            command.extend(['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
-                            '--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
-                            '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
-                            '--ro-bind', browsers.resolve(), '/browsers', '--ro-bind', shutil.which('node'), '/node',
-                            '--ro-bind-try', '/etc/fonts', '/etc/fonts', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache',
+            command.extend(browser_mounts())
+            command.extend(['--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
                             '--bind', screenshots, '/evidence'])
         command.extend([PYTHON, '-E', '-s', '-B', '/probes/check_application.py'])
         result = subprocess.run(command, timeout=660)
