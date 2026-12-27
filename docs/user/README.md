@@ -9,6 +9,7 @@ See the [detailed web client guide](../operations/WEB-CLIENT.md) for more workfl
 ## Notes and journals
 
 - [Write journals and notes in the Markdown editor](MARKDOWN-EDITOR.md).
+- [Check a reMarkable connection and choose notes](REMARKABLE.md).
 
 ## Account and data
 

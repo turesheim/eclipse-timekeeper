@@ -729,6 +729,11 @@ session open while using the page. The command starts no shell or tmux.
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:40198:/home/user/.local/share/dagsverk-rmfakecloud/run/cloud.sock user@host
 ```
 
+Sign in with the generated test login and open **Documents**. On a
+freshly seeded service, look for the notebook **Dagsverk 470 synthetic**
+and the folder **Unselected**. Reload to check that both are still
+visible. Leave them unchanged for the next read-only check.
+
 This is the rmfakecloud console. Dagsverk's normal pairing link still goes to
 reMarkable. Never enter a fixture code in the production UI. The isolated
 probe uses only the fixed local socket. No MQTT service, host port, system

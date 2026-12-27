@@ -116,6 +116,10 @@ including folders and attachments. Results can stay open while you edit.
 [WebDAV](NOTES-WEBDAV.md) provides access from other clients; use a separate API
 token for each client and review synchronization conflicts before overwriting files.
 
+For the optional read-only test, open **My Account → reMarkable**.
+See [Check a reMarkable connection](../user/REMARKABLE.md) for pairing,
+selection and recovery. Saving a selection leaves document transfers off.
+
 <details>
 <summary>Notes screenshot</summary>
 

@@ -24,6 +24,9 @@ to show or hide the left and right sidebars. Each view keeps its own settings.
   time manually, including time without a task.
 - **Notes** opens your notebook. Use the folder navigator to find notes and the
   [Markdown editor](MARKDOWN-EDITOR.md) to write them.
+  The optional [reMarkable connection test](REMARKABLE.md) is under
+  **My Account → reMarkable**. You can check the cloud index and save
+  a selection. Document transfers are off.
 
 Open **My Account** to set your time zone and manage clients, projects and labels.
 See the [account and data guides](README.md#account-and-data) for sign-in,

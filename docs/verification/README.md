@@ -52,6 +52,7 @@ record, formerly this directory's README.
 | [NOTES-VAULT](NOTES-VAULT.md) | Notes/vault acceptance |
 | [PLATFORM-ACCEPTANCE](PLATFORM-ACCEPTANCE.md) | Platform and native idle-detection acceptance |
 | [PUBLISHED-RELEASES](PUBLISHED-RELEASES.md) | Published-release storage audit |
+| [REMARKABLE-CLOUD](REMARKABLE-CLOUD.md) | Offline exports, disposable service, Desktop and remaining device checks |
 | [REMOTE-BACKEND-SWITCH](REMOTE-BACKEND-SWITCH.md) | Installed backend-switch acceptance |
 | [REMOTE-ECLIPSE](REMOTE-ECLIPSE.md) | Remote Eclipse client acceptance checkpoint |
 | [REMOTE-OWNER-BINDING](REMOTE-OWNER-BINDING.md) | Remote session owner binding |
