@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -128,12 +129,43 @@ final class RemarkableSource {
         return prefix;
     }
 
-    // Repeated text is safe on this side because each original LF retains its own identity.
-    static int nativeInsertion(List<Line> prior, List<Line> remote) {
+    private static void requireInterior(Identity identity, List<Line> prior, int at) {
+        if (at <= 0 || at + 1 >= prior.size()
+                || !prior.get(at).anchor().page().equals(prior.get(at - 1).anchor().page())
+                || !prior.get(at).anchor().page().equals(prior.get(at + 1).anchor().page()))
+            throw new Conflict(identity, "missing neighbour on the same page");
+    }
+
+    /** Accept exactly one whole interior paragraph with one possible alignment. */
+    static int localDeletion(Identity identity, List<Line> prior, List<String> after) {
+        if (prior.size() != after.size() + 1) throw new Conflict(identity, "missing paragraphs");
+        int first = 0;
+        while (first < after.size() && prior.get(first).text().equals(after.get(first))) first++;
+        int last = after.size();
+        while (last > 0 && prior.get(last).text().equals(after.get(last - 1))) last--;
+        if (first != last) throw new Conflict(identity, "ambiguous deletion");
+        requireInterior(identity, prior, first);
+        return first;
+    }
+
+    // Repeated native text has distinct LF identities.
+    static int firstDifferentAnchor(List<Line> prior, List<Line> remote) {
         int at = 0;
-        while (at < prior.size() && remote.get(at) != null && prior.get(at).anchor().equals(remote.get(at).anchor()))
+        while (at < prior.size() && at < remote.size() && remote.get(at) != null
+                && prior.get(at).anchor().equals(remote.get(at).anchor()))
             at++;
         return at;
+    }
+
+    /** Remove the separator owned by the deleted anchor, leaving the next separator byte-exact. */
+    static byte[] remove(Identity identity, byte[] source, Baseline baseline, int at) {
+        var spans = baseline.spans();
+        int start = spans.get(at - 1).end(), end = spans.get(at).end();
+        var result = Arrays.copyOf(source, source.length - (end - start));
+        System.arraycopy(source, end, result, start, source.length - end);
+        if (bodyStart(identity, result) != spans.getFirst().start())
+            throw new Conflict(identity, "edit would change the frontmatter boundary");
+        return result;
     }
 
     static byte[] patchAroundInsertion(Identity identity, byte[] local, List<Line> merged, int at, int added) {
@@ -146,11 +178,30 @@ final class RemarkableSource {
 
     /** Returns no candidate for an exact no-op. A split, join or reorder requires review. */
     static Optional<byte[]> patch(Identity identity, byte[] source, Baseline baseline, List<Line> remote) {
+        return patch(identity, source, baseline, remote, Map.of());
+    }
+
+    static Optional<byte[]> patch(Identity identity, byte[] source, Baseline baseline, List<Line> remote,
+            Map<Anchor, Integer> tombstones) {
         var original = project(identity, source, baseline);
-        if (remote.size() < original.size()) throw new Conflict(identity, "line count decreased");
         if (original.equals(remote)) return Optional.empty();
-        byte[] result = remote.size() == original.size() ? replace(identity, source, baseline.spans(), remote)
-                : insert(identity, source, baseline.spans(), original, remote);
+        byte[] result;
+        if (remote.size() < original.size()) {
+            if (original.size() != remote.size() + 1) throw new Conflict(identity, "missing paragraphs");
+            int at = firstDifferentAnchor(original, remote);
+            requireInterior(identity, original, at);
+            var prior = original.get(at);
+            int count = 1 + prior.text().codePointCount(0, prior.text().length());
+            if (tombstones.getOrDefault(prior.anchor(), 0) != count)
+                throw new Conflict(identity, "unconfirmed deletion");
+            for (int i = 0; i < remote.size(); i++)
+                if (!original.get(i < at ? i : i + 1).equals(remote.get(i)))
+                    throw new Conflict(identity, "deletion changed other paragraphs");
+            result = remove(identity, source, baseline, at);
+        } else {
+            result = remote.size() == original.size() ? replace(identity, source, baseline.spans(), remote)
+                    : insert(identity, source, baseline.spans(), original, remote);
+        }
         // Rebinding rejects duplicate anchors, including collisions with old lines.
         var rebound = bind(identity, result, remote.stream().map(Line::anchor).toList());
         if (rebound.spans().getFirst().start() != baseline.spans().getFirst().start())
@@ -179,7 +230,7 @@ final class RemarkableSource {
     }
 
     private static byte[] insert(Identity identity, byte[] source, List<Span> spans, List<Line> prior, List<Line> remote) {
-        int at = nativeInsertion(prior, remote);
+        int at = firstDifferentAnchor(prior, remote);
         int added = remote.size() - prior.size();
         boolean append = at == prior.size();
         if (at == 0) throw new Conflict(identity, "missing first paragraph");

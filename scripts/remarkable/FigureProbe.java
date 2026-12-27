@@ -49,5 +49,12 @@ public final class FigureProbe {
         Files.write(directory.resolve("inserted.rmdoc"), RemarkableReview.bytes(result.cloudEdit().original()), CREATE_NEW);
         Files.write(directory.resolve("inserted-mapping.json"),
                 JsonValues.MAPPER.writeValueAsBytes(result.graphics().proposal().figures()), CREATE_NEW);
+        var next = RemarkableCopy.prepare(note, inserted, result.cloudEdit(), RemarkablePanels.EMPTY,
+                result.graphics().proposal().figures()).open();
+        var removed = RemarkableMerge.compare(note, next, source, result.cloudEdit(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        if (removed.issue() != RemarkableMerge.Issue.NONE || removed.cloudEdit() == null
+                || !removed.graphics().proposal().figures().equals(proposal.figures()))
+            throw new IllegalStateException("Paragraph removal lost the original mapping");
+        Files.write(directory.resolve("removed.rmdoc"), RemarkableReview.bytes(removed.cloudEdit().original()), CREATE_NEW);
     }
 }

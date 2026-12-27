@@ -79,6 +79,12 @@ def check_sequence(classes, directory, scratch):
         raise ValueError('Insertion changed an anchor, image or placement')
     if compare(classes, [*exports, directory / 'inserted.rmdoc'], source, directory / 'inserted.md') != 0:
         raise ValueError('Could not verify the insertion above both graphics')
+    check(directory, 'removed.rmdoc', 'second-edit.md')
+    if compare(classes, [directory / 'inserted.rmdoc', directory / 'removed.rmdoc'],
+               directory / 'inserted.md', expected) != 0:
+        raise ValueError('Could not verify the explicit deletion above both graphics')
+    if compare(classes, [directory / 'inserted.rmdoc', exports[-1]], directory / 'inserted.md', expected, quiet=True) != 1:
+        raise ValueError('Accepted a stale notebook without a deletion record')
     if compare(classes, exports, source, source, quiet=True) != 1:
         raise ValueError('Accepted the wrong final Markdown')
     # The visible content and PNGs have not changed. A new opaque member still needs review.

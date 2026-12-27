@@ -9,9 +9,11 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -25,6 +27,8 @@ import net.resheim.timekeeper.server.RemarkableSource.Line;
 final class RemarkableText {
     private final UUID document;
     private final List<Line> lines = new ArrayList<>();
+    private final Map<Anchor, Integer> tombstones = new HashMap<>();
+    private final Set<Anchor> fragmented = new HashSet<>();
     private int remainingItems = 65_536;
     private int remainingCharacters = 1_048_576;
 
@@ -66,8 +70,20 @@ final class RemarkableText {
     }
 
     Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline) {
+        return patch(note, source, baseline, null);
+    }
+
+    Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline, RemarkableText previous) {
         checkDocument(note);
-        return RemarkableSource.patch(note, source, baseline, lines);
+        if (lines.size() < baseline.spans().size()) {
+            // A single deletion record proves the full extent only for one original run of consecutive IDs.
+            if (previous == null || !previous.bind(note, source).equals(baseline))
+                throw new Conflict(note, "missing original text run");
+            int at = RemarkableSource.firstDifferentAnchor(previous.lines, lines);
+            if (previous.fragmented.contains(previous.lines.get(at).anchor()))
+                throw new Conflict(note, "deletion spans native runs");
+        }
+        return RemarkableSource.patch(note, source, baseline, lines, tombstones);
     }
 
     private void checkDocument(Identity note) {
@@ -111,15 +127,23 @@ final class RemarkableText {
         remainingItems -= size;
         var runs = new ArrayList<Run<String>>();
         for (int i = 0; i < size; i++) {
-            var run = readRun(nested(sequence, 0x0c), remainingCharacters);
-            remainingCharacters -= Math.toIntExact(run.last.counter() - run.first.counter() + 1);
+            var parsed = parseRun(nested(sequence, 0x0c), remainingCharacters);
+            var run = parsed.run();
+            int length = Math.toIntExact(run.last.counter() - run.first.counter() + 1);
+            remainingCharacters -= length;
             require(records.authors.containsKey(run.first.author()));
+            if (parsed.deleted()) {
+                var key = new Anchor(page, records.authors.get(run.first.author()), run.first.counter());
+                require(tombstones.put(key, length) == null);
+            }
             runs.add(run);
         }
         require(!sequence.hasRemaining());
         var anchor = new Anchor(page, SYSTEM_AUTHOR, 0);
         var line = new StringBuilder();
         for (var run : order(runs)) {
+            if (!run.value.isEmpty() && run.value.charAt(0) != '\n' && !anchor.author().equals(SYSTEM_AUTHOR))
+                fragmented.add(anchor);
             long counter = run.first.counter();
             for (int offset = 0; offset < run.value.length(); counter++) {
                 int c = run.value.codePointAt(offset);
@@ -143,13 +167,20 @@ final class RemarkableText {
     }
 
     static Run<String> readRun(ByteBuffer data, int remainingCharacters) throws IOException {
+        return parseRun(data, remainingCharacters).run();
+    }
+
+    private record Parsed(Run<String> run, boolean deleted) {}
+
+    private static Parsed parseRun(ByteBuffer data, int remainingCharacters) throws IOException {
         var first = id(data, 0x2f);
         var left = id(data, 0x3f);
         var right = id(data, 0x4f);
         require(data.get() == 0x54);
         int length = data.getInt(); // Tombstones consume counters but emit no text.
         String text = "";
-        if (data.hasRemaining()) {
+        boolean deleted = !data.hasRemaining();
+        if (!deleted) {
             require(length == 0);
             var value = nested(data, 0x6c);
             int bytes = count(value);
@@ -165,6 +196,7 @@ final class RemarkableText {
             require(!value.hasRemaining() && !data.hasRemaining());
         }
         require(length > 0 && length <= remainingCharacters && first.counter() <= Long.MAX_VALUE - (length - 1));
-        return new Run<>(first, new Item(first.author(), first.counter() + (length - 1)), left, right, text);
+        return new Parsed(new Run<>(first, new Item(first.author(), first.counter() + (length - 1)), left, right, text),
+                deleted);
     }
 }

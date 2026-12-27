@@ -199,9 +199,13 @@ private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
 on a disposable tablet. Keep the other versions for local comparisons.
 
-The clean rehearsal generates four synthetic archives with a literal
-Markdown page, table and flowchart. It edits the heading twice, inserts
-a paragraph above the graphics and reads each archive independently.
+The clean rehearsal checks a literal Markdown page, table and flowchart.
+It edits the heading twice, inserts a paragraph above the graphics and
+reads each archive independently. A further local check removes the
+inserted paragraph and verifies the original anchors and both graphics.
+The previous export without an explicit deletion record must be rejected
+even though the visible text agrees. The extra deletion case stays
+outside the seven reference archives.
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
 
@@ -283,9 +287,10 @@ cloud entries unchanged. The second device reopens both tasks and appends
 a line after the final newline of the merged note. Two more worker passes
 must restore the original checklist and import the new line without
 sending either edit back. The peer then inserts a reminder and a blank
-paragraph above the existing WebDAV edit. After another restart,
-Chromium checks both tasks and their work history, the inserted and
-merged source including the final line break, the stored Markdown and
+paragraph above the existing WebDAV edit. Another two passes must
+accept the peer's explicit removal of just the blank paragraph.
+After another restart, Chromium checks both tasks and their work history,
+the merged source including the final line break, the stored Markdown and
 attachment bytes, and every decoded pixel of the drawing against the
 independent worker run.
 

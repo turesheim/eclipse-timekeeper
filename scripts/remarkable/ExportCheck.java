@@ -108,7 +108,7 @@ public final class ExportCheck {
             var reader = RemarkableText.read(after);
             var mapper = JsonValues.MAPPER;
             var restored = mapper.readValue(mapper.writeValueAsBytes(baseline), RemarkableSource.Baseline.class);
-            var update = reader.patch(note, source, restored);
+            var update = reader.patch(note, source, restored, text);
             source = update.orElse(source);
             var rebound = reader.bind(note, source);
             require(reader.patch(note, source, rebound).isEmpty());
@@ -117,6 +117,7 @@ public final class ExportCheck {
             stage = "page order, native records and previews at step " + index;
             stable &= comparePages(before, after);
             before = after;
+            text = reader;
             baseline = rebound;
         }
         if (input.hasNonNull("expect")) {

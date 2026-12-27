@@ -221,7 +221,8 @@ The generated format 2 manifest still needs a tablet import test.
 
 For an existing document the writer first binds the retained scene to
 the exact source map. It can change one paragraph, insert consecutive
-paragraphs between two existing ones on the same page, or append
+paragraphs or remove one complete paragraph between two existing
+ones on the same page, or append
 paragraphs at the end of the final text page. A trailing newline already starts
 an empty paragraph. An append can fill it, preserving its native ID
 and assigning new IDs only to the new separators. Independent edits
@@ -242,6 +243,16 @@ lines, then reopens the proposal and checks the complete mapping.
   are aligned with the original anchors. If they make the local position
   ambiguous, retain both versions for review. Splits, joins and insertions
   before the initial page anchor remain unsupported.
+- A local paragraph removal must have exactly one possible position.
+  The LF and every Unicode character of the paragraph must occupy a
+  single run of consecutive native IDs. The proposal records their
+  deletion and keeps the following paragraph's original separator.
+  Incoming text must contain an explicit deletion record with that
+  start ID and scalar count. Compare it against the original page and
+  require every surviving line to be unchanged. A shorter download
+  alone never removes a paragraph. Editing the removed paragraph on
+  the other side, losing an end of the page or crossing a run boundary
+  requires review. Document deletion remains a separate decision.
 - Multiple task completions or reopenings on one page can share a
   proposal. The Notes checklist parser must identify the same tasks,
   marker offsets, nesting and assignments on both sides. Only the
@@ -341,7 +352,7 @@ can be rendered. An annotated graphic gets a PNG embed in the note.
 An unchanged image without visible pen strokes does not duplicate the
 table or diagram in Notes.
 
-Inserting prose above a graphic can shift its source range. Find the
+Inserting or removing prose above a graphic can shift its source range. Find the
 original start anchor in the new text and require every row to retain
 its anchor in sequence. Check the new Markdown context as well. Adding
 a row, absorbing the table into adjacent prose or enclosing the block
@@ -376,7 +387,7 @@ resolution and content hash during staging and before the root update.
 The pending receipt records the exact dependencies sent so a newer
 local edit remains pending after a restart and readback.
 
-Moving a link down by inserting text also requires an existing private
+Shifting a link by inserting or removing text also requires an existing private
 mapping for every image. The same links must still be standalone, in
 the same order and at their original native anchors.
 

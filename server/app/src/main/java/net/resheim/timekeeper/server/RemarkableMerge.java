@@ -76,8 +76,10 @@ final class RemarkableMerge {
         if (local.length > RemarkableTextEdit.MAX_SOURCE_BYTES || original.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
             return review(Issue.UNSUPPORTED);
         List<Line> prior;
+        RemarkableText previous;
         try {
-            if (!RemarkableText.read(retained).bind(note, original).equals(baseline))
+            previous = RemarkableText.read(retained);
+            if (!previous.bind(note, original).equals(baseline))
                 return review(Issue.STALE_BASE);
             prior = RemarkableSource.project(note, original, baseline);
         } catch (IOException | Conflict failure) {
@@ -87,24 +89,26 @@ final class RemarkableMerge {
             if (!note.notebook().equals(remote.document())) return review(Issue.STALE_BASE);
             if (!preservesPages(retained, remote)) return review(Issue.LAYOUT);
             var text = RemarkableText.read(remote);
-            byte[] incoming = text.patch(note, original, baseline).orElse(original);
+            byte[] incoming = text.patch(note, original, baseline, previous).orElse(original);
             var incomingMap = text.bind(note, incoming);
             var theirs = RemarkableSource.project(note, incoming, incomingMap);
             var body = RemarkableSource.literalBody(note, local);
             if (body.chars().filter(ch -> ch == '\n').count() >= 65_536) return review(Issue.UNSUPPORTED);
             var ours = List.of(body.split("\n", -1));
-            if (ours.size() < prior.size()) return review(Issue.STRUCTURE);
-
             byte[] merged;
             int localAdded = ours.size() - prior.size();
             int remoteAdded = theirs.size() - prior.size();
-            if (localAdded > 0 && remoteAdded > 0) {
+            if (localAdded < 0 || remoteAdded < 0) {
+                if (localAdded > 0 || remoteAdded > 0) return review(Issue.OVERLAP);
+                merged = mergeDeletion(note, local, prior, ours, theirs);
+                if (merged == null) return review(Issue.OVERLAP);
+            } else if (localAdded > 0 && remoteAdded > 0) {
                 // Never invent an order for concurrent insertions. Recognize an already accepted one.
                 if (!ours.equals(theirs.stream().map(Line::text).toList())) return review(Issue.OVERLAP);
                 merged = local;
             } else {
                 int localAt = localAdded > 0 ? RemarkableSource.localInsertion(note, prior, ours) : prior.size();
-                int remoteAt = remoteAdded > 0 ? RemarkableSource.nativeInsertion(prior, theirs) : prior.size();
+                int remoteAt = remoteAdded > 0 ? RemarkableSource.firstDifferentAnchor(prior, theirs) : prior.size();
                 var combined = new ArrayList<>(theirs);
                 for (int i = 0; i < prior.size(); i++) {
                     var common = prior.get(i);
@@ -138,6 +142,28 @@ final class RemarkableMerge {
         } catch (IOException unsupported) {
             return review(Issue.UNSUPPORTED);
         }
+    }
+
+    /** The native reader has already checked any deletion record and all surviving lines. */
+    private static byte[] mergeDeletion(Identity note, byte[] local, List<Line> prior, List<String> ours,
+            List<Line> theirs) {
+        int localAt = ours.size() < prior.size() ? RemarkableSource.localDeletion(note, prior, ours) : -1;
+        if (theirs.size() < prior.size()) {
+            int remoteAt = RemarkableSource.firstDifferentAnchor(prior, theirs);
+            if (localAt >= 0) return localAt == remoteAt ? local : null;
+            if (!ours.get(remoteAt).equals(prior.get(remoteAt).text())) return null;
+            var map = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
+            return RemarkableSource.remove(note, local, map, remoteAt);
+        }
+        if (!theirs.get(localAt).equals(prior.get(localAt))) return null;
+        var combined = new ArrayList<>(theirs);
+        combined.remove(localAt);
+        var map = RemarkableSource.bind(note, local, combined.stream().map(Line::anchor).toList());
+        var result = RemarkableSource.patch(note, local, map, combined).orElse(local);
+        // An independent edit could make the gap ambiguous on the current native page.
+        if (RemarkableSource.localDeletion(note, theirs, combined.stream().map(Line::text).toList()) != localAt)
+            throw new Conflict(note, "ambiguous deletion");
+        return result;
     }
 
     private static boolean preservesPages(RemarkableNotebook earlier, RemarkableNotebook current) {
