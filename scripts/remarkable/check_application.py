@@ -28,6 +28,7 @@ LOCAL = ('127.0.0.1', 8080)
 HOSTS = ('webapp-prod.cloud.remarkable.engineering', 'eu.tectonic.remarkable.com')
 PANEL = Path('/web/check_panel.mjs')
 INSTANCE_PANEL = Path('/web/instance_panel.mjs')
+RESTART = Path('/probes/restart.sock')
 WORKER = Path('/worker')
 POSTGRES = Path(__file__).resolve() == Path('/probes/check_application.py') and Path('/postgres_rig.py').is_file()
 
@@ -271,6 +272,30 @@ def exercise():
         tag = scan(tag)
         state, old = call(path=selection)
         require(state['included'] == [folder] and state['paused'], 'Lost selection on restart')
+        if RESTART.is_socket():
+            # Only check_rig.py owns this listener. No key or account information crosses it.
+            with socket.socket(socket.AF_UNIX) as control:
+                control.settimeout(45)
+                control.connect(str(RESTART))
+                require(control.recv(1) == b'1', 'Temporary provider restart failed')
+            call('POST', API + '/check', tag=tag, status=409)
+            rejected, current = call()
+            require(rejected['paired'] and rejected['reconnect'] and rejected['problem'] == 'RECONNECT'
+                    and not rejected['automaticWrites'], 'Expected rejection of the old device credential')
+            call('POST', API + '/check', tag=tag, status=412)
+            call('POST', API + '/check', tag=current, status=409)
+            if PANEL.exists():
+                desktop(reconnect=True, code=code())
+            else:
+                scan(pair(current))
+            renewed, tag = call()
+            require(renewed['paired'] and not renewed['reconnect'] and renewed['lastCheck']
+                    and renewed['itemCount'] == 2 and not renewed['automaticWrites'], 'Fresh pairing failed')
+            restored, _ = call(path=selection)
+            require(restored['included'] == [folder] and restored['paused'], 'Re-pairing changed the selection')
+            require(not call(role='other')[0]['paired'], 'Re-pairing crossed accounts')
+            print('PASS provider key rotation, rejected device, stale request and fresh pairing with selection paused',
+                  flush=True)
         state, tag = call('DELETE', tag=tag)
         require(not state['paired'], 'Local disconnect failed')
         call(path=selection, status=409)
@@ -433,6 +458,7 @@ def main():
     parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--postgres', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--instance-restore', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--test-reconnect', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.browser and not args.evidence:
         parser.error('--browser requires --evidence in a fresh directory')
@@ -444,6 +470,11 @@ def main():
         parser.error('A Desktop fixture requires --evidence')
     if args.desktop_fixture:
         disposable(Path.home(), args.desktop_fixture, SOCKET)
+    if args.test_reconnect:
+        home = Path.home()
+        disposable(home, home / 'desktop', SOCKET)
+        control = home / 'restart.sock'
+        require(control.is_socket() and not control.is_symlink(), 'Missing temporary restart socket')
     dist = args.distribution.resolve()
     print('Dagsverk distribution SHA-256', verify(dist, dist.with_suffix('.zip.sha256').read_text().split()[0]), flush=True)
     private(ROOT)
@@ -455,11 +486,18 @@ def main():
     java = Path(shutil.which('java')).resolve().parents[1]
     command = namespace() + [
         '--ro-bind', java, '/jdk', '--ro-bind', sys.base_prefix, '/python',
-        '--ro-bind', dist, '/server.zip', '--ro-bind', SOCKET, '/cloud.sock', '--ro-bind', ROOT / 'login.json', '/login.json',
+        '--ro-bind', dist, '/server.zip', '--ro-bind', ROOT / 'login.json', '/login.json',
         '--ro-bind', Path(__file__).resolve(), '/probes/check_application.py',
         '--ro-bind', Path(__file__).with_name('cloud_rig.py').resolve(), '/probes/cloud_rig.py']
     with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
         captures = ['remarkable-index.png', 'remarkable-scope.png']
+        if args.test_reconnect:
+            # The new provider creates a new socket inode. Follow its name within the private run directory.
+            command.extend(['--ro-bind', ROOT / 'run', '/provider', '--symlink', '/provider/cloud.sock', '/cloud.sock',
+                            '--ro-bind', control, RESTART])
+            captures.extend(['device-rejected.png', 'device-renewed.png'])
+        else:
+            command.extend(['--ro-bind', SOCKET, '/cloud.sock'])
         if args.instance_restore:
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
             captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',

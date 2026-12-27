@@ -174,11 +174,31 @@ async function exercise() {
 
   stage = 'one-time registration';
   const input = card.getByLabel('One-time code',{exact:true});
+  if (data.reconnect) {
+    stage = 'reconnect after a rejected device credential';
+    await expect(card).toContainText('Reconnect required');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue('');
+    await expect(card.getByRole('button',{name:'Check connection'})).toHaveCount(0);
+    await expect(card.getByRole('link',{name:'Choose notes and folders'})).toHaveCount(0);
+    await page.screenshot({path:'/evidence/device-rejected.png',fullPage:true});
+  }
   await input.fill(data.code);
   await input.press('Enter');
   await card.getByRole('button',{name:'Check connection'}).click();
   await expect(card).toContainText('2 items in the cloud index',{timeout:30000});
   if ((await card.innerText()).includes(data.code)) throw new Error();
+  if (data.reconnect) {
+    await expect(input).toHaveValue('');
+    await expect(card).toContainText('Cloud index checked. No documents were downloaded.');
+    await expect(card).not.toContainText('Reconnect required');
+    await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible();
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/device-renewed.png',fullPage:true});
+    await api.dispose();
+    return;
+  }
   await page.screenshot({path:'/evidence/remarkable-index.png',fullPage:true});
 
   stage = 'recursive selection';

@@ -388,6 +388,20 @@ class CloudRigTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'temporary library'):
                 app.disposable(home, directory, socket)
 
+    def test_provider_restart_refuses_an_installed_socket_or_a_redirect_before_opening_the_package(self):
+        app = self.application()
+        with (tempfile.TemporaryDirectory(dir='/tmp', prefix='dv-rig-') as tmp,
+              patch.object(sys, 'argv', ['application', '--distribution', str(self.binary), '--test-reconnect']),
+              patch.object(app, 'namespace', side_effect=AssertionError('started'))):
+            home = Path(tmp)
+            with patch.object(Path, 'home', return_value=home):
+                with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                    app.main()
+                app.SOCKET = home / '.local/share/dagsverk-rmfakecloud/run/cloud.sock'
+                (home / 'restart.sock').symlink_to(self.binary)
+                with self.assertRaisesRegex(SystemExit, 'restart socket'):
+                    app.main()
+
     def test_application_endpoint_refuses_other_destinations_before_tls(self):
         app = self.application()
         async def request(address, port):
