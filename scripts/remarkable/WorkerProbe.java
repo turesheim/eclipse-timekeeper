@@ -56,6 +56,11 @@ final class WorkerProbe implements AutoCloseable {
         ServerSchema.initializeOrValidate(schema, false);
         store.restoreFence = new InstanceRestoreFence();
         store.restoreFence.initialize(schema);
+        // Journal history records the same build identity as the packaged application's REST writes.
+        store.serverInfo = new ServerInfo();
+        store.serverInfo.deployment = Optional.empty();
+        store.serverInfo.spkVersion = Optional.empty();
+        store.serverInfo.initialize();
         store.clock = new BackendClock() {
             @Override public Instant now() { return super.now().plusSeconds(seconds); }
         };
