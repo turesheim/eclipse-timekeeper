@@ -104,7 +104,12 @@ final class RemarkablePublication {
 
     /** The codec supplies a verified proposal. Refuse to omit or replace any other member of an existing notebook. */
     static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target, RemarkableNotebook proposal) {
-        return notebook(base, target, proposal, null);
+        return notebook(base, target, proposal, null, null);
+    }
+
+    static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
+            RemarkableIllustrations.Refresh graphics) {
+        return notebook(base, target, proposal, null, graphics);
     }
 
     record Relocated(RemarkableNotebook notebook, RemarkablePublication plan) {}
@@ -112,6 +117,11 @@ final class RemarkablePublication {
     /** Publish the name and any independent text patch under a single pinned root. */
     static Relocated relocate(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
             RemarkableMove move) throws IOException {
+        return relocate(base, target, proposal, move, null);
+    }
+
+    static Relocated relocate(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
+            RemarkableMove move, RemarkableIllustrations.Refresh graphics) throws IOException {
         checkTarget(base, target);
         if (target.revision == null || !target.item.equals(proposal.document())) throw new Failure(Problem.UNSAFE);
         var entry = base.files(target.item, true).get(target.item + ".metadata");
@@ -119,12 +129,12 @@ final class RemarkablePublication {
         if (!proposal.member(entry.name()).equals(java.nio.ByteBuffer.wrap(original))) throw new Failure(Problem.STALE);
         var changed = move.apply(base, target.item, original);
         var updated = proposal.replaceMetadata(changed);
-        var plan = notebook(base, target, updated, changed).orElseThrow(() -> new Failure(Problem.STALE));
+        var plan = notebook(base, target, updated, changed, graphics).orElseThrow(() -> new Failure(Problem.STALE));
         return new Relocated(updated, plan);
     }
 
     private static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target,
-            RemarkableNotebook proposal, byte[] verifiedMove) {
+            RemarkableNotebook proposal, byte[] verifiedMove, RemarkableIllustrations.Refresh graphics) {
         checkTarget(base, target);
         if (!proposal.document().equals(target.item)) throw new Failure(Problem.UNSAFE);
         var prior = target.revision == null ? Map.<String, Entry>of() : base.files(target.item, true);
@@ -153,9 +163,11 @@ final class RemarkablePublication {
             }
             if (target.revision != null) {
                 var previous = prior.get(name);
-                if (previous.hash().equals(JournalMarkdown.hash(bytes)) && previous.size() == bytes.length) continue;
-                if (!name.endsWith(".rm") && !(name.equals(target.item + ".metadata")
-                        && java.util.Arrays.equals(bytes, verifiedMove))) throw new Failure(Problem.UNSAFE);
+                var hash = JournalMarkdown.hash(bytes);
+                if (previous.hash().equals(hash) && previous.size() == bytes.length) continue;
+                boolean metadata = name.equals(target.item + ".metadata") && java.util.Arrays.equals(bytes, verifiedMove);
+                boolean generated = graphics != null && graphics.permits(prior, proposal, name, hash);
+                if (!name.endsWith(".rm") && !metadata && !generated) throw new Failure(Problem.UNSAFE);
             }
             changes.put(name, bytes);
         }

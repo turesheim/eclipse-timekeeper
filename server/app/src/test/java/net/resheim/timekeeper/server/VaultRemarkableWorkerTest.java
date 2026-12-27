@@ -838,6 +838,50 @@ class VaultRemarkableWorkerTest {
                 f.accepted(f.note).notebook().member(remote + "/" + page + ".rm"));
     }
 
+    @Test void onlyAnApprovedGeneratedRasterMayChangeWithItsMarkdownAndNeitherDirectionEchoes() throws Exception {
+        var f = new Fixture(false);
+        var original = "| City | Hours |\n| --- | ---: |\n| Oslo | 5 |\n\n![[photo.png]]";
+        f.picture("Studio/photo.png");
+        f.write(original.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var base = f.accepted(f.note);
+        var edit = original.replace("Oslo | 5", "Oslo | 8").getBytes(UTF_8);
+        var id = base.baseline().identity();
+        var change = RemarkableMerge.compare(id, base, edit, base.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.NONE, change.issue());
+        var library = f.library();
+        var target = new Target(f.owner, f.current().account(), f.note, id.notebook(), UUID.randomUUID(),
+                library.root(), library.metadata(id.notebook()).revision());
+        // A change to even the right PNG without the source/layout proof remains forbidden.
+        assertEquals(Problem.UNSAFE, assertThrows(Failure.class,
+                () -> notebook(library, target, change.cloudEdit())).problem);
+        f.write(edit);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        var first = f.accepted(f.note);
+        assertArrayEquals(edit, first.source());
+        assertEquals(1, f.service.puts.stream().filter(name -> name.endsWith(".png")).count());
+        assertEquals(base.figures().getLast(), first.figures().getLast());
+        assertNotEquals(base.figures().getFirst().imageHash(), first.figures().getFirst().imageHash());
+        f.service.puts.clear();
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+
+        var remote = original.replace("Oslo | 5", "Oslo | 7").getBytes(UTF_8);
+        f.tablet(edit, remote);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(remote, f.read());
+        var second = f.accepted(f.note);
+        assertEquals(first.figures().getLast(), second.figures().getLast());
+        assertNotEquals(first.figures().getFirst().imageHash(), second.figures().getFirst().imageHash());
+        assertEquals(1, f.service.puts.stream().filter(name -> name.endsWith(".png")).count());
+        assertFalse(f.service.puts.stream().anyMatch(name -> name.endsWith(".rm")));
+        f.service.puts.clear();
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
     @Test void linkedPngsAreOwnedDependenciesAndAnIndependentImageEditHoldsTheNativeCopy() throws Exception {
         var f = new Fixture(false);
         var chart = f.picture("Studio/City hall.png");

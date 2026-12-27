@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -21,7 +22,7 @@ import net.resheim.timekeeper.server.RemarkableSource.Anchor;
 import net.resheim.timekeeper.server.RemarkableSource.Baseline;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
 
-/** Candidate image pages for a newly created notebook. Keep the authored text and all page identities independent. */
+/** Isolated graphic pages. Keep the authored text and all page identities independent. */
 final class RemarkableIllustrations {
     private RemarkableIllustrations() {}
 
@@ -96,6 +97,75 @@ final class RemarkableIllustrations {
                 require(RemarkablePreview.render(proposal, figure.page).size() == 1);
         }
         return new Proposal(proposal, figures);
+    }
+
+    private record Replacement(String original, String revised, String scene, String layout) {}
+
+    /** The only authority to replace a generated PNG. Scoped to one source mapping, layout and byte pair. */
+    static final class Refresh {
+        private final Proposal proposal;
+        private final Map<String, Replacement> changed;
+
+        private Refresh(Proposal proposal, Map<String, Replacement> changed) {
+            this.proposal = proposal;
+            this.changed = Map.copyOf(changed);
+        }
+
+        Proposal proposal() { return proposal; }
+        boolean changed() { return !changed.isEmpty(); }
+
+        boolean permits(Map<String, RemarkableLibrary.Entry> prior, RemarkableNotebook candidate, String name, String digest) {
+            var change = changed.get(name);
+            return change != null && prior.containsKey(name) && prior.containsKey(change.scene)
+                    && change.original.equals(prior.get(name).hash()) && change.revised.equals(digest)
+                    && change.layout.equals(prior.get(change.scene).hash())
+                    && candidate.member(change.scene).equals(proposal.notebook.member(change.scene));
+        }
+    }
+
+    /** Repaint a generated raster only when every placement byte and both native scenes are still pristine. */
+    static Refresh refresh(Identity note, RemarkableCopy.Contents base, RemarkableNotebook candidate, byte[] source)
+            throws IOException {
+        var baseline = RemarkableText.read(candidate).bind(note, source);
+        // Check the peer's graphic objects against the old map before interpreting any authored changes.
+        verify(candidate, base.baseline(), base.typed(base.source()), base.figures());
+        var figures = new ArrayList<Figure>();
+        var replacements = new TreeMap<String, Replacement>();
+        var rasters = new TreeMap<String, byte[]>();
+        List<RemarkableDiagram.Raster> rendered = null;
+        for (var figure : base.figures()) {
+            require(figure.last < baseline.spans().size());
+            var digest = hash(source, baseline, figure.first, figure.last);
+            if (digest.equals(figure.sourceHash)) {
+                figures.add(figure);
+                continue;
+            }
+            require(figure.kind != Kind.ATTACHMENT);
+            String stem = candidate.document() + "/" + figure.page;
+            String scene = stem + ".rm";
+            String member = stem + "/" + figure.asset + ".png";
+            require(candidate.member(scene).equals(base.notebook().member(scene))
+                    && JournalMarkdown.hash(bytes(candidate.member(scene))).equals(figure.sceneHash));
+            if (rendered == null) rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
+            var image = rendered.stream().filter(item -> item.first() == figure.first && item.last() == figure.last
+                    && item.kind() == figure.kind).findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
+            var original = candidate.member(member);
+            require(original.getInt(16) == image.width() && original.getInt(20) == image.height());
+            String revised = JournalMarkdown.hash(image.png());
+            if (!revised.equals(figure.imageHash)) {
+                replacements.put(member, new Replacement(figure.imageHash, revised, scene, figure.sceneHash));
+                rasters.put(member, image.png());
+            }
+            figures.add(new Figure(figure.kind, figure.first, figure.last, figure.start, figure.end, digest,
+                    figure.page, figure.asset, revised, figure.sceneHash, null));
+        }
+        if (!replacements.isEmpty()) {
+            for (String name : candidate.memberNames())
+                if (!rasters.containsKey(name)) rasters.put(name, bytes(candidate.member(name)));
+            candidate = RemarkableNotebook.assemble(rasters);
+        }
+        verify(candidate, baseline, source, figures);
+        return new Refresh(new Proposal(candidate, figures), replacements);
     }
 
     static void verify(RemarkableNotebook book, Baseline baseline, byte[] source, List<Figure> figures) throws IOException {

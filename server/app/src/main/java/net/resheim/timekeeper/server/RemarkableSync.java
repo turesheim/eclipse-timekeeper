@@ -257,10 +257,11 @@ final class RemarkableSync {
             if (merge.issue() != RemarkableMerge.Issue.NONE)
                 return review(lease, merge.issue().name(), RemarkableCopy.variant(lease.note(), local, remote));
 
+            var figures = merge.graphics() == null ? copy.figures() : merge.graphics().proposal().figures();
             byte[] inbound = merge.localEdit();
             byte[] common = inbound == null ? local : inbound;
             if (merge.cloudEdit() == null && route.outbound() == null) {
-                var next = RemarkableCopy.prepare(lease.note(), common, remote, panels, copy.figures());
+                var next = RemarkableCopy.prepare(lease.note(), common, remote, panels, figures);
                 library.checkCurrent();
                 var moved = apply(lease, route);
                 work.accept(moved.lease(), metadata.revision(), next, inbound, moved.location());
@@ -277,14 +278,14 @@ final class RemarkableSync {
             var next = merge.cloudEdit() == null ? remote : merge.cloudEdit();
             RemarkablePublication proposal;
             if (route.outbound() != null) {
-                var renamed = relocate(library, ready.target(library.root()), next, route.outbound());
+                var renamed = relocate(library, ready.target(library.root()), next, route.outbound(), merge.graphics());
                 proposal = renamed.plan();
                 next = renamed.notebook();
             } else {
-                proposal = notebook(library, ready.target(library.root()), next)
+                proposal = notebook(library, ready.target(library.root()), next, merge.graphics())
                         .orElseThrow(() -> new Failure(Problem.UNSAFE));
             }
-            var candidate = RemarkableCopy.prepare(lease.note(), common, next, panels, copy.figures());
+            var candidate = RemarkableCopy.prepare(lease.note(), common, next, panels, figures);
             return publish(ready, proposal, candidate, moved.location());
         }
     }
