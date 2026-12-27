@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
 
 /** One owner snapshot. Keep mappings for excluded entries so discovery can never import their peers twice. */
-record RemarkableInventory(String owner, String account, String collection, String fence, List<Item> items,
+record RemarkableInventory(String owner, String account, String collection, String fence, String snapshot, List<Item> items,
         Map<UUID, Known> known, List<Item> deleted) {
     @Override public String toString() { return "RemarkableInventory[]"; }
 
@@ -35,7 +35,8 @@ record RemarkableInventory(String owner, String account, String collection, Stri
     }
 
     record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location, Location sentLocation,
-            String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged) {
+            String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged,
+            RemarkableMove.Cursor moveCursor) {
         @Override public String toString() { return "Known[]"; }
         boolean current(Item item, String remoteRevision, Place requested) {
             return !pending && !imageChanged && problem == null && revision != null && revision.equals(remoteRevision)
@@ -67,7 +68,8 @@ record RemarkableInventory(String owner, String account, String collection, Stri
             boolean changed = !RemarkableImages.current(store, scope, local, RemarkableImages.tracked(row));
             mappings.put(local, new Known(remote, row.path("version").asLong(), row.path("revision").textValue(), row.path("acceptedTag").textValue(),
                     row.hasNonNull("receipt"), location, sent, row.path("problem").textValue(), row.path("problemTag").textValue(),
-                    row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed));
+                    row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed,
+                    row.hasNonNull("moveCursor") ? MAPPER.convertValue(row.get("moveCursor"), RemarkableMove.Cursor.class) : null));
         });
         var items = scope.plan();
         var detached = new HashSet<>(mappings.keySet());
@@ -83,7 +85,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
             }
         }
         deleted.sort(java.util.Comparator.comparing(Item::local));
-        return new RemarkableInventory(store.owner(), binding.account(), scope.collection(), scope.fence(), items,
+        return new RemarkableInventory(store.owner(), binding.account(), scope.collection(), scope.fence(), scope.snapshot(), items,
                 Map.copyOf(mappings), List.copyOf(deleted));
     }
 }

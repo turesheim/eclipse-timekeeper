@@ -1551,6 +1551,168 @@ class VaultRemarkableWorkerTest {
         assertEquals(3, f.run().unchanged());
     }
 
+    @Test void aLargeExclusionCheckResumesAcrossReplicasAndRestartsAfterAPeerMove() {
+        var f = new Fixture(false);
+        var folder = f.mkdir("Studio/Shelf");
+        var earlier = f.mkdir("Studio/Bay");
+        var excluded = store.transaction(f.owner, () -> {
+            var ids = new java.util.ArrayList<UUID>();
+            for (int i = 0; i < 101; i++)
+                ids.add(VaultCollection.id(f.vault.mkdir(new VaultPath("Studio/Box" + i))));
+            return ids;
+        });
+        for (int i = 0; i < 3; i++) f.run();
+        var initial = f.current().known();
+        var shelf = initial.get(folder).remote();
+        store.transaction(f.owner, () -> {
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            var rules = object().put("paused", false);
+            rules.putArray("included").add(f.folder.toString());
+            var skipped = rules.putArray("excluded");
+            excluded.forEach(id -> skipped.add(id.toString()));
+            return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
+        });
+        var names = new java.util.HashMap<String, UUID>();
+        for (var id : excluded) {
+            f.tabletMove(id, f.folder, "Changed " + names.size());
+            names.put(initial.get(id).remote() + ".metadata", id);
+        }
+        f.moveLocal(folder, "Studio/Rack");
+        Runnable pass = () -> {
+            f.request();
+            var replica = f.schedule();
+            f.service.reads.reads.clear();
+            f.service.puts.clear();
+            replica.execute(replica.claim(f.owner).orElseThrow());
+            assertTrue(f.service.reads.reads.stream().filter(names::containsKey).count() <= 100);
+        };
+        pass.run();
+        assertTrue(f.service.puts.isEmpty());
+        var scanned = f.service.reads.reads.stream().filter(names::containsKey).toList();
+        assertEquals(100, scanned.size());
+        // This entry was already checked. A new root invalidates the earlier partial result.
+        var child = names.get(scanned.getFirst());
+        f.tabletMove(child, folder, "Arrived");
+        pass.run();
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(folder).problem());
+        assertEquals("Shelf", f.library().metadata(shelf).name());
+        f.tabletMove(child, f.folder, "Returned");
+        pass.run();
+        assertTrue(f.service.puts.isEmpty());
+        pass.run();
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals(1, f.service.reads.reads.stream().filter(names::containsKey).count());
+        assertEquals("Rack", f.library().metadata(shelf).name());
+        assertNull(f.current().known().get(folder).problem());
+        pass.run();
+        assertTrue(f.service.puts.isEmpty());
+
+        // Reviewing an earlier folder consumes all 100 reads. Let the other rename finish first next time.
+        f.tabletMove(names.get(scanned.getLast()), earlier, "Arrived");
+        f.moveLocal(earlier, "Studio/First");
+        f.moveLocal(folder, "Studio/Second");
+        pass.run();
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(earlier).problem());
+        pass.run();
+        assertEquals("Second", f.library().metadata(shelf).name());
+        assertEquals("Bay", f.library().metadata(initial.get(earlier).remote()).name());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
+    @Test void leavingTheSelectionDuringStagingStopsTheCloudFolderRename() {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var initial = f.current().known();
+        f.moveLocal(f.folder, "Filed");
+        f.service.puts.clear();
+        f.service.intercept = request -> {
+            if ("root.docSchema".equals(request.filename())) f.moveLocal(f.note, "Private.md");
+            return null;
+        };
+        var result = f.run();
+        assertEquals("Private.md", f.path(f.note).value());
+        assertFalse(f.service.puts.contains("root"));
+        assertTrue(result.deferred() > 0);
+        assertFalse(f.current().known().get(f.folder).pending());
+        f.service.intercept = request -> null;
+        assertEquals(1, f.run().review());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(f.folder).problem());
+        var cloud = f.library();
+        var folder = initial.get(f.folder).remote();
+        assertEquals("Studio", cloud.metadata(folder).name());
+        assertEquals(folder.toString(), cloud.metadata(initial.get(f.note).remote()).parent());
+        f.moveLocal(f.note, "Filed/Check.md");
+        assertEquals(0, f.run().review());
+        assertEquals("Filed", f.library().metadata(folder).name());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
+    @Test void leavingTheSelectionDuringDiscoveryStopsTheCloudFolderRename() {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var before = f.service.generation;
+        f.moveLocal(f.folder, "Filed");
+        f.service.puts.clear();
+        var read = f.service.reads.intercept;
+        f.service.reads.intercept = request -> {
+            f.service.reads.intercept = read;
+            f.moveLocal(f.note, "Private.md");
+            return read.apply(request);
+        };
+        f.run();
+        assertEquals("Private.md", f.path(f.note).value());
+        assertEquals(before, f.service.generation);
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(1, f.run().review());
+    }
+
+    @Test void aLaterDeletionStillStopsTheRenameAfterAnUnrelatedSave() {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var folder = f.current().known().get(f.folder).remote();
+        f.moveLocal(f.folder, "Filed");
+        f.service.puts.clear();
+        f.service.intercept = request -> {
+            if ((folder + ".metadata").equals(request.filename())) f.mkdir("Unselected");
+            if ("root.docSchema".equals(request.filename())) {
+                store.transaction(f.owner, () -> {
+                    var entry = f.vault.get(f.note);
+                    f.vault.delete(entry, f.vault.tag(entry));
+                    return null;
+                });
+            }
+            return null;
+        };
+        assertTrue(f.run().deferred() > 0);
+        assertTrue(f.service.puts.contains(folder + ".metadata"));
+        assertFalse(f.service.puts.contains("root"));
+        assertEquals(f.note, f.current().deleted().getFirst().local());
+        f.service.intercept = request -> null;
+        assertEquals(2, f.run().review());
+        assertEquals("Studio", f.library().metadata(folder).name());
+        assertEquals("EXCLUDED_CHILD", f.current().known().get(f.folder).problem());
+    }
+
+    @Test void anUnrelatedVaultChangeDoesNotStopTheCloudFolderRename() {
+        var f = new Fixture(false);
+        assertEquals(3, f.run().accepted());
+        var folder = f.current().known().get(f.folder).remote();
+        f.moveLocal(f.folder, "Filed");
+        f.service.puts.clear();
+        f.service.intercept = request -> {
+            if ("root.docSchema".equals(request.filename())) {
+                f.service.intercept = other -> null;
+                f.mkdir("Unselected");
+            }
+            return null;
+        };
+        assertEquals(0, f.run().deferred());
+        assertEquals("Filed", f.library().metadata(folder).name());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
     @Test void aPeerCanMoveAnExcludedNotebookIntoADifferentBranchBeforeItsRename() {
         var f = new Fixture(false);
         var west = f.mkdir("Studio/West");

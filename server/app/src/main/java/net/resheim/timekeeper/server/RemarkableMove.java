@@ -10,7 +10,10 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.NavigableSet;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import com.fasterxml.jackson.core.JsonToken;
 
@@ -31,19 +34,30 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
 
     static final class ExcludedChild extends RuntimeException {}
 
+    /** The first unfinished branch, valid only for the exact set of inputs checked so far. */
+    record Cursor(UUID next, String tag) {
+        @Override public String toString() { return "Cursor[]"; }
+    }
+
     /** A former selection can prove a path out. It never authorizes a destination. */
     static final class Scope {
         private static final int MAX_HEADERS = 100;
         private final Map<UUID, Known> mapped = new HashMap<>();
-        private final Set<UUID> inactive = new HashSet<>();
+        private final Set<UUID> active = new HashSet<>();
+        private final NavigableSet<UUID> inactive = new TreeSet<>();
+        private final String fence;
+        private String snapshot;
         private record Parent(String revision, UUID id) {
             @Override public String toString() { return "Parent[]"; }
         }
         private final Map<UUID, Parent> observed = new HashMap<>();
+        private RemarkableLibrary indexed;
+        private String indexTag;
         private int headers;
 
         Scope(RemarkableInventory plan) {
-            var active = new HashSet<UUID>();
+            fence = plan.fence();
+            snapshot = plan.snapshot();
             plan.items().forEach(item -> active.add(item.local()));
             plan.known().forEach((local, item) -> {
                 mapped.put(item.remote(), item);
@@ -51,10 +65,60 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
             });
         }
 
+        /** A local move or deletion can end inherited selection without changing the folder or its rules. */
+        boolean stillSelected(RemarkableSelection scope) {
+            if (snapshot.equals(scope.snapshot())) return true;
+            var missing = new HashSet<>(active);
+            scope.plan().forEach(item -> missing.remove(item.local()));
+            if (!missing.isEmpty()) return false;
+            snapshot = scope.snapshot();
+            return true;
+        }
+
+        /** Include pending and missing paths as well as peer revisions. Lease renewals do not change ancestry. */
+        private String indexTag(RemarkableLibrary library) {
+            if (indexed == library) return indexTag;
+            var inputs = JsonValues.object().put("scope", fence);
+            inputs.set("root", JsonValues.MAPPER.valueToTree(library.root()));
+            inputs.set("entries", JsonValues.MAPPER.valueToTree(library.entries()));
+            var links = inputs.putObject("links");
+            mapped.forEach((id, item) -> {
+                var link = links.putObject(id.toString()).put("excluded", inactive.contains(id))
+                        .put("revision", item.revision()).put("pending", item.pending());
+                if (item.location() != null) link.put("parent", String.valueOf(item.location().remote().parent()));
+                if (item.sentLocation() != null) link.put("sent", String.valueOf(item.sentLocation().remote().parent()));
+            });
+            indexTag = JsonValues.etag(inputs);
+            indexed = library;
+            return indexTag;
+        }
+
+        private Cursor cursor(UUID folder, UUID next, RemarkableLibrary library) {
+            return new Cursor(next, JsonValues.etag(JsonValues.object().put("index", indexTag(library))
+                    .put("folder", folder.toString()).put("next", next.toString())));
+        }
+
         /** The flat index can change a parent without changing any of its children. */
-        void checkFolderMove(UUID folder, RemarkableLibrary library, Runnable checkLease) {
-            var pending = new ArrayDeque<>(inactive);
+        Optional<Cursor> checkFolderMove(UUID folder, RemarkableLibrary library, Runnable checkLease) {
+            var saved = mapped.get(folder).moveCursor();
+            var remaining = inactive;
+            if (saved != null && inactive.contains(saved.next()) && saved.equals(cursor(folder, saved.next(), library)))
+                remaining = inactive.tailSet(saved.next(), true);
             var seen = new HashSet<UUID>();
+            for (var child : remaining) {
+                int before = headers;
+                if (!checkBranch(folder, child, seen, library, checkLease)) {
+                    // Never skip a partly checked chain. A single path beyond the full budget needs review.
+                    if (before == 0) throw new ExcludedChild();
+                    return Optional.of(cursor(folder, child, library));
+                }
+            }
+            return Optional.empty();
+        }
+
+        private boolean checkBranch(UUID folder, UUID child, Set<UUID> seen, RemarkableLibrary library, Runnable checkLease) {
+            var pending = new ArrayDeque<UUID>();
+            pending.add(child);
             while (!pending.isEmpty()) {
                 var id = pending.removeFirst();
                 if (folder.equals(id)) throw new ExcludedChild();
@@ -78,7 +142,7 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
                 // Only inspect its header. The conditional root write guards this observation.
                 var parent = observed.get(id);
                 if (parent == null || !entry.hash().equals(parent.revision())) {
-                    if (headers >= MAX_HEADERS) throw new ExcludedChild();
+                    if (headers >= MAX_HEADERS) return false;
                     checkLease.run();
                     headers++;
                     parent = readParent(library, id);
@@ -86,6 +150,7 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
                 }
                 if (parent.id() != null) pending.add(parent.id());
             }
+            return true;
         }
 
         private static Parent readParent(RemarkableLibrary library, UUID child) {

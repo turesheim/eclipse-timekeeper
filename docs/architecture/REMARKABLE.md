@@ -684,14 +684,29 @@ index and metadata of a changed entry or a newly encountered ancestor,
 never its pages or attachments. A missing entry retains its last known
 path. An unconfirmed write protects both possible paths until readback.
 
-Hold the change if it would carry an excluded entry along or if the
-worker cannot verify its location. Each pass can check up to 100 new
-headers for folder moves. An unreadable header or a larger set of
-changes can keep a rename on hold even in an unrelated branch. This
-limit leaves ordinary note edits available. Check both locations and
-review the selection before retrying. No peer names or paths appear
-in this warning. For an incoming folder move, check the current local
-subtree under the owner lock before changing any paths.
+Each pass checks at most 100 new headers for folder moves. Walk excluded
+IDs in order. If the budget runs out, keep the first unfinished ID and
+a validator on the folder's private work record. A replacement worker
+can resume at that ID only for the same folder, connection, selection,
+root, index and mapped parent links, including unconfirmed moves.
+Recheck a partial chain from its leaf. An earlier folder held for
+review must leave the next pass available to the unfinished rename.
+The cursor grants no authority to send a request or advance a baseline.
+
+Hold a rename for review if it would carry an excluded entry along,
+a header is unreadable or a single branch exceeds the entire budget.
+This can delay a rename in an unrelated branch. No peer names or paths
+appear in the warning. Ordinary note edits remain available.
+
+Moving a note out of a selected folder or sending it to the trash
+can end its inherited selection without changing the folder's own
+entry or any explicit rules. Before staging each file and again when
+saving the root request, check the vault generation under the owner
+lock. If it changed, verify that every entry selected at the start
+of the pass is still selected. If one has left, defer the rename and
+recheck the new exclusions before trying again. An unrelated save
+does not cancel the rename. For incoming folder moves, check the
+current local subtree under the owner lock before changing any paths.
 
 After a rejected update or a successful write followed by another
 client's change, check the confirmed folders against the new cloud

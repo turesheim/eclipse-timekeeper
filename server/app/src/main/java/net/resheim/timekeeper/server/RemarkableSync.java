@@ -51,6 +51,7 @@ final class RemarkableSync {
         private boolean finished;
         private boolean dispatched;
         private boolean recheckFolders;
+        private UUID unfinishedMove;
 
         Pass(RemarkableInventory inventory, RemarkableCloud cloud) {
             this.inventory = inventory;
@@ -114,6 +115,9 @@ final class RemarkableSync {
             if (recheckFolders) {
                 deferred = Math.max(1, deferred);
                 next = null;
+            } else if (next == null) {
+                // An earlier held rename can use the entire header budget again on every pass.
+                next = unfinishedMove;
             }
             return new Batch(new Result(accepted, unchanged, review, deferred), next);
         }
@@ -203,7 +207,7 @@ final class RemarkableSync {
         }
 
         private Action publish(Lease lease, RemarkablePublication proposal, RemarkableCopy copy, Location location) {
-            work.publish(lease, proposal, copy, location);
+            work.publish(lease, proposal, copy, location, lease.folder() && lease.revision() != null ? moves() : null);
             dispatched = true;
             refresh(proposal.receipt().rootHash());
             return reconcile(lease);
@@ -288,7 +292,13 @@ final class RemarkableSync {
             if (route == null) return review(lease, "MOVED", null);
             if (lease.folder()) {
                 if (route.outbound() != null) {
-                    moves().checkFolderMove(document, library, () -> work.check(lease));
+                    var next = moves().checkFolderMove(document, library, () -> work.check(lease));
+                    if (next.isPresent()) {
+                        work.deferMove(lease, next.get());
+                        if (unfinishedMove == null) unfinishedMove = lease.note().entry();
+                        finished = true;
+                        return Action.DEFER;
+                    }
                     var ready = work.merged(lease, metadata.revision(), null);
                     var rename = move(library, ready.target(library.root()), route.outbound())
                             .orElseThrow(() -> new Failure(Problem.STALE));
