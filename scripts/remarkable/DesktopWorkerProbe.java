@@ -171,10 +171,11 @@ public final class DesktopWorkerProbe {
         entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
                 "An unrelated item changed"));
         boolean sent = stage.equals("manual-sent");
-        check(cloud.root().generation() == before.path("generation").asLong() + (sent ? 2 : 3),
+        boolean received = stage.equals("manual-received");
+        check(cloud.root().generation() == before.path("generation").asLong() + (sent ? 2 : received ? 3 : 4),
                 "Unexpected publication or echo of the tablet edit");
-        if (!sent) {
-            System.out.println("PASS the new peer revision was accepted without a second cloud write");
+        if (received) {
+            System.out.println("PASS neither receiving a peer change nor saving a local edit sent an unrequested update");
             return;
         }
         var store = new ServerStore();
@@ -190,6 +191,15 @@ public final class DesktopWorkerProbe {
             check(cloud.metadata(folder).name().equals("Dagsverk") && cloud.metadata(doc).parent().equals(folder.toString()),
                     "Selected note outside Dagsverk");
             var identity = new RemarkableSource.Identity(owner, id, doc);
+            var mapping = Path.of("/tmp/manual-notebook");
+            if (!sent) {
+                check(Files.readString(mapping).equals(id + "/" + folder + "/" + doc), "A stable identity changed");
+                var updated = cloud.download(doc, cloud.metadata(doc).revision());
+                RemarkableText.read(updated).bind(identity, "# Fieldwork\nTake the compass and the map.\n".getBytes(UTF_8));
+                System.out.println("PASS peer verified the saved Desktop edit in the original native notebook");
+                return;
+            }
+            Files.writeString(mapping, id + "/" + folder + "/" + doc);
             WorkerProbe.peerEdit(peer, identity, "# Fieldwork\nTake the map.\n", "# Fieldwork\nTake the compass.\n");
             System.out.println("PASS peer opened the selected typed notebook under Dagsverk and edited it in place");
         }
@@ -206,7 +216,7 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("manual-before", "manual-sent", "manual-received").contains(args[0])) {
+        if (args.length == 1 && Set.of("manual-before", "manual-sent", "manual-received", "manual-updated").contains(args[0])) {
             manual(peer, original, key, args[0]);
             return;
         }

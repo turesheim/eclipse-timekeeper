@@ -354,9 +354,12 @@ one request, then confirms **Sync now**. The packaged server makes the
 HTTPS requests inside the private namespace. A separate client checks
 that the only additions are a Dagsverk folder and one editable notebook,
 then edits its typed text. After restart, the browser requests a second
-pass. The test checks the same local ID, the unchanged control note,
-the cloud generation and all unrelated entries. It saves
-`manual-selection.png`, `manual-synced.png` and `manual-returned.png`.
+pass. A user edits that note in the Desktop Markdown editor and saves
+it. The peer checks that saving alone left the cloud unchanged. After
+another restart and **Sync now**, the peer reads the edit in the original
+notebook. The test checks the local ID, the remote folder and document
+IDs, the unchanged control note, the cloud generation and all unrelated
+entries.
 
 The disposable rehearsal also restarts rmfakecloud once with a new
 signing key. Dagsverk keeps its encryption key and its database. The
@@ -673,6 +676,8 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Client | Viewport | Files |
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
+| Desktop before and after the peer edit | 1440 × 1000 px | `manual-original.png`, `manual-returned.png` |
+| Desktop before and after Sync now | 1440 × 1120 px | `manual-selection.png`, `manual-synced.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
 | Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png`, `pin-saved.png`, `pin-moved.png`, `exclusion-held.png`, `exclusion-released.png`, `local-move-held.png`, `local-move-released.png` |

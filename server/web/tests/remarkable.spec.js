@@ -341,7 +341,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, issue, ready, selectionRevision = 'a'.repeat(64)} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue, ready, problem, selectionRevision = 'a'.repeat(64)} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
@@ -351,7 +351,7 @@ async function progressFixture(page, {failure, retry, paused, issue, ready, sele
   const tag = () => '"pass-' + version + '"';
   let state = {...progress, phase:'ATTENTION', queued:2, review:3, canRequest:true,
     lastSuccess:'2026-12-20T09:42:00Z', issues:[first,second], nextOffset:2};
-  if (ready) state = {...progress,phase:'QUEUED',queued:1,canRequest:true};
+  if (ready) state = {...progress,phase:'QUEUED',queued:1,canRequest:true,problem:problem ?? null};
   if (paused) state = {...progress, phase:'PAUSED'};
   if (issue) state = {...progress, phase:'ATTENTION', canRequest:true, review:1,
     issues:[{...first, ...issue, comparison:false}]};
@@ -445,6 +445,58 @@ test('a newer selection in another session cannot be sent from the older editor'
   await card.getByRole('button',{name:'Reload selection'}).click();
   await expect(sync).toBeEnabled();
   expect(changes).toEqual([]);
+});
+
+for (const [language,problem,explanation,refresh,done] of [
+  ['en-GB','UNSUPPORTED','can’t update this cloud format','Refresh status','Up to date in the cloud'],
+  ['nb-NO','UNCERTAIN','kunne ikke bekrefte oppdateringen i skyen','Oppdater status','Oppdatert i skyen']
+]) test('manual sync explains an interrupted pass after backoff in ' + language, async ({page,request}) => {
+  await page.setViewportSize(language === 'en-GB' ? {width:1440,height:1000} : {width:390,height:844});
+  await login(page,request,{language});
+  await fixture(page,true);
+  const {changes,complete} = await progressFixture(page,{ready:true,problem});
+  const panel = (await open(page)).locator('.remarkable-progress');
+  await expect(panel).toContainText(explanation);
+  await expect(panel).not.toContainText(problem);
+  await panel.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await captureScreenshot(page,{path:'test-results/remarkable-interrupted-' + language + '.png',fullPage:true});
+  complete();
+  await panel.getByRole('button',{name:refresh}).click();
+  await expect(panel).toContainText(done);
+  await expect(panel).not.toContainText(explanation);
+  expect(changes).toEqual([]);
+});
+
+test('manual sync replaces the connected badge after the provider rejects the device', async ({page,request}) => {
+  await login(page,request);
+  const calls = await fixture(page,true);
+  await progressFixture(page,{ready:true});
+  const card = await open(page);
+  const panel = card.locator('.remarkable-progress');
+  await expect(panel).toContainText('Ready to sync');
+  const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
+  const reads = [];
+  await page.route('**/api/v1/remarkable**', route => {
+    const req = route.request();
+    const name = new URL(req.url()).pathname.split('/').at(-1);
+    reads.push(req.method() + ' ' + name);
+    const rejected = name === 'sync';
+    const json = rejected ? {code:'REMARKABLE_RECONNECT'} : {
+      available:true,paired:true,reconnect:true,busy:false,automaticWrites:false,
+      lastCheck:null,itemCount:null,schemaVersion:null,problem:'RECONNECT'
+    };
+    return route.fulfill({status:rejected ? 409 : 200,json, headers:{
+      'Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(ownerId).toString('base64url'),ETag:'"revoked"'
+    }});
+  });
+  await panel.getByRole('button',{name:'Refresh status'}).click();
+  await expect(card.locator('.remarkable-status')).toHaveText('Reconnect required');
+  await expect(card.getByRole('alert')).toContainText('Pair again with a new code');
+  await expect(card.getByLabel('One-time code',{exact:true})).toHaveValue('');
+  await expect(card.getByRole('button',{name:'Sync now'})).toHaveCount(0);
+  expect(reads).toEqual(['GET sync','GET remarkable']);
+  expect(calls).toEqual([]);
 });
 
 test('manual sync is unavailable to a read-only session with a paired account', async ({page,request}) => {

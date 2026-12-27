@@ -57,6 +57,8 @@ The same rules apply from either screen.
 4. In Dagsverk choose **Sync now** again. Reopen the same note in Notes
    and check the line. If you see **Needs attention**, review the
    affected document before making another change.
+5. Edit the line in Dagsverk and save. Choose **Sync now** and check
+   that the tablet receives the edit in the same notebook.
 
 **Refresh status** reads Dagsverk's progress. **Check connection**
 reads only the cloud index. Neither starts a sync.
@@ -106,6 +108,10 @@ it is.
   your selection, clear any unfinished pairing code and check that the
   selection is active. If reMarkable asks you to wait, try again after
   the time shown. After an interruption, refresh status before retrying.
+- **Sync interrupted.** Follow the reason in the progress panel. Keep
+  both copies if Dagsverk could not confirm an update. The next sync
+  checks the cloud before sending another update. If the cloud format
+  is unsupported, keep the original notebook and check the connection.
 
 ## Review changes and recover test data
 

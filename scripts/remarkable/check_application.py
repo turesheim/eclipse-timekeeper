@@ -409,6 +409,9 @@ def exercise():
         with server():
             desktop(role='member', manual='receive')
         worker('manual-received')
+        with server():
+            desktop(role='member', manual='update')
+        worker('manual-updated')
 
 
 async def fixture_connection(reader, writer, tls):
@@ -557,7 +560,7 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['manual-selection.png', 'manual-synced.png', 'manual-returned.png',
+            captures.extend(['manual-original.png', 'manual-selection.png', 'manual-synced.png', 'manual-returned.png',
                              'restored-drawing.png', 'restored-connection.png',
                              'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
                              'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])

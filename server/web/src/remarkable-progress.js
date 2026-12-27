@@ -9,6 +9,10 @@ const phases = {
   NOT_SELECTED:'none', PAUSED:'paused', UNAVAILABLE:'off', SYNCING:'running',
   RETRYING:'retry', ATTENTION:'attention', QUEUED:'queued', UP_TO_DATE:'current'
 };
+const problems = {
+  UNSUPPORTED:'sync_format', INCOMPLETE:'sync_incomplete', UNSAFE:'sync_unsafe', STALE:'sync_stale_pass',
+  UNCERTAIN:'sync_unconfirmed', RECONNECT:'expired'
+};
 const reasons = {
   LOCAL_DELETED:'trash', DELETE_REVIEW:'deleted', MISSING:'missing', MOVED:'moved', EXCLUDED_CHILD:'excluded_child',
   QUOTA:'quota', UNRESOLVED:'verify', DIVERGED:'verify', OVERLAP:'overlap',
@@ -32,7 +36,9 @@ function reviewItem(item) {
 }
 
 /** Keep refresh independent from the one-time code form. Only an explicit click may request work. */
-export function remarkableProgress(view, parent, timeZone, {automatic, blocked = () => false, onSelection} = {}) {
+export function remarkableProgress(view, parent, timeZone, {
+  automatic, blocked = () => false, onSelection, onDisconnect
+} = {}) {
   const panel = node('div', undefined, 'remarkable-progress');
   const phase = node('h3', message('loading'), 'h5 mb-0');
   const details = node('div');
@@ -77,13 +83,16 @@ export function remarkableProgress(view, parent, timeZone, {automatic, blocked =
     const data = result.data;
     onSelection?.(data.selectionRevision);
     const key = phases[data.phase] || 'off';
-    const issue = key === 'attention' || key === 'retry';
-    const glyph = issue ? 'warning' : key === 'current' ? 'check' : key === 'running' ? 'refresh' : 'clock';
     const ready = !automatic && key === 'queued' && data.canRequest;
-    phase.replaceChildren(icon(glyph), ' ', message(ready ? 'progress_ready' : 'progress_' + key));
+    const interrupted = !automatic && data.problem && data.problem !== 'RATE_LIMITED' && (ready || key === 'retry');
+    const issue = interrupted || key === 'attention' || key === 'retry';
+    const glyph = issue ? 'warning' : key === 'current' ? 'check' : key === 'running' ? 'refresh' : 'clock';
+    const heading = interrupted ? 'interrupted' : ready ? 'ready' : key;
+    phase.replaceChildren(icon(glyph), ' ', message('progress_' + heading));
     phase.classList.toggle('text-warning-emphasis', issue);
     details.replaceChildren();
     const line = text => details.append(node('p', text, 'mt-2 mb-0'));
+    if (interrupted) line(message(problems[data.problem] || 'sync_failed'));
     if (data.queued || data.review) line(message('progress_count', {queued:count(data.queued), review:count(data.review)}));
     if (data.blocked) line(message('progress_blocked', {total:count(data.blocked)}));
     if (data.lastSuccess) line(message('progress_last', {when:when(data.lastSuccess)}));
@@ -130,7 +139,8 @@ export function remarkableProgress(view, parent, timeZone, {automatic, blocked =
       if (error.status === 401) { view.signOut(error.message); return; }
       const stale = error.status === 412;
       const unknown = write && error.uncertain;
-      notice.textContent = message(unknown ? 'sync_unknown' : stale ? 'sync_stale'
+      const rejected = error.code === 'REMARKABLE_RECONNECT';
+      notice.textContent = message(rejected ? 'expired' : unknown ? 'sync_unknown' : stale ? 'sync_stale'
         : error.status === 409 ? 'selection_connection' : 'progress_error');
       notice.hidden = false;
       current = undefined;
@@ -138,6 +148,7 @@ export function remarkableProgress(view, parent, timeZone, {automatic, blocked =
       list.replaceChildren();
       details.replaceChildren();
       phase.textContent = message('progress_unavailable');
+      if (rejected || error.code === 'REMARKABLE_NOT_PAIRED') await onDisconnect?.();
       // Reconcile an ambiguous command by reading once. Do not submit it again.
       if (stale || unknown) {
         try {

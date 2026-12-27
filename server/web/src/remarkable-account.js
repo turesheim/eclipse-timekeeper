@@ -45,6 +45,19 @@ export async function renderRemarkable(view) {
     return refresh;
   }
 
+  async function checkDisconnect() {
+    if (view.dirty.size) return;
+    const request = generation;
+    try {
+      const result = await view.session.request(route);
+      if (!view.valid() || request !== generation || view.dirty.size) return;
+      if (!result.data.paired || result.data.reconnect) show(result);
+    } catch (error) {
+      // Keep the progress warning and any code entered during this independent read.
+      if (view.valid() && error.status === 401) view.signOut(error.message);
+    }
+  }
+
   async function loadStatus(message) {
     const request = ++generation;
     try {
@@ -171,7 +184,7 @@ export async function renderRemarkable(view) {
       choose.prepend(icon('folder'), ' ');
       content.append(choose);
       progress = remarkableProgress(view, columns, timeZone, {
-        automatic:state.automaticWrites, blocked:() => !!view.dirty.size
+        automatic:state.automaticWrites, blocked:() => !!view.dirty.size, onDisconnect:checkDisconnect
       });
     }
     if (!view.canWrite) return;
