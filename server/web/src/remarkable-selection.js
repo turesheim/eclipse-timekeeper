@@ -2,6 +2,7 @@ import {button, link, node, section} from './account-ui.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
 import {noteIcon} from './note-presentation.js';
+import {remarkableProgress} from './remarkable-progress.js';
 
 const resource = '/remarkable/selection';
 const account = '#account/remarkable';
@@ -34,7 +35,7 @@ export async function renderRemarkableSelection(view, entryId) {
   form.append(browser, pauseLabel, summary, actions);
   form.hidden = true;
   card.append(back, intro, boundary, feedback, form);
-  let tag, initial, included, excluded, page, busy = false, stale = false;
+  let tag, initial, included, excluded, page, progress, busy = false, stale = false;
   let previous = [], offset = 0;
   const valid = () => view.valid() && card.isConnected;
   const changed = () => initial && (pause.checked !== initial.paused
@@ -55,6 +56,7 @@ export async function renderRemarkableSelection(view, entryId) {
     reset.disabled = busy || (!dirty && !stale);
     reset.textContent = stale ? message('reload_selection') : message('discard');
     save.disabled = busy || stale || !dirty || included.size > 2048 || excluded.size > 2048;
+    progress?.controls();
     summary.textContent = t('remarkable.rule_count', {included:included.size, excluded:excluded.size});
     if (included.size > 2048 || excluded.size > 2048) summary.textContent += ' ' + message('too_many');
   }
@@ -85,6 +87,11 @@ export async function renderRemarkableSelection(view, entryId) {
         excluded = new Set(initial.excluded);
         pause.checked = initial.paused;
         stale = false;
+        progress?.close();
+        boundary.replaceChildren(icon('shield-check'), message(initial.automaticWrites ? 'transfers' : 'no_transfer'));
+        if (entryId && initial.automaticWrites) {
+          progress = remarkableProgress(view, card, null, {enabled:true, blocked:() => busy || stale || changed()});
+        }
       }
       page = reply.data;
       offset = start;
@@ -92,7 +99,7 @@ export async function renderRemarkableSelection(view, entryId) {
       // The save response is a root page. Do not confuse it with the entry that launched the editor.
       paint();
       form.hidden = false;
-      notice(write ? message('selection_saved') : '');
+      notice(write ? message(initial.automaticWrites ? 'rules_saved' : 'selection_saved') : '');
       if (!fresh && !write) browser.querySelector('nav').focus();
     } catch (error) {
       if (!valid()) return;

@@ -513,7 +513,8 @@ button.calendar-summary-card:disabled { opacity: .65; }
   gap: .5rem 1rem;
   margin-bottom: 1rem;
 }
-.remarkable-connection > div { max-width: 44rem; }
+.remarkable-columns > div { max-width: 44rem; }
+.remarkable-connection .btn-outline-danger { --bs-btn-color: var(--bs-danger-text-emphasis); }
 .remarkable-status {
   background: var(--bs-tertiary-bg);
   border: 1px solid var(--line);
@@ -531,6 +532,38 @@ button.calendar-summary-card:disabled { opacity: .65; }
   padding: 1rem;
 }
 .remarkable-limit .icon { color: var(--accent); margin-top: .25rem; }
+.remarkable-progress {
+  border-block: 1px solid var(--line);
+  margin-top: 1.25rem;
+  overflow-wrap: anywhere;
+  padding: 1.25rem 0;
+}
+.remarkable-progress h3 .icon { margin-inline-end: .25rem; }
+.remarkable-problem {
+  align-items: start;
+  display: grid;
+  gap: .5rem .75rem;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  margin-top: 1rem;
+}
+.remarkable-problem > .icon { color: var(--bs-secondary-color); margin-top: .2rem; }
+@media (min-width: 72rem) {
+  .remarkable-columns:has(.remarkable-progress) {
+    display: grid;
+    gap: 2rem;
+    grid-template-columns: repeat(2, minmax(0, 44rem));
+  }
+  .remarkable-columns .remarkable-progress {
+    border: none;
+    border-inline-start: 1px solid var(--line);
+    margin: 0;
+    padding: 0 0 0 2rem;
+  }
+}
+@media (max-width: 36rem) {
+  .remarkable-problem { grid-template-columns: 1rem minmax(0, 1fr); }
+  .remarkable-problem > a { grid-column: 2; justify-self: start; }
+}
 .remarkable-pair { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
 .remarkable-pair summary + p { margin-top: .75rem; }
 .remarkable-code { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: .5rem; }

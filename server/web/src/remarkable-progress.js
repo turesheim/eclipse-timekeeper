@@ -1,0 +1,158 @@
+import {button, link, node} from './account-ui.js';
+import {dateTimeFormat, numberFormat} from './formatters.js';
+import {getLocale, t} from './i18n.js';
+import {icon} from './icons.js';
+
+const resource = '/remarkable/sync';
+const message = (key, values) => t('remarkable.' + key, values);
+const phases = {
+  NOT_SELECTED:'none', PAUSED:'paused', UNAVAILABLE:'off', SYNCING:'running',
+  RETRYING:'retry', ATTENTION:'attention', QUEUED:'queued', UP_TO_DATE:'current'
+};
+const reasons = {
+  LOCAL_DELETED:'trash', DELETE_REVIEW:'deleted', MISSING:'missing', MOVED:'moved',
+  QUOTA:'quota', UNRESOLVED:'verify', DIVERGED:'verify', OVERLAP:'overlap',
+  STALE_BASE:'structure', STRUCTURE:'structure', LAYOUT:'layout', INCOMPLETE:'incomplete'
+};
+
+function reviewItem(item) {
+  const row = node('li', undefined, 'remarkable-problem');
+  const body = node('div');
+  const reason = reasons[item.reason] || 'unsupported';
+  body.append(node('strong', item.name), node('p', message('review_' + reason), 'hint mb-0'));
+  row.append(icon(item.folder ? 'folder' : 'file-text'), body);
+  if (item.entryId && item.reason !== 'LOCAL_DELETED') {
+    const action = link(message('review_choice'), '#account/remarkable/selection/' + encodeURIComponent(item.entryId),
+      'btn btn-sm btn-outline-secondary');
+    action.setAttribute('aria-label', message('review_named', {name:item.name}));
+    row.append(action);
+  }
+  return row;
+}
+
+/** Keep refresh independent from the one-time code form. Only an explicit click may request work. */
+export function remarkableProgress(view, parent, timeZone, {enabled, blocked = () => false} = {}) {
+  const panel = node('div', undefined, 'remarkable-progress');
+  const phase = node('h3', message('loading'), 'h5 mb-0');
+  const details = node('div');
+  const live = node('div');
+  live.setAttribute('aria-live', 'polite');
+  live.append(phase, details);
+  const notice = node('p', undefined, 'alert alert-warning my-2');
+  notice.hidden = true;
+  notice.setAttribute('role', 'alert');
+  const list = node('ul', undefined, 'list-unstyled mb-0');
+  const more = button(message('more_issues'), () => run('more'), 'btn btn-link p-0 my-2');
+  more.hidden = true;
+  const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
+  const sync = button(message('sync_now'), () => run('sync'), 'btn btn-primary');
+  sync.prepend(icon('refresh'), ' ');
+  const refresh = button(message('refresh'), () => run('refresh'));
+  if (enabled && view.canWrite) actions.append(sync);
+  actions.append(refresh);
+  panel.append(live, notice, list, more, actions);
+  parent.append(panel);
+  const when = value => dateTimeFormat(getLocale(), {timeZone, dateStyle:'medium', timeStyle:'short'}).format(new Date(value));
+  const count = value => numberFormat(getLocale()).format(value);
+  let current, timer, pending = false, closed = false;
+  const valid = () => !closed && view.valid() && panel.isConnected;
+
+  function controls() {
+    sync.disabled = pending || blocked() || !current?.data.canRequest;
+    refresh.disabled = more.disabled = pending;
+    panel.setAttribute('aria-busy', String(pending));
+  }
+
+  function run(action) {
+    const write = action === 'sync';
+    if (pending || !valid() || (write && (sync.disabled || blocked() || !enabled))) return;
+    void view.run(() => load(action), {write});
+  }
+
+  function render(result, append) {
+    current = result;
+    const data = result.data;
+    const key = phases[data.phase] || 'off';
+    const issue = key === 'attention' || key === 'retry';
+    const glyph = issue ? 'warning' : key === 'current' ? 'check' : key === 'running' ? 'refresh' : 'clock';
+    phase.replaceChildren(icon(glyph), ' ', message('progress_' + key));
+    phase.classList.toggle('text-warning-emphasis', issue);
+    details.replaceChildren();
+    const line = text => details.append(node('p', text, 'mt-2 mb-0'));
+    if (data.queued || data.review) line(message('progress_count', {queued:count(data.queued), review:count(data.review)}));
+    if (data.blocked) line(message('progress_blocked', {total:count(data.blocked)}));
+    if (data.lastSuccess) line(message('progress_last', {when:when(data.lastSuccess)}));
+    if (data.retryAt) line(message(data.problem === 'RATE_LIMITED' ? 'progress_limited' : 'progress_later',
+      {when:when(data.retryAt)}));
+    if (!append) list.replaceChildren();
+    const first = list.childElementCount;
+    list.append(...data.issues.map(reviewItem));
+    more.hidden = data.nextOffset == null;
+    if (append && list.children[first]) {
+      const item = list.children[first];
+      item.tabIndex = -1;
+      item.focus();
+    }
+    if (enabled && !append && ['running','queued','retry'].includes(key)) {
+      const wait = data.retryAt ? Math.max(5000, Math.min(60000, Date.parse(data.retryAt) - Date.now())) : 5000;
+      timer = setTimeout(function poll() {
+        if (!valid()) return;
+        if (document.hidden || view.busy || blocked() || list.contains(document.activeElement)) {
+          timer = setTimeout(poll, wait);
+        } else run('refresh');
+      }, wait);
+    }
+  }
+
+  async function load(action) {
+    clearTimeout(timer);
+    pending = true;
+    controls();
+    notice.hidden = true;
+    const append = action === 'more';
+    const write = action === 'sync';
+    const path = append ? resource + '?offset=' + current.data.nextOffset : resource;
+    const options = write ? {method:'POST',etag:current.etag} : append ? {etag:current.etag} : {};
+    try {
+      if (!timeZone) timeZone = (await view.session.request('/me')).data.zoneId;
+      if (!valid()) return;
+      const result = await view.session.request(path, options);
+      if (valid()) render(result, append);
+    } catch (error) {
+      if (!valid()) return;
+      if (error.status === 401) { view.signOut(error.message); return; }
+      const stale = error.status === 412;
+      const unknown = write && error.uncertain;
+      notice.textContent = message(unknown ? 'sync_unknown' : stale ? 'sync_stale'
+        : error.status === 409 ? 'selection_connection' : 'progress_error');
+      notice.hidden = false;
+      current = undefined;
+      more.hidden = true;
+      list.replaceChildren();
+      details.replaceChildren();
+      phase.textContent = message('progress_unavailable');
+      // Reconcile an ambiguous command by reading once. Do not submit it again.
+      if (stale || unknown) {
+        try {
+          const result = await view.session.request(resource);
+          if (valid()) render(result, false);
+        } catch (readError) {
+          if (valid() && readError.status === 401) view.signOut(readError.message);
+        }
+      }
+    } finally {
+      if (valid()) { pending = false; controls(); }
+    }
+  }
+
+  function close() {
+    closed = true;
+    clearTimeout(timer);
+    view.cleanup.delete(close);
+    panel.remove();
+  }
+
+  view.cleanup.add(close);
+  void load('refresh');
+  return {controls, close};
+}
