@@ -204,6 +204,32 @@ yielded no new edit. The source archives retained their original digests.
 These observations cover tablet-to-server reads only. Neither export nor
 any private identifiers are test resources.
 
+## Derived group previews on 2026-12-21
+
+Java 21 with the `java.desktop` module in headless mode can render v6
+version 2 strokes and axis-aligned, uncropped PNGs in group coordinates.
+Each visible group gets a separate white-backed crop keyed by page, group
+author UUID and counter. The preview respects visibility of ancestors, the
+item order inside the group and explicit tombstones. It approximates pen
+color and width and omits typed text and text highlights. It makes no
+assumption about vertical offsets between groups anchored to text.
+Eraser tools, unrecognized graphics records, unsupported transforms and
+ambiguous drawing order in a crop block preview generation for that page.
+Keep the original archive and report the error independently of other pages.
+
+Per-page limits are 4,096 groups, 64 ancestor levels, 100,000 points,
+32 MiB of PNG input including repeated placements, 16 million decoded
+pixels and 8 million output pixels across up to 64 crops. Individual PNGs
+are limited to 8,192 pixels per side. The renderer reads only checked
+archive members, strips non-raster metadata before decoding and uses
+memory-backed image streams. It requires no network, display or fonts.
+
+The same two Paper Pro exports produced three byte-identical pairs of
+anchored previews, with 27 strokes and a placed PNG, five strokes and one
+stroke respectively. The added blank page produced none. A synthetic page
+with a checkmark, table and second image rendered as one crop. These
+observations establish neither tablet layout after reflow nor native writes.
+
 ## Comparing exports
 
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on
