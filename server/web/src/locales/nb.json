@@ -1599,6 +1599,7 @@
   "remarkable.review_deleted": "Flyttet til papirkurven på reMarkable. Kopien i Dagsverk beholdes.",
   "remarkable.review_missing": "Fant ikke kopien i skyen. Ingenting er slettet i Dagsverk.",
   "remarkable.review_moved": "Navnet eller plasseringen er endret. Kontroller begge mappene før du fortsetter.",
+  "remarkable.review_excluded_child": "Hvis du flytter mappen eller endrer navnet, kan det påvirke innhold utenfor utvalget ditt. Sjekk mappen begge steder.",
   "remarkable.review_quota": "Notatboken overskrider lagringsgrensen for Notater. Se lagring under Min konto.",
   "remarkable.review_verify": "Den siste endringen kunne ikke bekreftes. Dagsverk vil kontrollere kopien i skyen på nytt.",
   "remarkable.review_overlap": "Samme tekst ble endret i begge kopiene. Begge versjonene er tatt vare på.",

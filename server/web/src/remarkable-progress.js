@@ -10,7 +10,7 @@ const phases = {
   RETRYING:'retry', ATTENTION:'attention', QUEUED:'queued', UP_TO_DATE:'current'
 };
 const reasons = {
-  LOCAL_DELETED:'trash', DELETE_REVIEW:'deleted', MISSING:'missing', MOVED:'moved',
+  LOCAL_DELETED:'trash', DELETE_REVIEW:'deleted', MISSING:'missing', MOVED:'moved', EXCLUDED_CHILD:'excluded_child',
   QUOTA:'quota', UNRESOLVED:'verify', DIVERGED:'verify', OVERLAP:'overlap',
   STALE_BASE:'structure', STRUCTURE:'structure', LAYOUT:'layout', ATTACHMENT:'attachment', INCOMPLETE:'incomplete'
 };

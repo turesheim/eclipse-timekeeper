@@ -676,12 +676,22 @@ be used to move the selected item out. It never enables imports or new
 destinations. The dedicated folder receives the note if its local
 parent is outside the selection.
 
-Before renaming or moving a cloud folder, follow retained mappings
-upwards from excluded entries and tombstones. Hold a folder change if
-it would carry one of them along. A missing receipt means the notebook
-could still be under either parent. Protect both paths until readback.
-This check uses the saved locations and needs no excluded notebook
-contents. A separate selected branch can progress in the same pass.
+Before renaming or moving a cloud folder, follow parent IDs upwards
+from excluded entries and tombstones. A peer can move a whole branch
+without changing the notebook at its leaf. Reuse a saved parent only
+when that entry's revision still matches the observed index. Read the
+index and metadata of a changed entry or a newly encountered ancestor,
+never its pages or attachments. A missing entry retains its last known
+path. An unconfirmed write protects both possible paths until readback.
+
+Hold the change if it would carry an excluded entry along or if the
+worker cannot verify its location. Each pass can check up to 100 new
+headers for folder moves. An unreadable header or a larger set of
+changes can keep a rename on hold even in an unrelated branch. This
+limit leaves ordinary note edits available. Check both locations and
+review the selection before retrying. No peer names or paths appear
+in this warning. For an incoming folder move, check the current local
+subtree under the owner lock before changing any paths.
 
 After a rejected update or a successful write followed by another
 client's change, check the confirmed folders against the new cloud

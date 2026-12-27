@@ -60,8 +60,13 @@ file in the attachments folder.
 
 In the isolated test, a directly selected note can move to the top of
 the Dagsverk folder when you exclude its previous folder. Check the old
-location first if another device has changed it. A folder rename or move
-can also need review if it would move an excluded notebook.
+location first if another device has changed it.
+
+If a folder warning mentions items outside your selection, check its
+contents in both places. A tablet may have moved an excluded notebook
+into the folder since the last check. To keep that notebook outside
+the move, return it to its original folder. The next sync checks the
+folder again. You can leave the selection as it is.
 
 ## Troubleshooting
 

@@ -168,6 +168,8 @@ final class RemarkableSync {
                 };
             } catch (RemarkableWork.MoveOutsideSelection moved) {
                 return review(lease, "MOVED", null);
+            } catch (RemarkableMove.ExcludedChild excluded) {
+                return review(lease, "EXCLUDED_CHILD", null);
             } catch (RemarkableIllustrations.InvalidAttachment invalid) {
                 return review(lease, "ATTACHMENT", null);
             } catch (IOException | RemarkableSource.Conflict invalid) {
@@ -286,7 +288,7 @@ final class RemarkableSync {
             if (route == null) return review(lease, "MOVED", null);
             if (lease.folder()) {
                 if (route.outbound() != null) {
-                    if (moves().hasExcludedChildren(document)) return review(lease, "MOVED", null);
+                    moves().checkFolderMove(document, library, () -> work.check(lease));
                     var ready = work.merged(lease, metadata.revision(), null);
                     var rename = move(library, ready.target(library.root()), route.outbound())
                             .orElseThrow(() -> new Failure(Problem.STALE));

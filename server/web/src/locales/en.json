@@ -1599,6 +1599,7 @@
   "remarkable.review_deleted": "Moved to the trash on reMarkable. Your Dagsverk copy is kept.",
   "remarkable.review_missing": "Could not find the cloud copy. Nothing has been deleted in Dagsverk.",
   "remarkable.review_moved": "The name or location has changed. Check both folders before continuing.",
+  "remarkable.review_excluded_child": "Moving or renaming this folder could affect items outside your selection. Check the folder in both places.",
   "remarkable.review_quota": "The notebook exceeds the Notes storage limit. Check storage in My account.",
   "remarkable.review_verify": "The last change could not be verified. Dagsverk will check the cloud copy again.",
   "remarkable.review_overlap": "The same text changed in both copies. Both versions are kept.",

@@ -1331,6 +1331,13 @@ The response omits the asset path. The next worker pass checks the link
 again, even when the note itself has not changed. `INCOMPLETE` still
 describes an incomplete cloud copy.
 
+For a folder, `EXCLUDED_CHILD` with `comparison: false` means a move
+or rename could carry items outside the selection. Show the selected
+folder and link to its selection. The response omits the names, IDs
+and locations of the excluded items. The next pass rechecks the folder
+even if its own revision has stayed the same. `MOVED` still covers
+competing renames and destinations outside the selected tree.
+
 ### Notebook comparison
 
 `GET /remarkable/reviews/{entryId}` returns the authenticated owner's

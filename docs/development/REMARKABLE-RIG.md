@@ -586,6 +586,21 @@ The worker verifies the new text and the existing notebook ID under
 the dedicated Dagsverk folder. Two passes must change the cloud root
 only once and leave every other entry identical.
 
+### Protect an excluded notebook after a peer move
+
+The instance rehearsal continues with Wind outside the selection. A
+second client moves its cloud notebook from Coast to a selected folder
+called Pier. In Dagsverk the owner renames Pier to Quay. The worker must
+keep the cloud folder named Pier. In `exclusion-held.png`, look for a
+warning on Quay about items outside the selection. The warning must
+leave out the excluded notebook's name.
+
+After restart, the peer returns Wind to Coast. The worker renames the
+same folder once across two passes. Every other cloud entry must match
+the index just after the peer move. In `exclusion-released.png`, the
+folder warning should be gone and the three unrelated comparisons
+should still be visible.
+
 ### Follow a pen mark through three restarts
 
 The same disposable peer edits the restored `Ink and images` notebook
@@ -636,7 +651,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png`, `pin-saved.png`, `pin-moved.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png`, `pin-saved.png`, `pin-moved.png`, `exclusion-held.png`, `exclusion-released.png` |
 | Desktop with `--instance-restore` | 1440 × 1550 px | `pen-added.png`, `pen-moved.png`, `pen-erased.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
