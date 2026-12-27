@@ -1,3 +1,30 @@
+// Toggling a task changes a list item's checked attribute. Serializing the
+// whole list can also change its bullets, indentation and surrounding gaps.
+function checkboxEdits(source,tree){
+  const markers=[];
+  function visit(block){
+    if(block.type==='listItem'&&typeof block.checked==='boolean'){
+      const start=block.position?.start.offset;
+      const prefix=Number.isInteger(start)&&/^(?:[-+*]|\d{1,9}[.)])[ \t]+\[([ xX])\]/.exec(source.slice(start,start+24));
+      if(!prefix||block.checked!==(prefix[1]!==' '))return false;
+      markers.push({offset:start+prefix[0].length-2,checked:block.checked});
+    }
+    return !block.children||block.children.every(visit);
+  }
+  if(!visit(tree)||!markers.length)return null;
+  return current=>{
+    let index=0,from=0,result='';
+    current.descendants(node=>{
+      if(node.type.name!=='list_item'||typeof node.attrs.checked!=='boolean')return;
+      const marker=markers[index++];
+      if(!marker||marker.checked===node.attrs.checked)return;
+      result+=source.slice(from,marker.offset)+(node.attrs.checked?'x':' ');
+      from=marker.offset+1;
+    });
+    return index===markers.length&&from ? result+source.slice(from) : null;
+  };
+}
+
 /** Preserve authored spelling and separators for untouched top-level blocks.
  * ProseMirror nodes are immutable: unchanged siblings retain their identity.
  * Ambiguous projections keep the existing canonical serializer as a safe fallback.
@@ -7,6 +34,7 @@ export function markdownSource({source,tree,document,serialize,equivalent}){
   const mapped=new WeakMap();
   const valid=records.length===document.childCount&&records.every(record=>record.node&&Number.isInteger(record.start)&&Number.isInteger(record.end));
   if(valid)for(const record of records)mapped.set(record.node,record.index);
+  const toggle=valid&&checkboxEdits(source,tree);
   let previous=document,previousText=source;
   return current=>{
     if(current===previous)return previousText;
@@ -15,6 +43,11 @@ export function markdownSource({source,tree,document,serialize,equivalent}){
     const canonical=serialize(current);
     // Clearing the document must clear its old trailing whitespace as well.
     if(!canonical||!valid||!records.length)return remember(canonical);
+    if(toggle&&current.nodeSize===document.nodeSize){
+      const edited=toggle(current);
+      // Reject ambiguous projections and any simultaneous content edits.
+      if(edited&&equivalent(edited,canonical))return remember(edited);
+    }
     const nodes=[];current.forEach(node=>nodes.push(node));
     // Match trackedDocument's serializer: a final empty paragraph is a caret
     // destination, not an authored block. Navigating out of code must preserve
