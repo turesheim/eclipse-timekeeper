@@ -105,7 +105,7 @@ class VaultRemarkableWorkerTest {
             return reviews.observe(snapshot, service, () -> store.transaction(owner, () -> {
                 reviews.check(snapshot);
                 return null;
-            }));
+            }), image -> store.transaction(owner, () -> reviews.picture(snapshot, image)));
         }
         ApiReplies resolve(String tag, String choice, String text) {
             var view = observe();
@@ -858,6 +858,12 @@ class VaultRemarkableWorkerTest {
         var view = f.observe().page(0, null);
         assertFalse(view.body().path("canUseLocal").asBoolean());
         assertFalse(view.body().path("canUseCloud").asBoolean());
+        assertFalse(view.body().has("localLayout"));
+        var table = f.observe().page(1, view.etag()).body();
+        assertFalse(table.path("localLayout").path("unavailable").asBoolean(true));
+        assertEquals(1, table.at("/localLayout/panels").size());
+        assertNotEquals(table.at("/cloudLayout/panels/0"), table.at("/localLayout/panels/0"));
+        assertEquals(1, f.observe().page(2, view.etag()).body().at("/localLayout/panels").size());
         assertThrows(ApiFailure.class, () -> f.resolve(view.etag(), "LOCAL", null));
         assertEquals(1, f.run().review());
         assertTrue(f.service.puts.isEmpty());
@@ -1040,7 +1046,12 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.current().known().get(f.note).imageChanged());
         assertEquals(1, f.run().review());
         assertEquals("LAYOUT", f.current().known().get(f.note).problem());
-        assertFalse(f.observe().page(0, null).body().path("canUseLocal").asBoolean());
+        var first = f.observe().page(0, null);
+        assertFalse(first.body().path("canUseLocal").asBoolean());
+        var invalid = f.observe().page(1, first.etag()).body();
+        assertTrue(invalid.at("/localLayout/unavailable").asBoolean());
+        assertEquals(0, invalid.at("/localLayout/panels").size());
+        assertEquals(1, f.observe().page(2, first.etag()).body().at("/localLayout/panels").size());
         assertEquals(saved.figures(), f.accepted(f.note).figures());
         assertTrue(f.service.puts.isEmpty());
     }
@@ -1067,6 +1078,13 @@ class VaultRemarkableWorkerTest {
         var page = fresh.page(0, null);
         assertTrue(page.body().path("updated").asBoolean());
         assertEquals(412, assertThrows(ApiFailure.class, () -> fresh.page(1, first.etag())).status);
+        var picturePage = inputs.validate("RemarkableComparison", fresh.page(1, page.etag()).body());
+        var raster = picturePage.at("/localLayout/panels/0").binaryValue();
+        try (var stream = new java.io.ByteArrayInputStream(raster)) {
+            var preview = javax.imageio.ImageIO.read(stream);
+            assertEquals(2, preview.getWidth());
+            assertEquals(0x008800, preview.getRGB(0, 0) & 0xffffff);
+        }
         var decision = fresh.review().choose(object().put("choice", "BOTH"), page.etag());
         fresh.confirm();
         f.moveLocal(picture, "Studio/Moved.png");
@@ -1074,6 +1092,11 @@ class VaultRemarkableWorkerTest {
         assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner,
                 () -> f.reviews.apply(fresh, decision))).status);
         assertTrue(f.current().known().get(f.note).conflict());
+        var replacement = f.observe();
+        var unavailable = replacement.page(1, replacement.page(0, null).etag()).body();
+        assertTrue(unavailable.at("/localLayout/unavailable").asBoolean());
+        assertEquals(0, unavailable.at("/localLayout/panels").size());
+        assertEquals(1, unavailable.at("/cloudLayout/panels").size());
         assertArrayEquals(source, f.read());
         assertEquals("Check (reMarkable).rmdoc", f.resolve(f.observe().page(0, null).etag(), "BOTH", null)
                 .body().path("copyName").asText());

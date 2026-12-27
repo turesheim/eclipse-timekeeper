@@ -39971,6 +39971,10 @@
           "originalLayout": {
             "$ref": "#/components/schemas/RemarkablePagePreview"
           },
+          "localLayout": {
+            "description": "Present only on pages mapped to a Dagsverk table, flowchart or linked PNG. The preview shows the current source graphic without notebook annotations. Unavailable if the original association or rendering cannot be verified.",
+            "$ref": "#/components/schemas/RemarkablePagePreview"
+          },
           "cloudLayout": {
             "$ref": "#/components/schemas/RemarkablePagePreview"
           }

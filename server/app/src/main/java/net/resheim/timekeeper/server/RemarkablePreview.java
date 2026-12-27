@@ -204,6 +204,32 @@ final class RemarkablePreview implements Visitor {
         } finally {
             canvas.dispose();
         }
+        return png(image);
+    }
+
+    /** Bound even an incompressible RGB preview and omit the source file's private PNG metadata. */
+    static ByteBuffer thumbnail(byte[] source) throws IOException {
+        checkPng("graphic.png", source);
+        var data = ByteBuffer.wrap(source);
+        int width = data.getInt(16), height = data.getInt(20);
+        require(width <= 8192 && height <= 8192);
+        var original = pixels(data);
+        double scale = Math.min(1, 512d / Math.max(width, height));
+        int w = (int) Math.ceil(width * scale), h = (int) Math.ceil(height * scale);
+        var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        var canvas = image.createGraphics();
+        try {
+            canvas.setColor(Color.WHITE);
+            canvas.fillRect(0, 0, w, h);
+            canvas.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            canvas.drawImage(original, 0, 0, w, h, null);
+        } finally {
+            canvas.dispose();
+        }
+        return png(image);
+    }
+
+    private static ByteBuffer png(BufferedImage image) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var output = new MemoryCacheImageOutputStream(bytes)) {
             require(ImageIO.write(image, "png", output));
@@ -296,6 +322,10 @@ final class RemarkablePreview implements Visitor {
         require(data.remaining() <= remainingImageBytes);
         remainingImageBytes -= data.remaining();
         remainingPixels -= width * height;
+        return pixels(data);
+    }
+
+    private static BufferedImage pixels(ByteBuffer data) throws IOException {
         var bytes = new byte[data.remaining()];
         data.get(bytes, 0, 8);
         int length = 8;

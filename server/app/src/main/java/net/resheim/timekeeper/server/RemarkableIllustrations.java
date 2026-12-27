@@ -29,6 +29,11 @@ final class RemarkableIllustrations {
     record Figure(Kind kind, int first, int last, Anchor start, Anchor end, String sourceHash,
             UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset) {
         @Override public String toString() { return "Figure[" + kind + "]"; }
+
+        RemarkableDiagram.Raster match(List<RemarkableDiagram.Raster> rendered) throws IOException {
+            return rendered.stream().filter(item -> item.first() == first && item.last() == last && item.kind() == kind)
+                    .findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
+        }
     }
 
     record Proposal(RemarkableNotebook notebook, List<Figure> figures) {
@@ -169,8 +174,7 @@ final class RemarkableIllustrations {
                 image = picture.raster();
             } else {
                 if (rendered == null) rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
-                image = rendered.stream().filter(item -> item.first() == figure.first && item.last() == figure.last
-                        && item.kind() == figure.kind).findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
+                image = figure.match(rendered);
             }
             var original = candidate.member(member);
             require(original.getInt(16) == image.width() && original.getInt(20) == image.height());

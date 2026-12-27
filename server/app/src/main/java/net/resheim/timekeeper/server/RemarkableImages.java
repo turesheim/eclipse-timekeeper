@@ -155,6 +155,19 @@ final class RemarkableImages {
         return Optional.of(List.copyOf(images));
     }
 
+    static Optional<List<Picture>> recapture(ServerStore store, VaultLimits limits, RemarkableSelection scope,
+            ObjectNode note, List<Link> links, List<Dependency> previous) {
+        if (previous.isEmpty()) return Optional.empty();
+        try {
+            return capture(store, limits, scope, note, links, previous);
+        } catch (ApiFailure failure) {
+            // Missing, ambiguous or oversized dependencies keep the old native version for review.
+            if (failure.status == 404 || failure.status == 409 || failure.status == 413 || failure.status == 422)
+                return Optional.empty();
+            throw failure;
+        }
+    }
+
     static List<Dependency> dependencies(RemarkableSource.Identity note, byte[] body,
             List<RemarkableIllustrations.Figure> figures) throws IOException {
         if (figures.stream().noneMatch(figure -> figure.sourceAsset() != null)) return List.of();

@@ -230,8 +230,9 @@ The worker also publishes a route with an embedded PNG. Resizing the
 linked file must leave the cloud notebook intact and open a layout
 comparison. A reader can inspect it but cannot decide. While Desktop
 has the comparison open, an independent writer changes just the image.
-The first decision must return HTTP 412. Desktop refreshes the versions
-and requires another explicit choice. Keeping both must preserve the
+The first decision must return HTTP 412. Desktop refreshes the versions,
+returns to the same page with the new local thumbnail between the two
+native previews and requires another explicit choice. Keeping both must preserve the
 latest local PNG and Markdown and save a separate native file that
 matches the cloud download byte for byte.
 

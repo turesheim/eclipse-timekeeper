@@ -287,8 +287,11 @@ async function resolveLayout(page,api,headers) {
   await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
   await review.getByRole('button',{name:'Next page'}).press('Enter');
   const panels = review.locator('.remarkable-layout img');
-  await expect(panels).toHaveCount(2);
+  await expect(panels).toHaveCount(3);
   await panels.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+  const local = review.getByRole('img',{name:'Graphic from the current note for page 2'});
+  const before = await local.getAttribute('src');
+  expect(before).not.toBe(await panels.first().getAttribute('src'));
   await keep.press('Space');
   await expect(save).toBeEnabled();
   await page.screenshot({path:'/evidence/route-layout.png',fullPage:true});
@@ -309,6 +312,10 @@ async function resolveLayout(page,api,headers) {
   expect((await answer).status()).toBe(412);
   await expect(review.getByRole('alert')).toContainText('The versions changed');
   await expect(review).toContainText('since the conflict was first detected');
+  await expect(panels).toHaveCount(3);
+  await local.evaluate(image=>image.decode());
+  expect(await local.getAttribute('src')).not.toBe(before);
+  expect(await local.evaluate(image=>Math.max(image.naturalWidth,image.naturalHeight))).toBeLessThanOrEqual(512);
   await expect(keep).not.toBeChecked();
   await expect(review.getByRole('button',{name:'Apply decision'})).toBeDisabled();
   await page.screenshot({path:'/evidence/route-refreshed.png',fullPage:true});
@@ -330,7 +337,7 @@ async function resolveLayout(page,api,headers) {
   const current = await api.get(image,{headers});
   if (!copy.ok() || !note.ok() || !current.ok() || !(await copy.body()).equals(archive) ||
       !(await current.body()).equals(png) || await note.text() !== '# Inspection route\n\n![Route](Route.png)') throw new Error();
-  console.log('PASS stale layout choice rejected, Markdown and local PNG preserved, separate native copy matched the download');
+  console.log('PASS same page with updated Dagsverk graphic, stale choice rejected, both sources and native copy verified');
 }
 
 try {

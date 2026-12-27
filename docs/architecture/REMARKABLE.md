@@ -673,6 +673,16 @@ not reconstruct the typed page or replace the original notebook. The
 common, retained and observed native archives are private downloads.
 Opening another page or downloading requires the comparison ETag.
 
+When the common page has a mapped figure, the comparison also shows a
+thumbnail of the current Dagsverk graphic. Tables and flowcharts must
+still match the original kind and line range. A linked image must match
+the original link, line and file identity. Read only that attachment in
+an authenticated transaction, then decode and re-encode the raster
+outside the transaction. The result is at most 512 pixels on its longest
+side and contains no original PNG metadata. An unavailable graphic does
+not hide the native versions. A comparison never places ink over a new
+source graphic.
+
 The ETag covers each PNG already mapped to the note. The comparison uses
 the current version of the original file if its link still resolves
 unambiguously within the allowed scope. A missing, excluded, ambiguous

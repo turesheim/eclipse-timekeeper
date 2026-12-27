@@ -70,7 +70,7 @@ public class RemarkableResource {
         return reviews.observe(snapshot, http, () -> tx(() -> {
             reviews.check(snapshot);
             return null;
-        }));
+        }), image -> tx(() -> reviews.picture(snapshot, image)));
     }
 
     @GET @Path("/reviews/{entryId}")
