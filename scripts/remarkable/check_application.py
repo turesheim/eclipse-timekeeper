@@ -343,6 +343,9 @@ def exercise():
         worker('ambiguous', fresh)
         with server(fresh, destination=True):
             desktop(ambiguous=True)
+        worker('repair', fresh)
+        with server(fresh, destination=True):
+            desktop(repaired=True)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -460,7 +463,7 @@ def main():
         if args.instance_restore:
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
             captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',
-                             'repeated-end.png', 'reordered.png'])
+                             'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])

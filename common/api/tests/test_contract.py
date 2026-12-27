@@ -69,6 +69,9 @@ class ContractTest(unittest.TestCase):
         page = dict(phase='ATTENTION', canRequest=True, queued=1, review=2, blocked=0,
                     lastSuccess=None, problem=None, retryAt=None, issues=[item], nextOffset=1)
         validate.validate(page)
+        attachment = dict(item, reason='ATTACHMENT', comparison=False)
+        validate.validate({**page, 'issues': [attachment]})
+        self.assertFalse(validate.is_valid({**page, 'issues': [dict(attachment, path='private.png')]}))
         for invalid in [dict(phase='DELIVERED'), dict(queued=-1), dict(token='secret'), dict(owner='other')]:
             self.assertFalse(validate.is_valid({**page, **invalid}))
         for field in ['remote', 'hash', 'notebook', 'account', 'description', 'source']:

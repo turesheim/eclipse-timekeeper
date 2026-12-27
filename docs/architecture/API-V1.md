@@ -1324,6 +1324,13 @@ visible while paused. An explicit opt-in follows a valid move, while an
 inherited selection changes with the parent. Saving, pausing and removing
 rules leave both copies intact. `automaticWrites` stays false.
 
+In `GET /remarkable/sync`, an issue with reason `ATTACHMENT` and
+`comparison: false` means that a linked local PNG could not be included
+in the first publication. Show the note and a link to review its selection.
+The response omits the asset path. The next worker pass checks the link
+again, even when the note itself has not changed. `INCOMPLETE` still
+describes an incomplete cloud copy.
+
 ### Notebook comparison
 
 `GET /remarkable/reviews/{entryId}` returns the authenticated owner's

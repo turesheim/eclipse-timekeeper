@@ -71,7 +71,7 @@ final class RemarkableStatus {
         else if (running) phase = "SYNCING";
         else if (waiting) phase = "RETRYING";
         else if (!issues.isEmpty() || blocked > 0) phase = "ATTENTION";
-        else if (queued > 0 || requested || !current || state.hasNonNull("cursor")
+        else if (queued > 0 || requested || !current || state.hasNonNull("cursor") || state.path("more").asBoolean()
                 || !state.hasNonNull("lastSuccess") || state.hasNonNull("error")) phase = "QUEUED";
         else phase = "UP_TO_DATE";
 
