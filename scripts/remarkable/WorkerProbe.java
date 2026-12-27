@@ -30,11 +30,10 @@ import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplie
 
 /** Runs the packaged schema, vault and worker only in CloudProbe's disposable namespace. */
 final class WorkerProbe implements AutoCloseable {
-    private static final boolean POSTGRES = Boolean.getBoolean("dagsverk.rig.postgres");
+    static final boolean POSTGRES = Boolean.getBoolean("dagsverk.rig.postgres");
     private static final int INTERRUPTED_AFTER_ACCEPTANCE = 73;
-    private static final String URL = POSTGRES
-            ? "jdbc:postgresql://127.0.0.1:5432/postgres?user=fixture"
-            : "jdbc:h2:file:/tmp/worker";
+    static final String POSTGRES_URL = "jdbc:postgresql://127.0.0.1:5432/postgres?user=fixture";
+    private static final String URL = POSTGRES ? POSTGRES_URL : "jdbc:h2:file:/tmp/worker";
     private static final String OWNER = UUID.randomUUID().toString();
     private static final Optional<String> KEY = Optional.of(Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32)));
     private static final VaultPath DIRECTORY = new VaultPath("Workshop");
@@ -139,13 +138,17 @@ final class WorkerProbe implements AutoCloseable {
     }
 
     private RemarkableRefresh background() {
+        return background(store, limits, KEY, writer);
+    }
+
+    static RemarkableRefresh background(ServerStore store, VaultLimits limits, Optional<String> key, CloudProbe.Writer writer) {
         var refresh = new RemarkableRefresh();
         refresh.store = store;
         refresh.datasource = store.datasource;
         refresh.restoreFence = store.restoreFence;
         refresh.limits = limits;
         refresh.exchange = writer;
-        refresh.key = KEY;
+        refresh.key = key;
         refresh.start(null);
         return refresh;
     }

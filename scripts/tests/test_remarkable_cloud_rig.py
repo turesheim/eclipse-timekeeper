@@ -91,7 +91,7 @@ class CloudRigTest(unittest.TestCase):
             sys.modules['check_cloud'] = self.load('check_cloud')
             return self.load('provision_rig')
 
-    def test_postgres_never_runs_against_a_user_library_or_desktop_database(self):
+    def test_postgres_worker_only_runs_in_its_own_disposable_library(self):
         with patch.dict(sys.modules, cloud_rig=self.rig, postgres_rig=self.load('postgres_rig')):
             check = self.load('check_cloud')
         common = ['cloud', '--distribution', str(self.binary), '--postgres', '/usr/lib/postgresql/18']
@@ -101,6 +101,34 @@ class CloudRigTest(unittest.TestCase):
                 with self.assertRaises(SystemExit) as error:
                     check.main()
                 self.assertEqual(2, error.exception.code)
+        self.assertFalse(self.folder.exists())
+
+    def test_postgres_desktop_requires_both_a_local_package_and_an_isolated_browser_run(self):
+        setup = self.provisioning()
+        with patch.dict(sys.modules, postgres_rig=self.load('postgres_rig')):
+            rig = self.load('check_rig')
+        args = ['rig', '--distribution', str(self.binary), '--postgres-desktop']
+        for module in (setup, rig):
+            for extra in ([], ['--postgres', '/usr/lib/postgresql/18'], ['--evidence', str(self.folder)]):
+                with (self.subTest(module=module.__name__, extra=extra), patch.object(sys, 'argv', args + extra),
+                      patch.object(sys, 'stderr'), patch.object(subprocess, 'run', side_effect=AssertionError('started'))):
+                    with self.assertRaises(SystemExit) as error:
+                        module.main()
+                    self.assertEqual(2, error.exception.code)
+        self.assertFalse(self.folder.exists())
+
+    def test_postgres_application_cannot_attach_a_worker_to_the_persistent_socket(self):
+        app = self.application()
+        args = ['app', '--distribution', str(self.binary), '--postgres', '/usr/lib/postgresql/18',
+                '--evidence', str(self.folder)]
+        self.enterContext(patch.object(app, 'namespace', side_effect=AssertionError('started')))
+        with patch.object(sys, 'argv', args), patch.object(sys, 'stderr'):
+            with self.assertRaises(SystemExit) as error:
+                app.main()
+            self.assertEqual(2, error.exception.code)
+        with patch.object(sys, 'argv', [*args, '--desktop-fixture', str(self.folder)]):
+            with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                app.main()
         self.assertFalse(self.folder.exists())
 
     def test_postgres_refuses_a_host_process_and_unrelated_or_incomplete_packages(self):

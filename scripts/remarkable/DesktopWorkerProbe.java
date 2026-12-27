@@ -12,13 +12,32 @@ import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Exercise the selection saved by Desktop while the disposable application is stopped. */
+/** Exercise the selection saved by Desktop. The PostgreSQL application remains open during worker passes. */
 public final class DesktopWorkerProbe {
     private static final String OWNER = "owner-a";
-    private static final String URL = "jdbc:h2:file:/tmp/test;IFEXISTS=TRUE;USER=sa";
+    private static final String URL = WorkerProbe.POSTGRES ? WorkerProbe.POSTGRES_URL : "jdbc:h2:file:/tmp/test;IFEXISTS=TRUE;USER=sa";
     private static final VaultPath FOLDER = new VaultPath("Studio");
     private static final UUID MIXED = UUID.fromString("8d781595-c810-416c-9185-41e3b5502d6e");
     private static final String OPEN = "# Fieldwork\n\n- [ ] Check field notes\n- [ ] Send report\n";
+
+    /** Use real periodic sweeps to observe committed edits from the running packaged server. */
+    private static void automatic(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
+            Optional<String> key, CloudProbe.Writer exchange) throws Exception {
+        var refresh = WorkerProbe.background(store, limits, key, exchange);
+        try {
+            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos();
+            while (true) {
+                var phase = store.transaction(OWNER, () -> new RemarkableStatus(store, limits, binding, refresh.scheduler())
+                        .page(null, 0, 10).body().path("phase").asText());
+                if (exchange.mutations > 0 && "UP_TO_DATE".equals(phase)) break;
+                check(System.nanoTime() < deadline, "PostgreSQL Desktop saves did not converge");
+                Thread.sleep(250);
+            }
+            System.out.println("PASS periodic worker observed the running PostgreSQL application's committed changes");
+        } finally {
+            refresh.close();
+        }
+    }
 
     private static void reconcile(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
             RemarkableSchedule schedule) {
@@ -106,7 +125,8 @@ public final class DesktopWorkerProbe {
                     && selected.items().stream().anyMatch(item -> item.local().equals(local))
                     && selected.items().stream().anyMatch(item -> item.local().equals(tasks)), "Unexpected Desktop selection");
             if (publish) {
-                schedule.execute(schedule.claim(OWNER).orElseThrow());
+                if (WorkerProbe.POSTGRES) automatic(store, limits, binding, key, exchange);
+                else schedule.execute(schedule.claim(OWNER).orElseThrow());
                 var published = work.plan(OWNER);
                 check(exchange.mutations == 5 && published.known().size() == 5, "Unexpected publication count");
                 var note = new RemarkableSource.Identity(OWNER, local, published.known().get(local).remote());
@@ -130,7 +150,8 @@ public final class DesktopWorkerProbe {
             var edited = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
             check(Arrays.equals(edited, done.getBytes(UTF_8)), "Unexpected checklist formatting at byte " +
                     Arrays.mismatch(edited, done.getBytes(UTF_8)));
-            reconcile(store, limits, binding, schedule);
+            if (WorkerProbe.POSTGRES) automatic(store, limits, binding, key, exchange);
+            else reconcile(store, limits, binding, schedule);
             var incoming = store.transaction(OWNER, () -> vault.get(FOLDER.resolve("Ink and images.md")));
             var id = VaultCollection.id(incoming);
             check(work.plan(OWNER).known().get(id).remote().equals(MIXED), "Lost imported identity");
