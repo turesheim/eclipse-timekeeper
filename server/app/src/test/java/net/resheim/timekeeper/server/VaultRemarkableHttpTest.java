@@ -46,9 +46,11 @@ class VaultRemarkableHttpTest {
         @Inject ServerStore store;
         static final RemarkableCloudTest.Provider PROVIDER = new RemarkableCloudTest.Provider();
         static volatile CountDownLatch entered, release;
+        static volatile RemarkableCloud.Exchange review;
 
-        @Override public RemarkableCloud.Reply send(RemarkableCloud.Request request) {
+        @Override public RemarkableCloud.Reply send(RemarkableCloud.Request request) throws java.io.IOException {
             assertThrows(IllegalStateException.class, store::current);
+            if (review != null) return review.send(request);
             if (request.url().toString().endsWith("device/new")) {
                 if ("badcode1".equals(RemarkableCloud.json(request.payload()).path("code").asText()))
                     return new RemarkableCloud.Reply(400, null, "private-account".getBytes(UTF_8));

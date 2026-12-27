@@ -517,6 +517,37 @@ whether to request another pass. A read-only session can examine progress.
 The packaged application reports publishing as unavailable and rejects
 requests to start a pass.
 
+### Comparing a held notebook
+
+Open a selected note by its local entry ID. A comparison contains the
+common, current local and observed cloud text bodies. Frontmatter, the
+BOM and provider identities stay out of the review form. The server
+checks the work record and selection before each request. If the
+provider is unavailable or the notebook moved, the retained comparison
+and its native files remain available while the connection is usable.
+Only a verified, current observation can be applied.
+
+Each side shows at most eight PNG panels and one MiB of PNG data from
+one requested page. These are previews of supported groups. They do
+not reconstruct the typed page or replace the original notebook. The
+common, retained and observed native archives are private downloads.
+Opening another page or downloading requires the comparison ETag.
+
+An explicit decision checks the latest cloud root and both document
+versions. Choosing the cloud text updates the original note using the
+canonical vault writer. Keeping local text or combining paragraphs
+rebases on the observed cloud version. Only a later, guarded worker
+may publish the result. Ambiguous source and unsafe layout changes
+remain blocked. Keeping both adds the native notebook as a separate
+`.rmdoc` next to the original note and excludes the note from sync.
+The original Markdown and cloud notebook stay unchanged.
+
+In addition to the active baseline and any unresolved comparison, the
+server keeps the most recently resolved variant and prior common copy
+under the owner's native storage quota. A subsequent resolution can
+retire the previous pair. Retention is independent of the note revision
+window. A quota error rolls back the entire decision.
+
 ## Remaining evidence for #827
 
 1. Validate image writers, rendering and transport on actual samples.

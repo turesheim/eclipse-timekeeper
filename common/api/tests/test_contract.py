@@ -82,6 +82,24 @@ class ContractTest(unittest.TestCase):
             self.assertIn('412', operation['responses'])
             self.assertIn('428', operation['responses'])
 
+    def test_review_commands_require_a_current_local_comparison_and_never_take_provider_identifiers(self):
+        command = validator('RemarkableDecision')
+        for action in ['LOCAL', 'CLOUD', 'BOTH']:
+            command.validate({'choice': action})
+            self.assertFalse(command.is_valid({'choice': action, 'text': 'ignored'}))
+        command.validate({'choice': 'MERGE', 'text': 'updated 🔧'})
+        for invalid in [{}, {'choice': 'MERGE'}, {'choice': 'DELETE'}, {'choice': 'CLOUD', 'revision': 'stale'},
+                        {'choice': 'MERGE', 'text': 'draft', 'account': 'other'}]:
+            self.assertFalse(command.is_valid(invalid))
+        path = '/remarkable/reviews/{entryId}'
+        for op, access in [(CONTRACT['paths'][path]['get'], 'read'), (CONTRACT['paths'][path]['put'], 'write'),
+                           (CONTRACT['paths'][path + '/archive']['get'], 'read')]:
+            self.assertEqual(access, op['x-required-permission'])
+            self.assertIn('412', op['responses'])
+            self.assertIn('428', op['responses'])
+            if op['operationId'] != 'remarkableReview':
+                self.assertIn({'$ref': '#/components/parameters/IfMatch'}, op['parameters'])
+
     def test_client_retirement_is_optional_boolean_and_portable(self):
         client={'name':'Historical client','color':'#176653'}
         for schema in ['ClientInput','TransferClient']:
@@ -1004,6 +1022,7 @@ class ContractTest(unittest.TestCase):
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
             'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
             'remarkableSelection', 'updateRemarkableSelection', 'remarkableSyncStatus', 'requestRemarkableSync',
+            'remarkableReview', 'resolveRemarkableReview', 'downloadRemarkableReview',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',
             'synchronizedTaskLists', 'getInstanceBackupSummary', 'createInstanceBackup', 'getInstanceOperation', 'discardInstanceArtifact', 'authorizeInstanceDownload', 'downloadInstanceBackup', 'createInstanceRestoreUpload', 'getInstanceRestoreUpload', 'appendInstanceRestoreUpload', 'validateInstanceRestoreUpload', 'checkInstanceRestoreTarget', 'getInstanceRestoreStage', 'stageInstanceRestore', 'confirmInstanceRestore',

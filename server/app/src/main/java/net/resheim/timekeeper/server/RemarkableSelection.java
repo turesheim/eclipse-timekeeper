@@ -220,6 +220,19 @@ final class RemarkableSelection {
         return new ApiReplies(200, result, current, null);
     }
 
+    /** Keep a resolved note out of a recursive selection, including after a subsequent move. */
+    void exclude(UUID local) {
+        entry(local);
+        var include = new HashSet<>(rules.included);
+        var exclude = new HashSet<>(rules.excluded);
+        include.remove(local);
+        exclude.add(local);
+        if (exclude.size() > 2048) throw ApiFailure.conflict();
+        var input = object();
+        new Rules(include, exclude, rules.paused).write(input);
+        save(tag(), input);
+    }
+
     ApiReplies save(String match, JsonNode input) {
         RemarkableState.match(tag(), match);
         var next = Rules.read(input);

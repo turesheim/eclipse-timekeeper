@@ -1,0 +1,177 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.JsonValues.*;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import net.resheim.timekeeper.server.RemarkableCopy.Contents;
+import net.resheim.timekeeper.server.RemarkableSource.Conflict;
+import net.resheim.timekeeper.server.RemarkableSource.Identity;
+import net.resheim.timekeeper.server.RemarkableSource.Line;
+
+/** One comparison, decoded outside the owner transaction. Never derive Markdown edits from graphics. */
+final class RemarkableReview {
+    private final Identity note;
+    private final Contents base;
+    private final Contents retained;
+    private final byte[] local;
+    private final RemarkableNotebook remote;
+    private final byte[] incoming;
+    private final String tag;
+    private final boolean online;
+
+    RemarkableReview(Identity note, Contents base, Contents retained, byte[] local, RemarkableNotebook remote,
+            String tag, boolean online) {
+        this.note = note;
+        this.base = base;
+        this.retained = retained;
+        this.local = local;
+        this.remote = remote;
+        this.tag = tag;
+        this.online = online;
+        incoming = applyRemote();
+    }
+
+    /** Use the current note as the source of untouched bytes, including its private header. */
+    private byte[] applyRemote() {
+        try {
+            var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
+            var map = RemarkableSource.bind(note, local, anchors);
+            var text = RemarkableText.read(remote);
+            var result = text.patch(note, local, map).orElse(local);
+            text.bind(note, result);
+            return result;
+        } catch (Conflict | IOException unsupported) {
+            return null;
+        }
+    }
+
+    static byte[] bytes(ByteBuffer buffer) {
+        byte[] value = new byte[buffer.remaining()];
+        buffer.get(value);
+        return value;
+    }
+
+    byte[] archive(String side, String match) {
+        RemarkableState.match(tag, match);
+        return bytes(switch (side) {
+            case "base" -> base.notebook().original();
+            case "retained" -> retained.notebook().original();
+            case "cloud" -> remote.original();
+            default -> throw ApiFailure.validation();
+        });
+    }
+
+    /** Limit a response to one page per side and a small set of inert PNG panels. */
+    private static ObjectNode page(RemarkableNotebook notebook, int index) {
+        var result = object().put("pages", notebook.pages().size()).put("unavailable", false);
+        var panels = result.putArray("panels");
+        if (index >= notebook.pages().size()) return result;
+        var page = notebook.pages().get(index);
+        if (page.strokeRecords() == 0 && page.placements().isEmpty()) return result;
+        try {
+            int left = 1024 * 1024;
+            for (var panel : RemarkablePreview.render(notebook, page.id())) {
+                if (panels.size() >= 8 || (left -= panel.png().remaining()) < 0) {
+                    result.put("unavailable", true);
+                    break;
+                }
+                panels.add(Base64.getEncoder().encodeToString(bytes(panel.png())));
+            }
+        } catch (IOException unsupported) {
+            result.put("unavailable", true);
+        }
+        return result;
+    }
+
+    private String body(byte[] source) {
+        try {
+            return RemarkableSource.literalBody(note, source);
+        } catch (Conflict unsupported) {
+            return null;
+        }
+    }
+
+    private String cloudBody() {
+        if (incoming != null) return body(incoming);
+        try {
+            return RemarkableText.read(remote).initialSource(note).map(this::body).orElse(null);
+        } catch (IOException | Conflict unsupported) {
+            return null;
+        }
+    }
+
+    /** Run the same layout and source checks that a later worker must pass before publication. */
+    private boolean supported(byte[] candidate) {
+        if (incoming == null) return false;
+        try {
+            var baseline = RemarkableText.read(remote).bind(note, incoming);
+            var decision = RemarkableMerge.compare(note, incoming, remote, baseline, candidate, remote, UUID.randomUUID());
+            return decision.issue() == RemarkableMerge.Issue.NONE && decision.localEdit() == null;
+        } catch (IOException | Conflict unsupported) {
+            return false;
+        }
+    }
+
+    ApiReplies page(String name, String reason, boolean changed, int index, String match) {
+        if (match != null || index > 0) RemarkableState.match(tag, match);
+        if (index < 0 || index >= Math.max(remote.pages().size(), base.notebook().pages().size()))
+            throw ApiFailure.validation();
+        var result = object().put("name", name).put("reason", reason).put("online", online)
+                .put("updated", changed || !Arrays.equals(local, retained.source()))
+                .put("common", body(base.source())).put("local", body(local)).put("cloud", cloudBody())
+                .put("canUseCloud", online && incoming != null).put("canUseLocal", online && supported(local))
+                .put("page", index);
+        result.set("originalLayout", page(base.notebook(), index));
+        result.set("cloudLayout", page(remote, index));
+        return new ApiReplies(200, result, tag, null);
+    }
+
+    private byte[] merge(String draft) {
+        if (draft == null || draft.indexOf('\r') >= 0 || draft.length() > RemarkableTextEdit.MAX_SOURCE_BYTES)
+            throw ApiFailure.validation();
+        var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
+        if (draft.chars().filter(ch -> ch == '\n').count() + 1 != anchors.size()) throw ApiFailure.validation();
+        List<String> lines = List.of(draft.split("\n", -1));
+        var replacement = new ArrayList<Line>();
+        for (int i = 0; i < lines.size(); i++) replacement.add(new Line(anchors.get(i), lines.get(i)));
+        var map = RemarkableSource.bind(note, local, anchors);
+        return RemarkableSource.patch(note, local, map, replacement).orElse(local);
+    }
+
+    record Decision(String choice, RemarkableCopy next, byte[] target, boolean accepted, byte[] separate) {
+        @Override public String toString() { return "Decision[]"; }
+    }
+
+    Decision choose(JsonNode input, String match) {
+        RemarkableState.match(tag, match);
+        if (!online) throw new ApiFailure(409, "REMARKABLE_UNAVAILABLE");
+        String choice = input.path("choice").asText();
+        if ("MERGE".equals(choice) != input.has("text")) throw ApiFailure.validation();
+        if ("BOTH".equals(choice)) return new Decision(choice, null, null, false, bytes(remote.original()));
+        if (incoming == null) throw ApiFailure.validation();
+        try {
+            byte[] target = switch (choice) {
+                case "LOCAL" -> local;
+                case "CLOUD" -> incoming;
+                case "MERGE" -> merge(input.path("text").textValue());
+                default -> throw ApiFailure.validation();
+            };
+            boolean accepted = Arrays.equals(incoming, target);
+            if (!accepted && !supported(target)) throw new ApiFailure(422, "REMARKABLE_UNSAFE");
+            var next = RemarkableCopy.prepare(note, incoming, remote);
+            return new Decision(choice, next, Arrays.equals(target, local) ? null : target, accepted, null);
+        } catch (IOException | Conflict unsupported) {
+            throw ApiFailure.validation();
+        }
+    }
+}

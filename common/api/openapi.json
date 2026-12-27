@@ -19700,6 +19700,269 @@
         }
       }
     },
+    "/remarkable/reviews/{entryId}": {
+      "get": {
+        "operationId": "remarkableReview",
+        "summary": "Compare one selected note with its retained base and the latest verifiable notebook",
+        "description": "Returns the visible Markdown body, with no private header, and bounded PNG panels from one zero-based page of each notebook. Offline comparisons use the retained variant and cannot be applied.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Require the same comparison after the first page."
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4095
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Text and page previews for this owner and comparison.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableComparison"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "resolveRemarkableReview",
+        "summary": "Record an explicit decision for the current comparison",
+        "description": "Recheck both copies before committing. Keep the current local header. BOTH creates a separate native file and excludes the note. Publication remains conditional on worker capabilities and a fresh cloud observation.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemarkableDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied local decision. Publication may still be pending.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableResolution"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "507": {
+            "$ref": "#/components/responses/507"
+          }
+        }
+      }
+    },
+    "/remarkable/reviews/{entryId}/archive": {
+      "get": {
+        "operationId": "downloadRemarkableReview",
+        "summary": "Download one complete native notebook in the comparison",
+        "description": "A private attachment. Choose the common base, the native copy retained when the conflict was found or the cloud version in the comparison.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "copy",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "base",
+                "retained",
+                "cloud"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native .rmdoc archive.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/remarkable/sync": {
       "get": {
         "operationId": "remarkableSyncStatus",
@@ -39522,6 +39785,176 @@
           "itemCount",
           "schemaVersion",
           "problem"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableDecision": {
+        "type": "object",
+        "properties": {
+          "choice": {
+            "enum": [
+              "LOCAL",
+              "CLOUD",
+              "MERGE",
+              "BOTH"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "choice": {
+              "const": "MERGE"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "text"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "text"
+            ]
+          }
+        }
+      },
+      "RemarkableResolution": {
+        "type": "object",
+        "properties": {
+          "choice": {
+            "enum": [
+              "LOCAL",
+              "CLOUD",
+              "MERGE",
+              "BOTH"
+            ]
+          },
+          "copyName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "choice",
+          "copyName"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkablePagePreview": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "unavailable": {
+            "type": "boolean"
+          },
+          "panels": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "contentMediaType": "image/png",
+              "maxLength": 1398104
+            }
+          }
+        },
+        "required": [
+          "pages",
+          "unavailable",
+          "panels"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableComparison": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "OVERLAP",
+              "LAYOUT",
+              "STALE_BASE",
+              "STRUCTURE",
+              "UNSUPPORTED",
+              "DELETE_REVIEW"
+            ]
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "updated": {
+            "type": "boolean"
+          },
+          "common": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4194304
+          },
+          "local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4194304
+          },
+          "cloud": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4194304
+          },
+          "canUseCloud": {
+            "type": "boolean"
+          },
+          "canUseLocal": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4095
+          },
+          "originalLayout": {
+            "$ref": "#/components/schemas/RemarkablePagePreview"
+          },
+          "cloudLayout": {
+            "$ref": "#/components/schemas/RemarkablePagePreview"
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "online",
+          "updated",
+          "common",
+          "local",
+          "cloud",
+          "canUseCloud",
+          "canUseLocal",
+          "page",
+          "originalLayout",
+          "cloudLayout"
         ],
         "additionalProperties": false
       },
