@@ -58,6 +58,19 @@ final class RemarkableConnections {
         return new Binding(open(state).account(), state.path("generation").textValue());
     }
 
+    Binding workerBinding() {
+        if ("DISABLED".equals(AccountStore.account(store.currentConnection(), store.owner(), false).path("state").textValue()))
+            throw ApiFailure.unauthorized(false);
+        return binding();
+    }
+
+    Device workerDevice() {
+        if (key == null) throw new ApiFailure(503, "REMARKABLE_DISABLED");
+        var state = auth.read();
+        if (busy(state)) throw new ApiFailure(409, "REMARKABLE_BUSY");
+        return open(state);
+    }
+
     private String tag(JsonNode state) {
         return etag(object().put("owner", store.owner()).put("restore", store.restoreGeneration())
                 .put("enabled", key != null).put("busy", busy(state)).put("version", state.path("version").asLong()));

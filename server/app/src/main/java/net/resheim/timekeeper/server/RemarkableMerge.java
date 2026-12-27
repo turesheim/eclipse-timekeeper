@@ -1,0 +1,119 @@
+package net.resheim.timekeeper.server;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+import net.resheim.timekeeper.server.RemarkableSource.Baseline;
+import net.resheim.timekeeper.server.RemarkableSource.Conflict;
+import net.resheim.timekeeper.server.RemarkableSource.Identity;
+import net.resheim.timekeeper.server.RemarkableSource.Line;
+
+/** Pure three-way comparison. The worker retains both inputs and owns all canonical and remote writes. */
+final class RemarkableMerge {
+    private RemarkableMerge() {}
+
+    enum Issue { NONE, STALE_BASE, OVERLAP, STRUCTURE, LAYOUT, UNSUPPORTED, DELETE_REVIEW }
+
+    /** Null means no change to that side. On conflict neither candidate may escape. */
+    record Result(Issue issue, byte[] localEdit, RemarkableNotebook cloudEdit, boolean remember) {
+        Result {
+            if (localEdit != null) localEdit = localEdit.clone();
+        }
+        @Override public byte[] localEdit() { return localEdit == null ? null : localEdit.clone(); }
+        @Override public String toString() { return "Result[" + issue + "]"; }
+    }
+
+    private static Result review(Issue issue) { return new Result(issue, null, null, false); }
+
+    /** A missing or partial cloud response must never reach this comparison as a deletion. */
+    static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
+            byte[] local, RemarkableNotebook remote, UUID operation) {
+        if (local == null || remote == null) return review(Issue.DELETE_REVIEW);
+        if (local.length > RemarkableTextEdit.MAX_SOURCE_BYTES || original.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
+            return review(Issue.UNSUPPORTED);
+        List<Line> prior;
+        try {
+            if (!RemarkableText.read(retained).bind(note, original).equals(baseline))
+                return review(Issue.STALE_BASE);
+            prior = RemarkableSource.project(note, original, baseline);
+        } catch (IOException | Conflict failure) {
+            return review(Issue.STALE_BASE);
+        }
+        try {
+            if (!note.notebook().equals(remote.document())) return review(Issue.STALE_BASE);
+            if (!preservesPages(retained, remote)) return review(Issue.LAYOUT);
+            var text = RemarkableText.read(remote);
+            byte[] incoming = text.patch(note, original, baseline).orElse(original);
+            var incomingMap = text.bind(note, incoming);
+            var theirs = RemarkableSource.project(note, incoming, incomingMap);
+            var body = RemarkableSource.literalBody(note, local);
+            if (body.chars().filter(ch -> ch == '\n').count() >= 65_536) return review(Issue.UNSUPPORTED);
+            var ours = List.of(body.split("\n", -1));
+            if (ours.size() < prior.size()) return review(Issue.STRUCTURE);
+
+            byte[] merged;
+            if (ours.size() > prior.size()) {
+                // Never invent an order for concurrent appends. Recognize an already accepted one.
+                if (!ours.equals(theirs.stream().map(Line::text).toList())) {
+                    if (!theirs.equals(prior)) return review(Issue.OVERLAP);
+                    for (int i = 0; i < prior.size(); i++)
+                        if (!ours.get(i).equals(prior.get(i).text())) return review(Issue.STRUCTURE);
+                }
+                merged = local;
+            } else {
+                var combined = new ArrayList<>(theirs);
+                int edits = 0;
+                for (int i = 0; i < prior.size(); i++) {
+                    var common = prior.get(i);
+                    var current = theirs.get(i);
+                    if (ours.get(i).equals(common.text()) || ours.get(i).equals(current.text())) continue;
+                    if (!current.equals(common)) return review(Issue.OVERLAP);
+                    if (++edits > 1) return review(Issue.STRUCTURE);
+                    combined.set(i, new Line(common.anchor(), ours.get(i)));
+                }
+                // Patch against the current source so local BOM, frontmatter and line endings win.
+                var localMap = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
+                merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);
+            }
+            var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation);
+            if (candidate.isPresent() && touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
+            var inbound = Arrays.equals(merged, local) ? null : merged;
+            boolean remember = !Arrays.equals(merged, original) || !sameMembers(retained, remote);
+            return new Result(Issue.NONE, inbound, candidate.orElse(null), remember);
+        } catch (Conflict failure) {
+            return review(Issue.STRUCTURE);
+        } catch (IOException unsupported) {
+            return review(Issue.UNSUPPORTED);
+        }
+    }
+
+    private static boolean preservesPages(RemarkableNotebook earlier, RemarkableNotebook current) {
+        if (current.pages().size() < earlier.pages().size()) return false;
+        for (int i = 0; i < earlier.pages().size(); i++)
+            if (!earlier.pages().get(i).id().equals(current.pages().get(i).id())) return false;
+        return true;
+    }
+
+    // Text reflow is unproven on pages with annotations. Ink on a different page can be carried forward.
+    private static boolean touchesGraphics(RemarkableNotebook earlier, RemarkableNotebook current, RemarkableNotebook next) {
+        for (int i = 0; i < current.pages().size(); i++) {
+            var page = current.pages().get(i);
+            var scene = current.document() + "/" + page.id() + ".rm";
+            if (!current.member(scene).equals(next.member(scene))
+                    && (graphics(page) || i < earlier.pages().size() && graphics(earlier.pages().get(i)))) return true;
+        }
+        return false;
+    }
+
+    private static boolean graphics(RemarkableNotebook.Page page) {
+        return page.strokeRecords() != 0 || !page.placements().isEmpty();
+    }
+
+    private static boolean sameMembers(RemarkableNotebook a, RemarkableNotebook b) {
+        return a.memberNames().equals(b.memberNames())
+                && a.memberNames().stream().allMatch(name -> a.member(name).equals(b.member(name)));
+    }
+}

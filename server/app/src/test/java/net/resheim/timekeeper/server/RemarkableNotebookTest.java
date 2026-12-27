@@ -257,6 +257,31 @@ class RemarkableNotebookTest {
         }
     }
 
+    @Test void mergesNewInkOnAnotherPageButBlocksTextReflowNearPenOrImageContent() throws Exception {
+        byte[] source = PLAIN.getBytes(UTF_8);
+        byte[] revised = PLAIN.replace("Øy😀", "Øy med en lang, ny linje 😀").getBytes(UTF_8);
+        var mixed = graphics(ROOT + LAYER + CHILD + STROKE + TEXT, TABLE);
+        var blocked = RemarkableMerge.compare(note, source, mixed, RemarkableText.read(mixed).bind(note, source),
+                revised, mixed, UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.LAYOUT, blocked.issue());
+        assertNull(blocked.localEdit());
+        assertNull(blocked.cloudEdit());
+        var parts = members();
+        parts.put(FIRST + ".rm", page(AUTHORS, HexFormat.of().parseHex(TEXT)));
+        var prior = RemarkableNotebook.read(write(parts));
+        parts.put(SECOND + ".rm", page(AUTHORS, HexFormat.of().parseHex(ROOT + LAYER + CHILD + STROKE)));
+        var peer = RemarkableNotebook.read(write(parts));
+        var base = RemarkableText.read(prior).bind(note, source);
+        var result = RemarkableMerge.compare(note, source, prior, base, revised, peer, UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertEquals(peer.member(SECOND + ".rm"), result.cloudEdit().member(SECOND + ".rm"));
+        assertEquals(1, RemarkablePreview.render(result.cloudEdit(), B).getFirst().strokes());
+        var inkOnly = RemarkableMerge.compare(note, source, prior, base, source, peer, UUID.randomUUID());
+        assertTrue(inkOnly.remember());
+        assertNull(inkOnly.localEdit());
+        assertNull(inkOnly.cloudEdit());
+    }
+
     @Test void rendersInkAndPlacedPixelsInOneGroupWithoutInventingText() throws Exception {
         var book = graphics(ROOT + LAYER + CHILD + STROKE, TABLE);
         var panels = RemarkablePreview.render(book, A);

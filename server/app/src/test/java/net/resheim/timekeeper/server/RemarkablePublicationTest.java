@@ -26,7 +26,7 @@ class RemarkablePublicationTest {
     private final Service service = new Service();
     private final Device device = pair(service, "abcdefgh");
 
-    private static class Service implements PublicationExchange {
+    static class Service implements PublicationExchange {
         final RemarkableCloudTest.Provider reads = new RemarkableCloudTest.Provider();
         final List<String> puts = new ArrayList<>();
         String root = JournalMarkdown.hash(HexFormat.of().parseHex(UNRELATED));

@@ -1,0 +1,67 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.JsonValues.*;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import net.resheim.timekeeper.server.RemarkableSelection.Item;
+
+/** One owner snapshot. Keep mappings for excluded entries so discovery can never import their peers twice. */
+record RemarkableInventory(String owner, String account, String collection, String fence, List<Item> items,
+        Map<UUID, Known> known) {
+    @Override public String toString() { return "RemarkableInventory[]"; }
+
+    record Place(UUID parent, String title) {
+        @Override public String toString() { return "Place[]"; }
+        static Place of(RemarkableLibrary.Metadata metadata) {
+            return new Place(metadata.parent().isEmpty() ? null : UUID.fromString(metadata.parent()), metadata.name());
+        }
+    }
+
+    record Location(Place local, Place remote) {
+        @Override public String toString() { return "Location[]"; }
+        static Location same(Place value) { return new Location(value, value); }
+    }
+
+    record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location,
+            String problem, String problemTag, String problemRevision, boolean conflict) {
+        @Override public String toString() { return "Known[]"; }
+        boolean current(Item item, String remoteRevision, Place requested) {
+            return !pending && problem == null && revision != null && revision.equals(remoteRevision)
+                    && item.tag().equals(acceptedTag) && location != null && requested.equals(location.local());
+        }
+
+        boolean held(Item item, String remoteRevision) {
+            return conflict || !pending && "UNSUPPORTED".equals(problem) && item.tag().equals(problemTag)
+                    && java.util.Objects.equals(problemRevision, remoteRevision);
+        }
+    }
+
+    boolean valid(RemarkableSelection scope) { return collection.equals(scope.collection()) && fence.equals(scope.fence()); }
+
+    static RemarkableInventory read(ServerStore store, RemarkableConnections.Binding binding, RemarkableSelection scope) {
+        var mappings = new HashMap<UUID, Known>();
+        var reserved = new HashSet<UUID>();
+        store.scan(RemarkableWork.TYPE, row -> {
+            if (!binding.account().equals(row.path("account").textValue())
+                    || !scope.collection().equals(row.path("collection").textValue())) return;
+            var local = uuid(row.path("local"));
+            var remote = uuid(row.path("document"));
+            if (!store.owner().equals(row.path("ownerId").textValue()) || !reserved.add(remote)
+                    || !RemarkableWork.key(binding.account(), scope.collection(), local).equals(uuid(row.get("id"))))
+                throw ApiFailure.conflict();
+            JsonNode placement = row.get("location");
+            var location = placement == null ? null : MAPPER.convertValue(placement, Location.class);
+            mappings.put(local, new Known(remote, row.path("version").asLong(), row.path("revision").textValue(), row.path("acceptedTag").textValue(),
+                    row.hasNonNull("receipt"), location, row.path("problem").textValue(), row.path("problemTag").textValue(),
+                    row.path("problemRevision").textValue(), row.hasNonNull("variant")));
+        });
+        return new RemarkableInventory(store.owner(), binding.account(), scope.collection(), scope.fence(), scope.plan(),
+                Map.copyOf(mappings));
+    }
+}

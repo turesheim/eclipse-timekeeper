@@ -1,0 +1,100 @@
+package net.resheim.timekeeper.server;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static net.resheim.timekeeper.server.RemarkableMerge.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RemarkableMergeTest {
+    private final RemarkableSource.Identity note = new RemarkableSource.Identity("A", UUID.randomUUID(), UUID.randomUUID());
+    private static final String BODY = "Same\n- [ ] Read [[Øya]]\nSame\n";
+    private static final byte[] INITIAL = BODY.getBytes(UTF_8);
+    private RemarkableNotebook book;
+    private RemarkableSource.Baseline baseline;
+
+    @BeforeEach void create() throws Exception {
+        book = RemarkableNewNotebook.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Workshop", 1, INITIAL);
+        baseline = RemarkableText.read(book).bind(note, INITIAL);
+    }
+
+    private RemarkableNotebook edit(String text) throws IOException {
+        return RemarkableTextEdit.propose(book, note, INITIAL, baseline, text.getBytes(UTF_8), UUID.randomUUID()).orElseThrow();
+    }
+
+    private Result merge(byte[] local, RemarkableNotebook remote) {
+        return compare(note, INITIAL, book, baseline, local, remote, UUID.randomUUID());
+    }
+
+    private static void noWrites(Result result, Issue issue) {
+        assertEquals(issue, result.issue());
+        assertFalse(result.remember());
+        assertNull(result.cloudEdit());
+        assertNull(result.localEdit());
+    }
+
+    @Test void keepsLocalHeaderAndLineEndingsWhenMergingAnIndependentTabletCheckbox() throws Exception {
+        var peer = edit(BODY.replace("[ ]", "[x]"));
+        String local = "\ufeff---\r\ncustom: untouched\r\n---\r\n" + BODY.replaceFirst("Same", "Local").replace("\n", "\r\n");
+        var result = merge(local.getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, result.issue());
+        byte[] expected = local.replace("[ ]", "[x]").getBytes(UTF_8);
+        assertArrayEquals(expected, result.localEdit());
+        var synced = result.cloudEdit();
+        assertNotNull(synced);
+        var current = RemarkableText.read(synced);
+        assertArrayEquals(BODY.replaceFirst("Same", "Local").replace("[ ]", "[x]").getBytes(UTF_8),
+                current.initialSource(note).orElseThrow());
+        assertTrue(result.remember());
+        noWrites(compare(note, expected, synced, current.bind(note, expected), expected, synced, UUID.randomUUID()), Issue.NONE);
+    }
+
+    @Test void aLocalOnlyOrRemoteOnlyEditHasOnlyOneDestination() throws Exception {
+        byte[] text = BODY.replace("Same\n- ", "Start\n- ").getBytes(UTF_8);
+        var local = merge(text, book);
+        assertNull(local.localEdit());
+        assertArrayEquals(text, RemarkableText.read(local.cloudEdit()).initialSource(note).orElseThrow());
+        var incoming = merge(INITIAL, local.cloudEdit());
+        assertNull(incoming.cloudEdit());
+        assertArrayEquals(text, incoming.localEdit());
+        var converged = merge(text, local.cloudEdit());
+        assertEquals(Issue.NONE, converged.issue());
+        assertTrue(converged.remember());
+        assertNull(converged.cloudEdit());
+        assertNull(converged.localEdit());
+        var hidden = merge(("---\nprivate: true\n---\n" + BODY).getBytes(UTF_8), book);
+        assertTrue(hidden.remember());
+        assertNull(hidden.localEdit());
+        assertNull(hidden.cloudEdit());
+        noWrites(merge(INITIAL, book), Issue.NONE);
+    }
+
+    @Test void retainsBothVersionsForOverlapsReordersMissingItemsAndStaleOwners() throws Exception {
+        var remote = edit(BODY.replaceFirst("Same", "Tablet"));
+        noWrites(merge(BODY.replaceFirst("Same", "Local").getBytes(UTF_8), remote), Issue.OVERLAP);
+        noWrites(merge("- [ ] Read [[Øya]]\nSame\nSame\n".getBytes(UTF_8), book), Issue.STRUCTURE);
+        noWrites(merge(BODY.replaceFirst("Same", "S\name").getBytes(UTF_8), book), Issue.STRUCTURE);
+        noWrites(merge(INITIAL, null), Issue.DELETE_REVIEW);
+        noWrites(merge(null, remote), Issue.DELETE_REVIEW);
+        var other = new RemarkableSource.Identity("B", note.entry(), note.notebook());
+        noWrites(compare(other, INITIAL, book, baseline, INITIAL, remote, UUID.randomUUID()), Issue.STALE_BASE);
+        assertArrayEquals(INITIAL, RemarkableText.read(book).initialSource(note).orElseThrow());
+    }
+
+    @Test void identicalAppendsConvergeAndCompetingAppendsDoNotInventAnOrder() throws Exception {
+        String append = BODY + "\nOne";
+        var remote = edit(append);
+        var done = merge(append.getBytes(UTF_8), remote);
+        assertTrue(done.remember());
+        assertNull(done.localEdit());
+        assertNull(done.cloudEdit());
+        noWrites(merge((BODY + "\nTwo").getBytes(UTF_8), remote), Issue.OVERLAP);
+        var local = merge(append.getBytes(UTF_8), book);
+        assertArrayEquals(append.getBytes(UTF_8), RemarkableText.read(local.cloudEdit()).initialSource(note).orElseThrow());
+    }
+}
