@@ -37,7 +37,7 @@ public final class CloudProbe {
     private static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build();
 
-    private static void check(boolean ok, String step) {
+    static void check(boolean ok, String step) {
         if (!ok) throw new AssertionError(step);
     }
 
@@ -185,7 +185,7 @@ public final class CloudProbe {
     private record Reference(String hash, int children, long size) {}
 
     /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
-    private static final class Writer extends Local implements PublicationExchange {
+    static final class Writer extends Local implements PublicationExchange {
         boolean lose;
         int mutations;
         @Override public Reply send(Request original) throws IOException {
@@ -209,7 +209,7 @@ public final class CloudProbe {
         }
     }
 
-    private static class Lease implements Guard {
+    static final class Lease implements Guard {
         private final Target target;
         Receipt saved;
         Lease(Target target) { this.target = target; }
@@ -442,6 +442,7 @@ public final class CloudProbe {
                 check(client.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())), "Unselected download");
             System.out.println("PASS session renewal after server restart, readback, two edits, stable ink and unrelated entry");
             writeThroughAdapter(device, other, identity, two, finalText, ink);
+            WorkerProbe.run(device, pair(new Local(), restarted.code()));
         }
     }
 }

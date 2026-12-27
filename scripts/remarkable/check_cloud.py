@@ -48,7 +48,7 @@ def client(work, distribution):
                 with archive.open(info) as source, (classes / name).open('xb') as target:
                     shutil.copyfileobj(source, target)
     subprocess.run(['javac', '--release', '21', '-proc:none', '-cp', str(classes / '*'),
-                    '-d', classes, HERE / 'CloudProbe.java'], check=True)
+                    '-d', classes, HERE / 'CloudProbe.java', HERE / 'WorkerProbe.java'], check=True)
     return classes
 
 

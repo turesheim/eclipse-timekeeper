@@ -72,6 +72,28 @@ transport for documents.
 These operations were driven directly by the test probe. They do not
 demonstrate live concurrency, background scheduling or tablet acceptance.
 
+## Packaged worker on 22 December 2026
+
+The disposable service check passed with Dagsverk 300aa36e
+(distribution SHA-256
+`619f4d6525b208881bcd5f0990c67a8f91589751414f2bda2c1df1753c1d549c`).
+The test used two paired clients, the packaged vault and scheduler,
+the test-only local exchange and an isolated H2 file.
+
+- The worker created one destination, one selected folder and one notebook.
+  An excluded sibling and every pre-existing cloud entry stayed untouched.
+  A second scheduler could not claim the same pass.
+- The service accepted a local edit. The test discarded the reply, closed
+  H2 and advanced the fixture clock past backoff. A new worker reopened
+  the database and confirmed the original notebook ID without a second PUT.
+- The second client changed a checkbox while Dagsverk changed another line.
+  Both edits survived, including the original BOM, frontmatter and CRLF.
+  A repeat pass made no new publication. A later overlap retained the
+  local bytes, left the cloud root alone and reported a comparison.
+
+The test calls the scheduler directly. The packaged application, with its
+normal read-only document transport, still cannot dispatch those writes.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
