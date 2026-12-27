@@ -71,6 +71,62 @@ class CloudRigTest(unittest.TestCase):
             self.prepare()
         self.assertEqual((moved / 'data').read_bytes(), b'existing data')
 
+    def provisioning(self):
+        def load(name):
+            path = Path(self.rig.__file__).with_name(name + '.py')
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+
+        with patch.dict(sys.modules, cloud_rig=self.rig):
+            sys.modules['check_cloud'] = load('check_cloud')
+            return load('provision_rig')
+
+    def test_offline_setup_refuses_missing_or_changed_inputs_without_downloading(self):
+        setup = self.provisioning()
+        self.folder.mkdir()
+        server = self.folder / 'rmfakecloud-x64'
+        images = self.folder / 'images.zip'
+        with patch.object(setup, 'urlopen', side_effect=AssertionError('unexpected download')):
+            with self.assertRaisesRegex(SystemExit, 'Missing offline'):
+                setup.obtain(self.folder, True)
+            server.write_bytes(b'known server')
+            images.write_bytes(b'known reader')
+            setup.SERVER_SHA256 = hashlib.sha256(server.read_bytes()).hexdigest()
+            setup.IMAGE_SHA256 = hashlib.sha256(images.read_bytes()).hexdigest()
+            self.assertEqual((server, images), setup.obtain(self.folder, True))
+            for path in (images, server):
+                saved = path.read_bytes()
+                path.write_bytes(b'changed')
+                with self.assertRaisesRegex(SystemExit, 'Digest mismatch'):
+                    setup.obtain(self.folder, True)
+                path.write_bytes(saved)
+
+    def test_reinstall_or_interrupted_setup_never_seeds_an_existing_library(self):
+        setup = self.provisioning()
+        with patch.object(setup.subprocess, 'run') as run:
+            setup.install('python', 'distribution', 'server', 'images')
+            self.assertEqual(1, sum('--seed' in call.args[0] for call in run.call_args_list))
+            self.assertIn('--persistent', run.call_args.args[0])
+            run.reset_mock()
+            self.folder.mkdir()
+            setup.install('python', 'distribution', 'server', 'images')
+            self.assertFalse(any('--seed' in call.args[0] for call in run.call_args_list))
+            self.assertIn('--persistent', run.call_args.args[0])
+
+    def test_rehearsal_failure_cannot_install_or_restart_a_user_service(self):
+        setup = self.provisioning()
+        self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
+        self.enterContext(patch.object(sys, 'argv', ['provision', '--distribution', str(self.binary), '--install']))
+        self.enterContext(patch.object(setup, 'obtain', return_value=('server', 'images')))
+        self.enterContext(patch.object(setup, 'environment', return_value='python'))
+        install = self.enterContext(patch.object(setup, 'install'))
+        with patch.object(setup.subprocess, 'run', side_effect=[None, SystemExit('test failed')]):
+            with self.assertRaisesRegex(SystemExit, 'test failed'):
+                setup.main()
+        install.assert_not_called()
+
     def test_application_endpoint_refuses_other_destinations_before_tls(self):
         path = Path(self.rig.__file__).with_name('check_application.py')
         spec = importlib.util.spec_from_file_location('check_application', path)
