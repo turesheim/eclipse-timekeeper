@@ -1,7 +1,7 @@
 // Only used inside check_application.py's private namespace with an empty browser profile.
 import {chromium, expect, request} from '@playwright/test';
-import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {createHash, randomUUID} from 'node:crypto';
 
 const origin = 'https://127.0.0.1:8443';
 const data = JSON.parse(readFileSync(0, 'utf8'));
@@ -12,13 +12,13 @@ async function exercise() {
   const context = await browser.newContext({baseURL:origin, ignoreHTTPSErrors:true, locale:'en-GB',
     viewport:{width:1440,height:1000}});
   context.setDefaultTimeout(30000);
-  if (!data.reopen) await setupAccount(context);
+  if (data.setup) await setupAccount(context);
 
   stage = 'synthetic notes';
   // Keep the independent writer separate from the signed-in browser's cookie jar.
   const api = await request.newContext({baseURL:origin,ignoreHTTPSErrors:true});
   const headers = {Authorization:'Bearer ' + data.token};
-  if (!data.reopen) await prepareNotes(api,headers);
+  if (data.setup) await prepareNotes(api,headers);
   stage = 'Desktop sign-in';
   const page = await context.newPage();
   await page.goto('/web/');
@@ -26,8 +26,12 @@ async function exercise() {
   await page.locator('#token').fill(data.token);
   await page.locator('#login-form [type="submit"]').click();
   await page.locator('#workspace').waitFor();
-  if (data.reopen) {
-    await verifyImportedNotes(page,api,headers);
+  if (data.reopen || data.complete) {
+    await page.locator('[data-tab=notes]').click();
+    const navigation = page.locator('#notes-navigation');
+    await navigation.getByRole('button',{name:'Studio',exact:true}).click();
+    await checkTasks(page,navigation,api,headers);
+    if (data.reopen) await verifyImportedNotes(page,navigation,api,headers);
     await api.dispose();
     return;
   }
@@ -79,10 +83,13 @@ async function exercise() {
   await scope.getByRole('button',{name:'Open folder Studio'}).click();
   await expect(scope.getByLabel('Include Workshop.md')).toBeChecked({timeout:30000});
   if (await (await api.get(entry + '/content',{headers})).text() !== '# Test note\n') throw new Error();
+  if (data.checklist) await prepareChecklist(api,headers);
   stage = 'local disconnect';
   await scope.getByRole('link',{name:'Back to reMarkable'}).click();
   page.once('dialog',dialog=>dialog.accept());
   await card.getByRole('button',{name:'Disconnect'}).click();
+  // A paired account also has an empty replacement-code field. Wait for the actual disconnect.
+  await expect(card).toContainText('Dagsverk removed the stored credential.',{timeout:30000});
   await expect(input).toHaveValue('',{timeout:30000});
   console.log('PASS Desktop setup, sign-in, pairing, index, inheritance, move, stale draft, reload and disconnect');
 
@@ -124,7 +131,73 @@ async function createNote(api,headers,path,source = '# Test note\n') {
   return reply;
 }
 
-async function verifyImportedNotes(page,api,headers) {
+const titles = ['Check field notes','Send report'];
+const checklist = '# Fieldwork\n\n- [ ] Check field notes\n- [ ] Send report\n';
+const history = '/tmp/checklist.json';
+
+async function linkedTasks(api,headers) {
+  const response = await api.get('/api/v1/tasks?limit=500',{headers});
+  if (!response.ok()) throw new Error('HTTP ' + response.status());
+  const items = (await response.json()).items;
+  return titles.map(title => {
+    const matches = items.filter(item => item.summary === title);
+    if (matches.length !== 1) throw new Error();
+    return matches[0];
+  });
+}
+
+async function prepareChecklist(api,headers) {
+  stage = 'create checklist and record work';
+  await createNote(api,headers,'Studio/Checklist.md',checklist);
+  const tasks = await linkedTasks(api,headers);
+  const response = await api.post('/api/v1/activities',{
+    headers:{...headers,'Idempotency-Key':randomUUID()},
+    data:{taskId:tasks[0].id,summary:'Inspect measurements',labelIds:[],
+      start:'2025-10-25T12:00:00Z',end:'2025-10-25T12:05:00Z'}
+  });
+  if (!response.ok()) throw new Error('HTTP ' + response.status());
+  const activity = await response.json();
+  // The private tmpfs survives only until the application rehearsal ends.
+  writeFileSync(history,JSON.stringify({ids:tasks.map(task=>task.id),activity}),{flag:'wx',mode:0o600});
+}
+
+async function checkTasks(page,navigation,api,headers) {
+  stage = data.complete ? 'complete two tasks in Notes' : 'reopen tasks from the peer';
+  const original = JSON.parse(readFileSync(history,'utf8'));
+  await navigation.getByRole('button',{name:/(?:^| · )Studio\/Checklist\.md$/}).click();
+  const panel = page.locator('#notes-panel');
+  for (const title of titles) {
+    const checkbox = panel.getByRole('checkbox',{name:'Task: ' + title,exact:true});
+    await expect(checkbox).toBeVisible();
+    await expect(checkbox).not.toBeChecked();
+    if (data.complete) await checkbox.check();
+  }
+  if (data.complete) {
+    await panel.getByRole('button',{name:'Formatted',exact:true}).press('ControlOrMeta+s');
+    await expect(panel.locator('.notes-footer > [role=status]')).toHaveText('Saved');
+  }
+  stage = 'unchanged task identities and work history';
+  const tasks = await linkedTasks(api,headers);
+  expect(tasks.map(task=>task.id)).toEqual(original.ids);
+  expect(tasks.map(task=>task.status)).toEqual(titles.map(()=>data.complete ? 'COMPLETED' : 'NOT_STARTED'));
+  const activity = await api.get('/api/v1/activities/' + original.activity.id,{headers});
+  if (!activity.ok()) throw new Error('HTTP ' + activity.status());
+  expect(await activity.json()).toEqual(original.activity);
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/tasks-' + (data.complete ? 'completed' : 'reopened') + '.png',fullPage:true});
+  if (data.complete) {
+    stage = 'authored checklist source';
+    await panel.locator('button[aria-controls="notes-body"]').click();
+    await expect(panel.locator('#notes-body')).toHaveValue(checklist.replaceAll('[ ]','[x]'));
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/tasks-markdown.png',fullPage:true});
+  }
+  console.log('PASS Desktop ' + (data.complete ? 'completed' : 'reopened') + ' both linked tasks with original work');
+}
+
+async function verifyImportedNotes(page,navigation,api,headers) {
   const source = readFileSync('/desktop-fixture/note.md');
   const png = readFileSync('/desktop-fixture/panel.png');
   const name = 'remarkable-' + createHash('sha256').update(png).digest('hex') + '.png';
@@ -134,9 +207,6 @@ async function verifyImportedNotes(page,api,headers) {
   const note = await api.get('/api/v1/notes/resolve?' + new URLSearchParams({path}),{headers});
   if (!note.ok()) throw new Error('HTTP ' + note.status());
   const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
-  await page.locator('[data-tab=notes]').click();
-  const navigation = page.locator('#notes-navigation');
-  await navigation.getByRole('button',{name:'Studio',exact:true}).click();
   stage = 'reopen peer text edit';
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Workshop\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Field notes');

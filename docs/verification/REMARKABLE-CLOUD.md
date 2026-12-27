@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–22 December 2026
+# reMarkable cloud verification on 21–23 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -140,6 +140,37 @@ notebook under the selected folder. The authenticated Markdown and PNG
 responses matched the independent worker fixture byte for byte. Every
 decoded pixel matched. The installed library separately passed the
 read-only check with its existing device.
+
+## Re-pairing and linked images on 23 December 2026
+
+The offline Desktop and WebDAV rehearsal passed again on the full
+server build of `087049fc` (SHA-256
+`02b242fe4bc8f315ae19820950d6b6fbcf8ecd4cc467262e69c4ef0adc630354`).
+The installed service also renewed its session and read back the existing
+mixed notebook with the saved device.
+
+With the focused package of `ed41e375` (SHA-256
+`5559b2911003c5668b0524fdf7b5c3d136a9ac95b1888a5fa1b40f0c44aaa386`),
+the worker changed a colour swatch in the original linked PNG. A separate
+client downloaded the modified notebook. Only the intended PNG changed.
+The image placement, all other members and the original Markdown were
+unchanged. A second pass did not publish. The peer ran on rmfakecloud
+v0.0.34. No tablet rendered or edited that image.
+
+## Linked tasks on 23 December 2026
+
+The offline `--evidence` rehearsal passed against the packaged web build
+of `839ee00e` (SHA-256
+`33bcaacea62e0d59fc9ace264988a8dc648f21a9f092fca854efadcf6bc98752`).
+Before the editor fix, clicking two checkboxes converted dash bullets to
+asterisks. The native writer held that multi-line rewrite for review.
+With the fix, Chromium changed exactly two checkbox characters. An
+independent client read the completed checklist on its original page and
+reopened both tasks. The next two worker passes left the root unchanged.
+After restarting Dagsverk with the same H2 file, a new browser showed both
+tasks open. The original Markdown bytes, both task IDs and the complete
+five-minute activity record matched. The disposable library used a second
+rmfakecloud client to exercise the peer edit. Tablet behavior remains open.
 
 ## Provider attempt
 

@@ -18,6 +18,18 @@ public final class DesktopWorkerProbe {
     private static final String URL = "jdbc:h2:file:/tmp/test;IFEXISTS=TRUE;USER=sa";
     private static final VaultPath FOLDER = new VaultPath("Studio");
     private static final UUID MIXED = UUID.fromString("8d781595-c810-416c-9185-41e3b5502d6e");
+    private static final String OPEN = "# Fieldwork\n\n- [ ] Check field notes\n- [ ] Send report\n";
+
+    private static void reconcile(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
+            RemarkableSchedule schedule) {
+        for (int pass = 0; pass < 2; pass++) {
+            store.transaction(OWNER, () -> {
+                schedule.request(binding, new RemarkableSelection(store, limits, binding));
+                return null;
+            });
+            schedule.execute(schedule.claim(OWNER).orElseThrow());
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         for (var nic : NetworkInterface.networkInterfaces().toList())
@@ -34,7 +46,7 @@ public final class DesktopWorkerProbe {
         if (publish) {
             check(original.entries().size() == 2 && original.root().generation() == 1, "Expected a fresh disposable library");
         } else {
-            check(original.entries().size() == 7 && original.entries().containsKey(MIXED.toString()),
+            check(original.entries().size() == 8 && original.entries().containsKey(MIXED.toString()),
                     "Expected the prepared peer library");
         }
         var store = new ServerStore();
@@ -47,13 +59,15 @@ public final class DesktopWorkerProbe {
             var schedule = new RemarkableSchedule(store, limits, key, exchange);
             var folder = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER)));
             var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Workshop.md"))));
+            var tasks = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Checklist.md"))));
             var selected = work.plan(OWNER);
-            check(selected.items().size() == 4 && selected.known().size() == (publish ? 0 : 4)
-                    && selected.items().stream().anyMatch(item -> item.local().equals(local)), "Unexpected Desktop selection");
+            check(selected.items().size() == 5 && selected.known().size() == (publish ? 0 : 5)
+                    && selected.items().stream().anyMatch(item -> item.local().equals(local))
+                    && selected.items().stream().anyMatch(item -> item.local().equals(tasks)), "Unexpected Desktop selection");
             if (publish) {
                 schedule.execute(schedule.claim(OWNER).orElseThrow());
                 var published = work.plan(OWNER);
-                check(exchange.mutations == 4 && published.known().size() == 4, "Unexpected publication count");
+                check(exchange.mutations == 5 && published.known().size() == 5, "Unexpected publication count");
                 var note = new RemarkableSource.Identity(OWNER, local, published.known().get(local).remote());
                 WorkerProbe.peerEdit(peer, note, "# Test note\nPlan\n", "# Field notes\nPlan\n");
                 var library = RemarkableLibrary.open(peer);
@@ -68,13 +82,14 @@ public final class DesktopWorkerProbe {
             }
 
             var note = new RemarkableSource.Identity(OWNER, local, selected.known().get(local).remote());
-            for (int pass = 0; pass < 2; pass++) {
-                store.transaction(OWNER, () -> {
-                    schedule.request(binding, new RemarkableSelection(store, limits, binding));
-                    return null;
-                });
-                schedule.execute(schedule.claim(OWNER).orElseThrow());
-            }
+            var checklist = new RemarkableSource.Identity(OWNER, tasks, selected.known().get(tasks).remote());
+            var before = original.download(checklist.notebook(), original.metadata(checklist.notebook()).revision());
+            RemarkableText.read(before).bind(checklist, OPEN.getBytes(UTF_8));
+            String done = OPEN.replace("[ ]", "[x]");
+            var edited = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
+            check(Arrays.equals(edited, done.getBytes(UTF_8)), "Unexpected checklist formatting at byte " +
+                    Arrays.mismatch(edited, done.getBytes(UTF_8)));
+            reconcile(store, limits, binding, schedule);
             var incoming = store.transaction(OWNER, () -> vault.get(FOLDER.resolve("Ink and images.md")));
             var id = VaultCollection.id(incoming);
             check(work.plan(OWNER).known().get(id).remote().equals(MIXED), "Lost imported identity");
@@ -83,15 +98,27 @@ public final class DesktopWorkerProbe {
             var originalText = store.transaction(OWNER, () -> vault.read(vault.get(id)));
             check(Arrays.equals(originalText, Files.readAllBytes(Path.of("/desktop-fixture/note.md"))), "Changed drawing text");
             var current = RemarkableLibrary.open(peer);
-            check(exchange.mutations == 1 && current.root().generation() == original.root().generation() + 1
-                    && current.entries().size() == 7, "Unexpected or duplicate publication");
+            check(exchange.mutations == 2 && current.root().generation() == original.root().generation() + 2
+                    && current.entries().size() == 8, "Unexpected or duplicate publication " + exchange.mutations +
+                    " changes for " + current.entries().size() + " entries");
             for (var entry : original.entries().entrySet()) {
-                if (!entry.getKey().equals(note.notebook().toString()))
+                if (!entry.getKey().equals(note.notebook().toString()) && !entry.getKey().equals(checklist.notebook().toString()))
                     check(entry.getValue().equals(current.entries().get(entry.getKey())), "Unrelated cloud change");
             }
             var merged = current.download(note.notebook(), current.metadata(note.notebook()).revision());
             RemarkableText.read(merged).bind(note, source);
             System.out.println("PASS WebDAV and peer edits merged once, same notebook, same application database and mixed import");
+
+            var checked = current.download(checklist.notebook(), current.metadata(checklist.notebook()).revision());
+            RemarkableText.read(checked).bind(checklist, done.getBytes(UTF_8));
+            check(checked.pages().equals(before.pages()), "Changed checklist pages");
+            WorkerProbe.peerEdit(peer, checklist, done, OPEN);
+            var reopened = peer.root();
+            reconcile(store, limits, binding, schedule);
+            check(exchange.mutations == 2 && reopened.equals(peer.root()), "Replayed the peer edit");
+            var saved = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
+            check(Arrays.equals(saved, OPEN.getBytes(UTF_8)), "Changed checklist bytes after reopening");
+            System.out.println("PASS one checklist update, peer reopened both tasks, no echo or change to original Markdown");
         }
     }
 }
