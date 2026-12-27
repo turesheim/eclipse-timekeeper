@@ -78,6 +78,7 @@ def run(directory, images):
     if images:
         from images import add_images
         data = add_images(data)
+        (directory / "typed.md").write_bytes((FRONTMATTER + text).encode())
     (directory / "original.rm").write_bytes(data)
     expected = text
     for number, word in enumerate(("Midtre", "Tredje"), 1):
@@ -88,6 +89,8 @@ def run(directory, images):
         item, = root.value.items.sequence_items()
         previous = item.value
         expected = text.replace("Første", word)
+        if images:
+            (directory / f"typed-{number}.md").write_bytes((FRONTMATTER + expected).encode())
         item.value = expected
         updated = encode(blocks)
         decoded = check_scene(updated, expected)

@@ -1,0 +1,73 @@
+# Check synthetic notebooks on a test tablet
+
+This kit contains two synthetic notebooks and successive local edits.
+It was checked with a packaged Dagsverk reader. A physical tablet may
+reject the format or change the document during import. Use only a
+disposable test library and a tablet intended for testing. Keep personal
+notebooks, production accounts and device credentials out of this test.
+
+## Check the kit
+
+Set `kit` to the absolute path of this directory. Run the commands from
+the matching Dagsverk checkout with Python 3.13 and JDK 21 on PATH.
+Use the same trusted server ZIP and adjacent checksum used to make the kit.
+
+```sh
+kit=/path/to/exports
+dist=server/target/distribution/timekeeper-server.zip
+( cd "$kit" && sha256sum -c SHA256SUMS )
+( cd "$(dirname "$dist")" && sha256sum -c "$kit/SERVER.sha256" )
+```
+
+The checksums detect changed files. Keep the originals. Each row below
+is one notebook with a unique identity for this run. Later archives in
+the row share that identity. **Only the starting archive is an import
+candidate.** Keep the later archives on the computer for comparison.
+Importing several versions could overwrite or duplicate the notebook.
+
+| Starting archive | What to inspect | Reference edits |
+| --- | --- | --- |
+| `mixed/original.rmdoc` | Typed Norwegian prose, emoji, a checkbox, a code block, a pen stroke and two images on one page | Change `Første` to `Midtre`, then `Midtre` to `Tredje`. |
+| `figures.rmdoc` | Typed text on page 1, the table on page 2 and the flowchart on page 3 | Change `Field notes` to `Field plans`, then `Field plans` to `Field tests`. Insert `Bring the map` directly below the heading. |
+
+The Markdown files include hidden frontmatter. The separate JSON files
+record private source mappings. Neither belongs in the tablet library.
+For the mixed notebook the typed source excludes its two placed images.
+
+## Keep each observation separate
+
+1. Record the date, tablet model, firmware and transfer method. If
+   native import is unavailable or the notebook fails to open, record
+   that result and stop that case. Never force a replacement.
+2. After importing the starting archive, reopen the notebook, inspect
+   every page and export a fresh baseline from the test library. The
+   tablet may assign a new document ID. Keep its baseline and all
+   later browser exports outside the kit under different filenames.
+3. For each reference edit, change only the specified text. Close and
+   reopen the notebook. Check that it remains editable, then export
+   it again. Inspect line breaks, page order, pen position, image size
+   and placement. Compare the graphics with `table.png` and
+   `flowchart.png`. Record any layout drift even if the files pass.
+4. Compare successive exports of this same tablet document. For the
+   mixed notebook, set `observed` to the directory of untouched exports
+   named as below. The checker reads local files and prints counts.
+
+```sh
+observed=/path/to/observations
+python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
+  --source "$kit/mixed/original.md" --expect "$kit/mixed/second-edit.md" \
+  "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc"
+```
+
+For the three-page notebook use `--source "$kit/source.md"` and
+`--expect "$kit/inserted.md"` with that notebook's own baseline, two
+heading edits and final insertion export in order. PASS means the
+checked data agreed. REVIEW means another native change needs inspection.
+BLOCKED means the inputs or expected result could not be verified.
+Preserve every original in all three cases.
+
+Only after the text checks, test native ink separately. Add a small
+mark, reopen, move it and erase it in distinct steps. Record the visible
+result and export after each step. Pen changes are expected to require
+review by the text-only comparison. A passing text check cannot establish
+editable ink, offline cloud reconciliation or safe publication.
