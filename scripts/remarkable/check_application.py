@@ -328,6 +328,18 @@ def exercise():
             require(not call(path=selection)[0]['paused'], 'Explicit resume did not take effect')
         worker('resume', fresh)
         print('PASS restored native files, mandatory re-pair, paused selection and explicit resume', flush=True)
+        for compatible in (False, True):
+            if compatible:
+                worker('compatible', fresh)
+            with server(fresh, destination=True):
+                issues = call(path=API + '/sync')[0]['issues']
+                require(sum(issue['reason'] == 'LAYOUT' for issue in issues) == 1, 'Existing layout conflict lost')
+                require(len(issues) == (1 if compatible else 2), 'Unexpected number of retained issues')
+                if not compatible:
+                    require(any(item['reason'] == 'UNSUPPORTED' and not item['comparison']
+                                and item['name'] in ('Workshop', 'Workshop.md') for item in issues),
+                            'Missing document-specific format warning')
+                desktop(format_check=True, compatible=compatible)
 
 
 async def fixture_connection(reader, writer, tls):
@@ -430,7 +442,7 @@ def main():
         captures = ['remarkable-index.png', 'remarkable-scope.png']
         if args.instance_restore:
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
-            captures.append('instance-paused.png')
+            captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png'])
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])

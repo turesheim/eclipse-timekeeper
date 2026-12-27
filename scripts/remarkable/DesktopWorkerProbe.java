@@ -144,9 +144,9 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && args[0].equals("resume")) {
+        if (args.length == 1 && Set.of("resume", "compatible").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
-            resume(peer, original, key, exchange);
+            resume(peer, original, key, exchange, other, args[0].equals("compatible"));
             return;
         }
         boolean publish = args.length == 1 && args[0].equals("publish");
@@ -270,7 +270,7 @@ public final class DesktopWorkerProbe {
 
     /** Only the second, freshly restored database may be opened here. */
     private static void resume(RemarkableCloud peer, RemarkableLibrary library, Optional<String> key,
-            CloudProbe.Writer exchange) throws Exception {
+            CloudProbe.Writer exchange, CloudProbe.Writer other, boolean compatible) throws Exception {
         // This separate JVM has no Quarkus preboot. Use the verified recovery bindings for the normal restore fence.
         var restored = InstanceRestoreMaterial.active(Path.of("/tmp/destination-restore"));
         var settings = new java.util.Properties();
@@ -290,10 +290,16 @@ public final class DesktopWorkerProbe {
             var work = new RemarkableWork(store, limits, key);
             var pending = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Return.md"))));
             var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
+            var schedule = new RemarkableSchedule(store, limits, key, exchange);
+            Runnable passes = () -> reconcile(store, limits, binding, schedule);
+            if (compatible) {
+                pageVersion(store, vault, work, peer, exchange, other, passes, true);
+                return;
+            }
             var retained = work.plan(OWNER).known().get(pending);
             check(retained.pending(), "Pending receipt did not survive restore");
             var existing = library.metadata(retained.remote()).revision();
-            reconcile(store, limits, binding, new RemarkableSchedule(store, limits, key, exchange));
+            passes.run();
             var current = work.plan(OWNER).known();
             var confirmed = current.get(pending);
             check(!confirmed.pending() && confirmed.problem() == null && retained.remote().equals(confirmed.remote())
@@ -302,6 +308,72 @@ public final class DesktopWorkerProbe {
             check(current.get(route).conflict() && "LAYOUT".equals(current.get(route).problem()),
                     "Instance recovery lost the unresolved layout");
             System.out.println("PASS accepted the existing cloud revision without replay and retained the layout conflict");
+            pageVersion(store, vault, work, peer, exchange, other, passes, false);
         }
+    }
+
+    /** An independent peer first supplies an unreadable page, then the same edit in a supported format. */
+    private static void pageVersion(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, CloudProbe.Writer other, Runnable passes, boolean compatible) throws Exception {
+        var path = FOLDER.resolve("Workshop.md");
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(path)));
+        var known = work.plan(OWNER).known().get(local);
+        var document = known.remote();
+        var identity = new RemarkableSource.Identity(OWNER, local, document);
+        String original = "# Field notes\nBring the trail map\nShared plan\nMeet at the lake 🐦\n";
+        String ours = original.replace("Shared plan", "Updated plan");
+        String theirs = original.replace("lake", "hut");
+        var copy = Path.of("/tmp/compatible.rm");
+        var library = RemarkableLibrary.open(peer);
+        var files = library.files(document, true);
+        var pages = files.keySet().stream().filter(name -> name.endsWith(".rm")).toList();
+        check(pages.size() == 1, "Expected a single Workshop page");
+        String name = pages.getFirst();
+        if (!compatible) {
+            var base = library.download(document, known.revision());
+            var before = original.getBytes(UTF_8);
+            var map = RemarkableText.read(base).bind(identity, before);
+            var edited = RemarkableTextEdit.propose(base, identity, before, map, theirs.getBytes(UTF_8),
+                    UUID.randomUUID()).orElseThrow();
+            var supported = RemarkableReview.bytes(edited.member(name));
+            Files.write(copy, supported, java.nio.file.StandardOpenOption.CREATE_NEW);
+            store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, ours.getBytes(UTF_8)));
+            other.fixturePage(library, document, name, RemarkableReview.bytes(base.member(name)), futurePage(supported));
+            var suspended = RemarkableLibrary.open(peer);
+            passes.run();
+            var held = work.plan(OWNER).known().get(local);
+            check("UNSUPPORTED".equals(held.problem()) && !held.pending() && !held.conflict()
+                    && known.revision().equals(held.revision()) && known.acceptedTag().equals(held.acceptedTag())
+                    && suspended.metadata(document).revision().equals(held.problemRevision()),
+                    "Unsupported page advanced the baseline or lost the review");
+            check(exchange.uploads == 0 && exchange.mutations == 0 && peer.root().equals(suspended.root())
+                    && Arrays.equals(ours.getBytes(UTF_8), store.transaction(OWNER, () -> vault.read(vault.get(local)))),
+                    "Worker changed one side of an unsupported notebook");
+            System.out.println("PASS synthetic v7 page held across two passes without uploading or replacing local text");
+            return;
+        }
+        check("UNSUPPORTED".equals(known.problem()), "Lost the format warning on restart");
+        var supported = Files.readAllBytes(copy);
+        other.fixturePage(library, document, name, futurePage(supported), supported);
+        var restored = peer.root();
+        passes.run();
+        var next = work.plan(OWNER).known().get(local);
+        var after = RemarkableLibrary.open(peer);
+        var expected = ours.replace("lake", "hut").getBytes(UTF_8);
+        check(next.problem() == null && !next.pending() && document.equals(next.remote())
+                && Arrays.equals(expected, store.transaction(OWNER, () -> vault.read(vault.get(local))))
+                && exchange.mutations == 1 && after.root().generation() == restored.generation() + 1,
+                "Compatible page failed to merge the independent edits once");
+        RemarkableText.read(after.download(document, next.revision())).bind(identity, expected);
+        System.out.println("PASS a compatible peer revision resumed just this notebook with both independent edits");
+    }
+
+    /** Only the peer's own synthetic v6 input. Never change an unreadable cloud page. */
+    private static byte[] futurePage(byte[] supported) {
+        byte[] future = supported.clone();
+        int offset = "reMarkable .lines file, version=".length();
+        check(future[offset] == '6', "Expected a v6 sample");
+        future[offset] = '7';
+        return future;
     }
 }
