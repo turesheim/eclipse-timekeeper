@@ -49,7 +49,8 @@ final class RemarkableMerge {
                 // Remote pen edits may add the first typed text. Never turn an empty page into a local deletion.
                 merged = RemarkableText.read(remote).initialSource(note).orElse(new byte[0]);
             } else {
-                var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote, operation);
+                var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote,
+                        operation, copy.figures());
                 if (result.issue != Issue.NONE) return result;
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
@@ -72,6 +73,11 @@ final class RemarkableMerge {
     /** A missing or partial cloud response must never reach this comparison as a deletion. */
     static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation) {
+        return compare(note, original, retained, baseline, local, remote, operation, List.of());
+    }
+
+    private static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
+            byte[] local, RemarkableNotebook remote, UUID operation, List<RemarkableIllustrations.Figure> figures) {
         if (local == null || remote == null) return review(Issue.DELETE_REVIEW);
         if (local.length > RemarkableTextEdit.MAX_SOURCE_BYTES || original.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
             return review(Issue.UNSUPPORTED);
@@ -140,7 +146,7 @@ final class RemarkableMerge {
                     merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);
                 }
             }
-            var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation);
+            var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation, figures);
             if (candidate.isPresent()) {
                 // A peer can match one part of a local swap, making the remaining change look like a single edit.
                 if (localAdded == 0 && !prior.equals(theirs)) RemarkableTextEdit.editedPage(note, prior, ours);

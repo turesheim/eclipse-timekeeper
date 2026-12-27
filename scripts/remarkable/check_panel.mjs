@@ -4,6 +4,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 
 const origin = 'https://127.0.0.1:8443';
+const routeSource = '# Inspection route\nCheck the trail\n\n![Route](Route.png)\n\nRecord the water level.';
 const check = process.argv[2] === '--check';
 const data = check ? {} : JSON.parse(readFileSync(0, 'utf8'));
 if (check && !process.versions.node.startsWith('24.')) throw new Error('Use Node 24 for the Desktop fixture');
@@ -546,9 +547,8 @@ async function compareRoute(page,issues,removed) {
   const title = review.getByRole('heading',{name:'Page 2 of 2'});
   await expect(title).toBeFocused();
   await expect(title).toHaveAccessibleDescription(message);
-  const source = '# Inspection route\nCheck the trail\n\n![Route](Route.png)';
   await expect(review.locator('.remarkable-text')).toHaveCount(3);
-  expect(await review.locator('.remarkable-text').allTextContents()).toEqual([source,source,source]);
+  expect(await review.locator('.remarkable-text').allTextContents()).toEqual([routeSource,routeSource,routeSource]);
   const images = review.locator('.remarkable-layout img');
   await expect(images).toHaveCount(removed ? 2 : 3);
   await images.evaluateAll(items=>Promise.all(items.map(item=>item.decode())));
@@ -579,6 +579,8 @@ async function resolveLayout(page,api,headers) {
   await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
   await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
   await review.getByRole('button',{name:'Next page'}).press('Enter');
+  await expect(review.locator('.remarkable-text')).toHaveCount(3);
+  expect(await review.locator('.remarkable-text').allTextContents()).toEqual([routeSource,routeSource,routeSource]);
   const panels = review.locator('.remarkable-layout img');
   await expect(panels).toHaveCount(3);
   await panels.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
@@ -630,7 +632,7 @@ async function resolveLayout(page,api,headers) {
   const current = await api.get(image,{headers});
   if (!copy.ok() || !note.ok() || !current.ok() || !(await copy.body()).equals(archive) ||
       !(await current.body()).equals(png) ||
-      await note.text() !== '# Inspection route\nCheck the trail\n\n![Route](Route.png)') throw new Error();
+      await note.text() !== routeSource) throw new Error();
   console.log('PASS same page with updated Dagsverk graphic, stale choice rejected, both sources and native copy verified');
 }
 

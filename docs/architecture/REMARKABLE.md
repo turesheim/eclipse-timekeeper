@@ -366,6 +366,13 @@ a row, absorbing the table into adjacent prose or enclosing the block
 in a code fence requires review. A line shift alone keeps the image,
 placement and any ink on its separate page.
 
+The same rule permits an append to the scrolling text page when
+every following page belongs to the saved graphic mapping in order.
+Rebind the text and verify the complete graphic layout before accepting
+the proposal. A blank sheet after a table is ambiguous. Even an image
+that looks identical to a generated graphic needs a matching map.
+Appending a row to the table itself still requires review.
+
 The isolated worker can update a generated table or flowchart when its
 literal source changes on either side. It checks the original native
 members and requires the same kind, anchored rows and raster

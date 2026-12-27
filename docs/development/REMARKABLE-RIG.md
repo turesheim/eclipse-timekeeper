@@ -576,6 +576,15 @@ expected arrow position. Erasure must reproduce the original PNG.
 The browser independently checks the stored Markdown and decodes
 every displayed pixel.
 
+### Continue writing before a separate image page
+
+The worker inserts a reminder above the Route image link, then adds
+“Record the water level.” below it. Both changes belong on the first
+page. Only the text scene may change during the append. The second
+page still contains the same native picture. The test checks the
+original link and the new paragraph across the subsequent layout
+conflict, download and explicit decision to keep both copies.
+
 ### Compare a moved and a missing image
 
 With `--instance-restore`, a peer moves the Route image down 72 units
