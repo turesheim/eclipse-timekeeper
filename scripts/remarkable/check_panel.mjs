@@ -31,7 +31,10 @@ async function exercise() {
     const navigation = page.locator('#notes-navigation');
     await navigation.getByRole('button',{name:'Studio',exact:true}).click();
     await checkTasks(page,navigation,api,headers);
-    if (data.reopen) await verifyImportedNotes(page,navigation,api,headers);
+    if (data.reopen) {
+      await verifyImportedNotes(page,navigation,api,headers);
+      await resolveLayout(page,api,headers);
+    }
     await api.dispose();
     return;
   }
@@ -211,6 +214,12 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Workshop\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Field notes');
   await expect(page.locator('#notes-formatted')).toContainText('Shared plan');
+  await expect(page.locator('#notes-formatted')).toContainText('Meet at the lake');
+  await page.locator('#notes-panel button[aria-controls="notes-body"]').click();
+  await expect(page.locator('#notes-body')).toHaveValue('# Field notes\nShared plan\nMeet at the lake 🐦\n');
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/peer-append.png',fullPage:true});
   stage = 'open imported drawing in Notes';
   await page.setViewportSize({width:1440,height:1550});
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Ink and images\.md$/}).click();
@@ -257,6 +266,69 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({path:'/evidence/remarkable-drawing.png',fullPage:true});
   console.log('PASS Desktop rendered every worker PNG pixel, stored PNG and Markdown bytes unchanged');
+}
+
+async function resolveLayout(page,api,headers) {
+  async function content(path) {
+    const result = await api.get('/api/v1/notes/resolve?' + new URLSearchParams({path:'Studio/' + path}),{headers});
+    if (!result.ok()) throw new Error('HTTP ' + result.status());
+    return '/api/v1/notes/entries/' + (await result.json()).id + '/content';
+  }
+  stage = 'open the real layout comparison';
+  await page.locator('#account').click();
+  await page.locator('#account-navigation a[href="#account/remarkable"]').click();
+  await page.getByRole('link',{name:/^Compare versions of Route(\.md)?$/}).press('Enter');
+  const review = page.locator('.remarkable-review');
+  const keep = review.getByRole('radio',{name:'Keep both and stop syncing this note'});
+  const save = review.getByRole('button',{name:'Save a separate copy'});
+  await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
+  await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
+  await review.getByRole('button',{name:'Next page'}).press('Enter');
+  const panels = review.locator('.remarkable-layout img');
+  await expect(panels).toHaveCount(2);
+  await panels.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+  await keep.press('Space');
+  await expect(save).toBeEnabled();
+  await page.screenshot({path:'/evidence/route-layout.png',fullPage:true});
+
+  stage = 'edit only the linked PNG from an independent client';
+  const image = await content('Route.png');
+  const original = await api.get(image,{headers});
+  const png = readFileSync('/desktop-fixture/panel.png');
+  if (!original.ok() || (await original.body()).equals(png)) throw new Error();
+  const result = await api.put(image,{
+    headers:{...headers,'Content-Type':'application/octet-stream','If-Match':original.headers().etag},data:png
+  });
+  if (!result.ok()) throw new Error('HTTP ' + result.status());
+  stage = 'refuse a stale copy and require a new choice';
+  const answer = page.waitForResponse(response=>response.request().method()==='PUT' &&
+    new URL(response.url()).pathname.startsWith('/api/v1/remarkable/reviews/'));
+  await save.press('Enter');
+  expect((await answer).status()).toBe(412);
+  await expect(review.getByRole('alert')).toContainText('The versions changed');
+  await expect(review).toContainText('since the conflict was first detected');
+  await expect(keep).not.toBeChecked();
+  await expect(review.getByRole('button',{name:'Apply decision'})).toBeDisabled();
+  await page.screenshot({path:'/evidence/route-refreshed.png',fullPage:true});
+
+  stage = 'save both versions and verify the native download';
+  const downloaded = page.waitForEvent('download');
+  await review.getByRole('button',{name:'Current notebook'}).click();
+  const archive = readFileSync(await (await downloaded).path());
+  expect(archive.subarray(0,4).toString('hex')).toBe('504b0304');
+  await keep.press('Space');
+  await save.press('Enter');
+  const name = 'Route (reMarkable).rmdoc';
+  await expect(review).toContainText('Saved ' + name + ' beside the note.');
+  await page.setViewportSize({width:1440,height:1000});
+  await page.mouse.move(1,1);
+  await page.screenshot({path:'/evidence/route-saved.png',fullPage:true});
+  const copy = await api.get(await content(name),{headers});
+  const note = await api.get(await content('Route.md'),{headers});
+  const current = await api.get(image,{headers});
+  if (!copy.ok() || !note.ok() || !current.ok() || !(await copy.body()).equals(archive) ||
+      !(await current.body()).equals(png) || await note.text() !== '# Inspection route\n\n![Route](Route.png)') throw new Error();
+  console.log('PASS stale layout choice rejected, Markdown and local PNG preserved, separate native copy matched the download');
 }
 
 try {

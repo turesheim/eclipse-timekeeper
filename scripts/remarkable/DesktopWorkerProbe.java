@@ -31,6 +31,37 @@ public final class DesktopWorkerProbe {
         }
     }
 
+    private static void layout(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
+            RemarkableSchedule schedule, RemarkableWork work, RemarkableCloud peer) throws Exception {
+        var from = RemarkableLibrary.open(peer);
+        var vault = new VaultCollection(store, limits);
+        var route = FOLDER.resolve("Route.png");
+        var original = RemarkableDiagram.render("```mermaid\nflowchart LR\nA[Camp] --> B[Lake]\n```").getFirst();
+        var resized = RemarkableDiagram.render("```mermaid\nflowchart LR\nA[Camp] --> B[Lake] --> C[Summit]\n```").getFirst();
+        check(original.width() != resized.width(), "Expected a resized image");
+        var note = store.transaction(OWNER, () -> {
+            vault.put(route, null, true, original.png());
+            return VaultCollection.id(vault.put(FOLDER.resolve("Route.md"), null, true,
+                    "# Inspection route\n\n![Route](Route.png)".getBytes(UTF_8)));
+        });
+        reconcile(store, limits, binding, schedule);
+        var accepted = RemarkableLibrary.open(peer);
+        var remote = work.plan(OWNER).known().get(note).remote();
+        var book = accepted.download(remote, accepted.metadata(remote).revision());
+        var placement = book.pages().get(1).placements().getFirst();
+        check(accepted.root().generation() == from.root().generation() + 1
+                && accepted.entries().size() == from.entries().size() + 1
+                && accepted.entries().entrySet().containsAll(from.entries().entrySet())
+                && book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(original.png())),
+                "Unexpected route publication");
+        store.transaction(OWNER, () -> vault.put(route, vault.tag(vault.get(route)), false, resized.png()));
+        reconcile(store, limits, binding, schedule);
+        var held = work.plan(OWNER).known().get(note);
+        check(held.conflict() && "LAYOUT".equals(held.problem()) && accepted.root().equals(peer.root()),
+                "Resized image did not preserve both inputs");
+        System.out.println("PASS image placement retained and layout conflict ready for Desktop");
+    }
+
     public static void main(String[] args) throws Exception {
         for (var nic : NetworkInterface.networkInterfaces().toList())
             check(nic.isLoopback(), "Test requires a loopback-only network");
@@ -113,12 +144,18 @@ public final class DesktopWorkerProbe {
             RemarkableText.read(checked).bind(checklist, done.getBytes(UTF_8));
             check(checked.pages().equals(before.pages()), "Changed checklist pages");
             WorkerProbe.peerEdit(peer, checklist, done, OPEN);
+            String appended = "# Field notes\nShared plan\nMeet at the lake 🐦\n";
+            WorkerProbe.peerEdit(peer, note, new String(source, UTF_8), appended);
             var reopened = peer.root();
             reconcile(store, limits, binding, schedule);
             check(exchange.mutations == 2 && reopened.equals(peer.root()), "Replayed the peer edit");
             var saved = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
             check(Arrays.equals(saved, OPEN.getBytes(UTF_8)), "Changed checklist bytes after reopening");
             System.out.println("PASS one checklist update, peer reopened both tasks, no echo or change to original Markdown");
+            var updated = store.transaction(OWNER, () -> vault.read(vault.get(local)));
+            check(Arrays.equals(updated, appended.getBytes(UTF_8)), "Changed peer append or trailing line");
+            System.out.println("PASS peer append following a final newline, original WebDAV edit and no echo");
+            layout(store, limits, binding, schedule, work, peer);
         }
     }
 }

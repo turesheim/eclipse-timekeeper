@@ -194,6 +194,27 @@ used `888ad409` (distribution SHA-256
 These checks cover local reads. The synthetic archives were never
 imported onto a device. No private file was published.
 
+## Desktop layout decisions on 23 December 2026
+
+The clean offline `--evidence` run used rmfakecloud v0.0.34 and the
+focused package of `52d1edd2` (SHA-256
+`406476bd61fab9b550d8ceafd4e7331a85b7a0e515958d29a7967865f9fd7b6c`).
+After the WebDAV merge, the peer appended a line with a Unicode character
+after the final newline. The next two passes left the root unchanged.
+Desktop showed the original edits, the new line and the final newline.
+
+Changing a mapped PNG to another size held the note for review. A reader
+could inspect the comparison but received HTTP 403 on a decision.
+An independent writer changed the PNG again while the owner reviewed the
+second page. The old decision returned HTTP 412, and Desktop required a
+fresh choice. The owner kept both versions. The saved native file matched
+the current notebook download exactly. The latest local PNG and Markdown
+were unchanged and the comparison was no longer available.
+
+The same stale-decision test failed on the previous package `e8f1f7f3`.
+The server regression passed on H2 and PostgreSQL 18. Only the disposable
+test worker could publish to the isolated library.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

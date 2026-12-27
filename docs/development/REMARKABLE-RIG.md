@@ -182,22 +182,36 @@ Markdown, the original task IDs and a five-minute work record.
 
 Two worker passes must publish exactly once for each changed notebook,
 merge the text edits, import the drawing once and leave all six other
-cloud entries unchanged. The second device reopens both tasks. Two
-more worker passes must restore the original Markdown without sending
-the edit back. After another restart, Chromium opens all three notes in
-a fresh context. The test checks both tasks and their work history,
-the merged text, the stored Markdown and attachment bytes, and every
-decoded pixel against the independent worker run.
+cloud entries unchanged. The second device reopens both tasks and appends
+a line after the final newline of the merged note. Two more worker passes
+must restore the original checklist and import the new line without
+sending either edit back. After another restart, Chromium checks both
+tasks and their work history, the merged source including the final line
+break, the stored Markdown and attachment bytes, and every decoded pixel
+of the drawing against the independent worker run.
+
+The worker also publishes a route with an embedded PNG. Resizing the
+linked file must leave the cloud notebook intact and open a layout
+comparison. A reader can inspect it but cannot decide. While Desktop
+has the comparison open, an independent writer changes just the image.
+The first decision must return HTTP 412. Desktop refreshes the versions
+and requires another explicit choice. Keeping both must preserve the
+latest local PNG and Markdown and save a separate native file that
+matches the cloud download byte for byte.
 
 This handoff is limited to the new home and socket created by
 `check_rig.py`. The server stays stopped during worker writes. Its bundled
 HTTP client cannot publish, even in the test. The standalone application
 check and the installed user service never run this worker.
 
-Success writes `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`,
-`tasks-markdown.png` and `tasks-reopened.png` at 1440 × 1000 px and
-`remarkable-drawing.png` at 1440 × 1550 px. Inspect them before
-attaching them to a PR. Keep them outside the checkout. A failed run
+The full Desktop rehearsal writes these synthetic screenshots.
+
+| Client | Viewport | Files |
+| --- | --- | --- |
+| Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `peer-append.png`, `route-saved.png` |
+| Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png` |
+
+Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces
 are retained.
 
