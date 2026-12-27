@@ -161,8 +161,8 @@ def exercise():
     Path('tokens.json').write_text(json.dumps(registry))
     key = base64.b64encode(secrets.token_bytes(32)).decode()
 
-    def desktop(**fields):
-        result = subprocess.run(['/node', PANEL], input=json.dumps(dict(token=tokens['writer'], **fields)).encode(),
+    def desktop(role='writer', **fields):
+        result = subprocess.run(['/node', PANEL], input=json.dumps(dict(token=tokens[role], **fields)).encode(),
                                 timeout=240, env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH='/browsers', TZ='UTC'))
         require(result.returncode == 0, 'Desktop fixture did not complete')
 
@@ -209,6 +209,11 @@ def exercise():
         require(result.returncode == 0, 'Desktop worker did not complete')
 
     def review_layout():
+        from account_rig import roundtrip
+        roundtrip(tokens)
+        require(not call(role='other')[0]['paired'], 'Account import installed a cloud session')
+        call(path=API + '/selection', role='other', status=409)
+        desktop(role='other', restored=True)
         status, _ = call(path=API + '/sync')
         require(status['phase'] == 'UNAVAILABLE' and status['review'] == 1
                 and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
@@ -382,13 +387,15 @@ def main():
         captures = ['remarkable-index.png', 'remarkable-scope.png']
         if args.desktop_fixture:
             from check_cloud import client
+            command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])
             classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'DesktopWorkerProbe.java'))
             command.extend(['--ro-bind', classes, WORKER])
             for name in ('note.md', 'panel.png'):
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
+            captures.extend(['restored-drawing.png', 'restored-connection.png',
+                             'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
                              'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
