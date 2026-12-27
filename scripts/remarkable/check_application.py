@@ -179,7 +179,7 @@ def exercise():
 
     def desktop(role='writer', **fields):
         result = subprocess.run(['/node', PANEL], input=json.dumps(dict(token=tokens[role], **fields)).encode(),
-                                timeout=240, env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH='/browsers', TZ='UTC'))
+                                timeout=240, env=dict(os.environ, TZ='UTC'))
         require(result.returncode == 0, 'Desktop fixture did not complete')
 
     def call(method='GET', path=API, *, tag=None, role='writer', body=None, status=200):
@@ -388,15 +388,26 @@ async def isolated():
             await asyncio.to_thread(exercise)
 
 
-def browser_mounts():
+def browser_mounts(browser):
     root = Path(__file__).resolve().parents[2]
     browsers = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', Path.home() / '.cache/ms-playwright'))
     require(shutil.which('node') and (root / 'server/web/node_modules/@playwright/test').is_dir()
             and browsers.is_dir(), 'Install the browser prerequisites first')
-    command = ['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
+    command = ['--setenv', 'DAGSVERK_RIG_BROWSER', browser, '--setenv', 'PLAYWRIGHT_BROWSERS_PATH', '/browsers',
+               '--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
                '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
                '--ro-bind', browsers.resolve(), '/browsers', '--ro-bind', shutil.which('node'), '/node',
                '--ro-bind-try', '/etc/fonts', '/etc/fonts', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache']
+    # On minimal Linux hosts the matching distro packages can be extracted outside the checkout.
+    # Limit the overlays to libraries and shared data. Installed files take precedence.
+    if packages := os.environ.get('DAGSVERK_RIG_BROWSER_PACKAGES'):
+        prefix = Path(packages).resolve()
+        for relative in ('usr/lib/x86_64-linux-gnu', 'usr/share'):
+            extra = prefix / relative
+            installed = Path('/') / relative
+            require(extra.is_dir() and extra.resolve() == extra and extra != installed,
+                    'Use a separate extracted browser package tree with usr/lib/x86_64-linux-gnu and usr/share')
+            command.extend(['--overlay-src', extra, '--overlay-src', installed, '--ro-overlay', installed])
     # Optional on minimal hosts where only DejaVu is installed. Keep the font inside this test.
     if font := os.environ.get('DAGSVERK_RIG_EMOJI_FONT'):
         require(Path(font).is_file(), 'Set DAGSVERK_RIG_EMOJI_FONT to a local Noto Color Emoji font file')
@@ -411,11 +422,14 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', required=True, type=Path)
-    parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write synthetic screenshots')
+    parser.add_argument('--evidence', type=Path, help='Also exercise Desktop and write synthetic screenshots')
+    parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--postgres', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--instance-restore', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.browser and not args.evidence:
+        parser.error('--browser requires --evidence in a fresh directory')
     if args.instance_restore and not args.desktop_fixture:
         parser.error('Instance recovery requires the disposable worker fixture')
     if args.postgres and not args.desktop_fixture:
@@ -460,7 +474,7 @@ def main():
             root = Path(__file__).resolve().parents[2]
             screenshots = Path(work) / 'screenshots'
             screenshots.mkdir()
-            command.extend(browser_mounts())
+            command.extend(browser_mounts(args.browser or 'chromium'))
             command.extend(['--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
                             '--bind', screenshots, '/evidence'])
         if args.postgres:

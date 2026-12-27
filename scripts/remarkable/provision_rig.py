@@ -86,9 +86,9 @@ def prerequisites(args):
         probe([*isolated, 'openssl', 'version'], 'The application test needs OpenSSL 3 under /usr.', rb'^OpenSSL 3\.')
     if args.evidence:
         from check_application import PANEL, browser_mounts
-        probe([*isolated, *browser_mounts(), '--setenv', 'PLAYWRIGHT_BROWSERS_PATH', '/browsers',
-               '/node', PANEL, '--check'],
-              'Desktop cannot launch. Check Node 24, the locked web dependencies and Chromium with its Linux libraries.')
+        browser = args.browser or 'chromium'
+        probe([*isolated, *browser_mounts(browser), '/node', PANEL, '--check'],
+              f'Desktop cannot launch {browser}. Check Node 24, the locked web dependencies and Linux browser libraries.')
 
 
 def obtain(directory, offline):
@@ -146,7 +146,8 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Restore an encrypted backup in the disposable Desktop test')
-    parser.add_argument('--evidence', type=Path, help='Include the Chromium Desktop test in a new screenshot directory')
+    parser.add_argument('--evidence', type=Path, help='Include the Desktop test in a new screenshot directory')
+    parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     parser.add_argument('--exports', type=Path, help='Keep verified synthetic device samples in a new directory')
     parser.add_argument('--install', action='store_true', help='After rehearsal, install or restart the systemd user service')
     args = parser.parse_args()
@@ -202,7 +203,7 @@ def main():
         if args.instance_restore:
             extra.append('--instance-restore')
         if args.evidence:
-            extra.extend(['--evidence', args.evidence.resolve()])
+            extra.extend(['--evidence', args.evidence.resolve(), '--browser', args.browser or 'chromium'])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
         if args.exports:
             save_exports(work / 'figures', args.exports, digest)

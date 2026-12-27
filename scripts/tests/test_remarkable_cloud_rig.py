@@ -117,6 +117,55 @@ class CloudRigTest(unittest.TestCase):
                     self.assertEqual(2, error.exception.code)
         self.assertFalse(self.folder.exists())
 
+    def test_requested_browser_requires_evidence_and_a_supported_engine_before_setup(self):
+        setup = self.provisioning()
+        with patch.dict(sys.modules, postgres_rig=self.load('postgres_rig')):
+            rig = self.load('check_rig')
+        for module in (setup, rig, self.application()):
+            for extra in (['--browser', 'webkit'], ['--browser', 'safari', '--evidence', str(self.folder)]):
+                args = ['rig', '--distribution', str(self.binary), *extra]
+                with (self.subTest(module=module.__name__, extra=extra), patch.object(sys, 'argv', args),
+                      patch.object(sys, 'stderr'), patch.object(subprocess, 'run', side_effect=AssertionError('started'))):
+                    with self.assertRaises(SystemExit) as error:
+                        module.main()
+                    self.assertEqual(2, error.exception.code)
+        self.assertFalse(self.folder.exists())
+
+    def test_missing_webkit_prevents_downloads_and_install_even_when_chromium_is_available(self):
+        setup = self.provisioning()
+        app = self.application()
+        args = ['rig', '--check', '--install', '--browser', 'webkit', '--evidence', str(self.folder)]
+
+        def probe(command, message, *unused):
+            if 'webkit' in command:
+                raise SystemExit(message)
+
+        with (patch.dict(sys.modules, check_application=app), patch.object(sys, 'argv', args),
+              patch.object(setup, 'probe', side_effect=probe), patch.object(setup, 'check_user_manager'),
+              patch.object(setup, 'environment', side_effect=AssertionError('started')),
+              patch.object(setup.shutil, 'which', return_value='/jdk/bin/java'),
+              patch.object(Path, 'is_dir', return_value=True), patch.object(os, 'access', return_value=True)):
+            with self.assertRaisesRegex(SystemExit, 'webkit'):
+                setup.main()
+        self.assertFalse(self.folder.exists())
+
+    def test_browser_packages_cannot_substitute_a_host_directory_or_a_linked_package_tree(self):
+        app = self.application()
+        browsers = self.folder / 'browsers'
+        browsers.mkdir(parents=True)
+        packages = self.folder / 'packages'
+        (packages / 'usr/lib/x86_64-linux-gnu').mkdir(parents=True)
+        (packages / 'usr/share').symlink_to('/usr/share')
+        root = self.folder / 'checkout'
+        (root / 'server/web/node_modules/@playwright/test').mkdir(parents=True)
+        for prefix in ('/', str(browsers), str(packages)):
+            with (self.subTest(prefix=prefix), patch.object(app.shutil, 'which', return_value='/node'),
+                  patch.dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=str(browsers),
+                             DAGSVERK_RIG_BROWSER_PACKAGES=prefix),
+                  patch.object(app, '__file__', str(root / 'scripts/remarkable/check_application.py'))):
+                with self.assertRaisesRegex(SystemExit, 'package tree'):
+                    app.browser_mounts('webkit')
+
     def test_instance_restore_requires_the_disposable_desktop_before_any_service_changes(self):
         setup = self.provisioning()
         with patch.dict(sys.modules, postgres_rig=self.load('postgres_rig')):

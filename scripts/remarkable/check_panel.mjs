@@ -1,5 +1,5 @@
 // Only used inside check_application.py's private namespace with an empty browser profile.
-import {chromium, expect, request} from '@playwright/test';
+import {chromium, webkit, expect, request} from '@playwright/test';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 
@@ -7,7 +7,9 @@ const origin = 'https://127.0.0.1:8443';
 const check = process.argv[2] === '--check';
 const data = check ? {} : JSON.parse(readFileSync(0, 'utf8'));
 if (check && !process.versions.node.startsWith('24.')) throw new Error('Use Node 24 for the Desktop fixture');
-const browser = await chromium.launch({args:['--disable-dev-shm-usage']});
+const engine = process.env.DAGSVERK_RIG_BROWSER;
+if (!['chromium','webkit'].includes(engine)) throw new Error('Missing Desktop test browser');
+const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({args:['--disable-dev-shm-usage']});
 let stage = 'account setup';
 
 async function exercise() {
@@ -514,7 +516,15 @@ async function resolveLayout(page,api,headers) {
 }
 
 try {
-  if (!check) await exercise();
+  if (check) {
+    stage = 'start the requested browser';
+    const page = await browser.newPage();
+    await page.setContent('<title>Dagsverk</title>');
+    await expect(page).toHaveTitle('Dagsverk');
+  } else {
+    if (data.setup) console.log('Desktop browser',engine,browser.version());
+    await exercise();
+  }
 } catch (error) {
   // Errors and Playwright traces can include login and code-bearing requests.
   const reason = /^HTTP [0-9]{3}$/.test(error.message) ? error.message :

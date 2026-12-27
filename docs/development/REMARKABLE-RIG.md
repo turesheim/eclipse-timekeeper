@@ -47,7 +47,8 @@ The options determine which additional checks run.
 | `--postgres-desktop` | Both `--postgres` and `--evidence` are present. The rehearsal checks the server profile at startup. |
 | `--instance-restore` | A disposable Desktop run with `--evidence` is requested. Only the full rehearsal restores data. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
-| `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
+| `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can open a test page with the selected engine in the namespace. |
+| `--browser` | Choose `chromium` (default) or `webkit` with `--evidence`. A missing engine stops setup before downloads or installation. |
 | `--exports` | The new output path has an existing parent and is separate from screenshots and downloads. |
 | `--install` | The normal home path fits a Unix socket and the systemd user manager responds. |
 
@@ -80,7 +81,8 @@ temporary library when finished.
   the browser while the worker writes through a separate process.
 - Add `--application` for the packaged HTTPS and account tests or
   `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
-  and its extra prerequisites.
+  and its extra prerequisites. Add `--browser webkit` to run the same
+  HTTPS sign-in, pairing and recovery scenarios in Linux WebKit.
 - With `--evidence`, add [`--instance-restore`](#restore-a-new-instance) to
   test recovery of an encrypted backup in a separate empty database.
 - Add `--exports /new/directory` to keep both
@@ -292,16 +294,41 @@ running user service is required.
 
 For the full Desktop check use `--evidence` with a **new** directory.
 It includes the application test. Use Node 24, the locked web dependencies
-and the matching Chromium runtime with its Linux system libraries. Install
+and the matching Playwright browser with its Linux system libraries. Install
 `fonts-noto-color-emoji` for the sample heading or set `DAGSVERK_RIG_EMOJI_FONT`
 to a local copy of `NotoColorEmoji.ttf` for this run only.
 
 ```sh
 npm ci --prefix server/web --ignore-scripts
-(cd server/web && npx --no-install playwright install chromium)
+(cd server/web && npx --no-install playwright install chromium webkit)
 "$py" -B "$tools/check_rig.py" --distribution "$dist" --images "$work/images.zip" \
   --evidence "$work/evidence"
 ```
+
+Only the chosen browser is required. For Linux system packages see
+[browser prerequisites](WEB-ACCEPTANCE.md). To repeat the run on
+WebKit, use a separate evidence directory.
+
+```sh
+"$py" -B "$tools/check_rig.py" --distribution "$dist" --images "$work/images.zip" \
+  --browser webkit --evidence "$work/evidence-webkit"
+```
+
+The same options work with `provision_rig.py` and its `--check` mode.
+The rehearsal prints the browser and version. A Linux WebKit result
+does not establish behavior in Safari on macOS or iOS. Use HTTPS
+for sign-in so that the browser can keep the Secure session cookie.
+
+On a minimal Debian or Ubuntu host you can supply missing browser
+libraries without installing them system-wide. Set
+`DAGSVERK_RIG_BROWSER_PACKAGES` to a directory containing
+`usr/lib/x86_64-linux-gnu` and `usr/share` extracted from trusted,
+matching distribution packages. Keep this tree outside the checkout.
+This option requires bubblewrap with read-only overlay support.
+It adds only those two directories inside the Desktop test namespace,
+with existing system files taking precedence. Check the chosen browser
+with `--check --browser webkit --evidence /path/to/new-evidence` first.
+The offline downloads do not include these packages.
 
 The test initializes the first administrator through the setup API, signs
 out and signs in via Desktop's existing token option over HTTPS. It pairs
@@ -336,7 +363,7 @@ must restore the original checklist and import the new line without
 sending either edit back. The peer then inserts a reminder and a blank
 paragraph above the existing WebDAV edit. Another two passes must
 accept the peer's explicit removal of just the blank paragraph.
-After the H2 restart or directly on PostgreSQL, Chromium checks both tasks and their work history,
+After the H2 restart or directly on PostgreSQL, Desktop checks both tasks and their work history,
 the merged source including the final line break, the stored Markdown and
 attachment bytes, and every decoded pixel of the drawing against the
 independent worker run. It also opens the merged week and compares the
@@ -369,7 +396,7 @@ operation. A reader can export but cannot start an import.
 An independent synthetic owner uploads the ZIP in chunks, previews it
 and confirms the import using the reviewed version. Repeating the same
 request must return the same receipt. A second export must reproduce
-every private reMarkable file byte for byte. Chromium opens the merged
+every private reMarkable file byte for byte. Desktop opens the merged
 note and the drawing under the second account and checks that the
 connection form is unpaired. The first owner still decides the conflict.
 The test keeps both ZIPs inside the disposable namespace.
@@ -405,7 +432,7 @@ The recovered account must export the same private notebook data and
 have no paired device. After pairing, the server must reject a repeated
 code. Checking the index must clear this warning. The result must still
 be visible after restart. Re-pairing with the same synthetic library must
-leave the original rules paused. Chromium records the paused selection,
+leave the original rules paused. Desktop records the paused selection,
 then explicitly resumes it. Two test worker passes must confirm the
 previously accepted upload by reading its revision, make no cloud
 mutations and preserve the open layout comparison. Both databases,
@@ -450,7 +477,7 @@ starts a separate network namespace with only loopback. The JDK uses a
 temporary hosts file, trust store and a fixed TLS endpoint on the two
 cloud names used by the client. The local SOCKS handshake accepts only
 `192.0.2.1:443` and forwards decrypted requests only to the private
-rmfakecloud socket. Chromium accepts the short-lived fixture certificate
+rmfakecloud socket. The browser accepts the short-lived fixture certificate
 inside this test context. No host trust store, DNS or application endpoint
 is changed. Never enter a real account or credential into this fixture.
 The test cannot validate the provider's certificate, availability or
