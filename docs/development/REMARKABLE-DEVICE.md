@@ -76,8 +76,20 @@ PASS means the checked data agreed. REVIEW means another native change needs ins
 BLOCKED means the inputs or expected result could not be verified.
 Preserve every original in all three cases.
 
+For each pair, record the counts on the existing pages. Stroke and image
+item records include native history. Live placements count resolved images.
+The checker counts a linked PNG only once on a page even if it is used twice.
+Look at the number of changed pages as well as the totals. Moving a picture
+can change the placement and leave both the count and the PNG unchanged.
+An added page is reported separately.
+
 Only after the text checks, test native ink separately. Add a small
 mark, reopen, move it and erase it in distinct steps. Record the visible
 result and export after each step. Pen changes are expected to require
 review by the text-only comparison. A passing text check cannot establish
 editable ink, offline cloud reconciliation or safe publication.
+
+Repeat with a placed image. Move it, resize it and remove it in separate
+steps, retaining each export. Confirm the other image and the typed
+Markdown remain editable. Record placement, cropping, nearby ink and any
+unexpected changes after reopening. Stop the case if a change is unsafe.

@@ -437,6 +437,15 @@ fields are allowed to change. The check covers paragraph anchors and
 decoded text within that sequence. It cannot certify character-level
 editing history or author allocation on other devices.
 
+For each adjacent pair the report breaks down the original pages by
+ordered stroke, image declaration, image item, glyph and scene tombstone
+records. These checks include the complete record bodies. It also compares
+the ordered live image placements by item, asset, member and vertices, and
+the distinct linked PNG members by name and exact bytes on each page.
+These counts explain differences without printing names or identifiers.
+An empty category on both sides is omitted. A change in record order
+across categories still matters in the complete scene comparison.
+
 Any difference in the rendered group panels, additional pages, other
 scene data or other archive members requires review. This includes
 metadata and unreferenced files. ZIP compression and entry timestamps
@@ -765,11 +774,11 @@ whole-database recovery path.
 1. Validate image writers, rendering and transport on actual samples.
    Recheck maintenance and licensing before selecting any dependency. Record exact
    commits or artifacts. Keep experiment dependencies out of production.
-2. Compare the synthetic container and image records with a real mixed export
-   before attempting import. Record device, firmware, app, account conditions
-   and schema. Import
-   over USB, edit on the tablet and retrieve the archive. Repeat a paragraph
-   edit against the same page and document IDs twice, reopening each time.
+2. Start with the [mixed export comparison](../verification/REMARKABLE-CLOUD.md#native-records-on-24-december-2026).
+   Record device, firmware, app, account conditions and schema for each
+   new run. Import over USB, edit on the tablet and retrieve the archive.
+   Repeat a paragraph edit against the same page and document IDs twice,
+   reopening each time.
    Check editable strokes, erasure, movement, layers, image transforms and
    deletion, page operations, scrolling and reflow against retained originals.
 3. On a disposable test account exercise two clients with stale document and

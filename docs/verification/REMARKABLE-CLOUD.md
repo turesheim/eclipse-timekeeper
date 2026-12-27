@@ -303,6 +303,24 @@ selection and exclusion were paused. After explicit resume in Desktop
 the isolated worker confirmed the already accepted notebook by reading
 the cloud revision. It sent no mutation. The layout conflict remained open.
 
+## Unsupported page and recovery on 24 December 2026
+
+The [unsupported version test](../development/REMARKABLE-RIG.md#test-an-unsupported-notebook-version)
+passed with Chromium on H2 and PostgreSQL 18.7 using the same two server
+distributions. A synthetic peer supplied a supported text edit inside a
+page with a deliberately unknown header. Two passes kept the local edit,
+the previous mapping and the peer version intact. The worker uploaded
+nothing. Desktop listed that notebook separately from an existing layout
+conflict. After the peer restored its saved v6 page, the worker published
+both edits in a single update. The separate conflict remained open.
+
+The H2 run also passed with Linux WebKit 27.2 and a new browser context
+for each session. Desktop signed in over HTTPS with an existing API token
+after first-administrator setup. The test exercised pairing, folder
+selection, note and task changes, both restores and the unsupported
+page. The browser trusted a temporary certificate inside the test
+context. No macOS Safari or physical tablet participated.
+
 ## Paragraph deletion in the device samples on 24 December 2026
 
 The [local comparison](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
@@ -313,6 +331,49 @@ matched the second edit byte for byte. The independent reader checked
 the two graphic pages, their image bytes, source ranges and placement.
 Substituting the older export with identical text for the deletion export
 failed. No synthetic archive was imported on a tablet.
+
+## Native records on 24 December 2026
+
+The [packaged reader](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
+used the H2 distribution above without a server or network. Both private
+browser exports came from the same Paper Pro on 3.30.0.115. No companion
+application was involved. The account, Connect status and official cloud
+schema are unknown. The comparison ran outside the test service.
+
+The generated mixed notebook and both browser exports used format 2
+containers, v6 scenes, image declaration tag `0x0e030300` and image item
+tag `0x0f020200`. The generated container included pagedata. Neither
+browser export included it. The generated page had one layer group,
+one stroke and two placed PNGs. The original tablet page had four groups
+and a scene information record. Matching record versions leave the tablet
+import and rendering questions open.
+
+| Original tablet page | First export | Second export | Comparison |
+| --- | ---: | ---: | --- |
+| Stroke records | 33 | 33 | Same ordered bytes |
+| Image declaration records | 1 | 1 | Same bytes |
+| Image item records | 2 | 1 | One empty item disappeared |
+| Live image placements | 1 | 1 | Same item, asset, member and vertices |
+| Linked PNGs | 1 | 1 | Same name and bytes |
+| Glyph records | 0 | 1 | Added |
+| Scene tombstone records | 0 | 1 | Added |
+
+The independent image reader pinned above confirmed 33 strokes and
+one linked PNG in each. Its no-op rewrite shortened the root text record
+by seven bytes in **both** exports. The second page of the later export
+rewrote identically. The originals retained their digests.
+
+The packaged reader returned REVIEW. All three rendered panels matched,
+but there were also changes outside the text, including an extra page.
+No expected final source was supplied.
+
+The synthetic test changed one graphic at a time. Each change required
+review with exact Markdown readback. A PNG text chunk changed the linked
+bytes on one page with identical placement and pixels. Moving the image
+changed its placement and left the crop identical. Halving its width
+changed both the placement and the crop. Replacing the image item with
+a deletion left both PNG files in the archive and only one live placement.
+No tablet import, live update or publication was attempted.
 
 ## Provider attempt
 

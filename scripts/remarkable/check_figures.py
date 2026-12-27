@@ -1,8 +1,10 @@
 """Cross-check the packaged image writer with the pinned experimental rmscene reader."""
 
 import argparse
+from contextlib import redirect_stdout
+from dataclasses import replace
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,7 @@ import sys
 import tempfile
 from uuid import UUID
 from zipfile import ZipFile
+from zlib import crc32
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, fixture, verify
 from check_exports import compare
@@ -62,6 +65,49 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
     print('PASS independent read of literal Markdown, two image objects, raster bytes, source ranges and placements')
 
 
+def check_image_changes(classes, notebook, source, scratch):
+    import rmscene as rm
+    from probe import encode
+
+    def revision(stem, member, replacement, *, previews, placements, files, live=2):
+        revised = scratch / f'{stem}.rmdoc'
+        with ZipFile(notebook) as original, ZipFile(revised, 'x') as target:
+            for name in original.namelist():
+                target.writestr(name, replacement if name == member else original.read(name))
+        output = StringIO()
+        with redirect_stdout(output):
+            status = compare(classes, [notebook, revised], source, source)
+        report = output.getvalue()
+        counts = f'on existing pages. Before 2. After {live}. Pages changed'
+        if (status != 2 or member in report or f'Pages with changed previews {previews}.' not in report
+                or f'Compared live image placements {counts} {placements}.' not in report
+                or f'Compared linked PNG files {counts} {files}.' not in report):
+            raise ValueError(f'Incorrect image diagnostics for {stem}')
+
+    with ZipFile(notebook) as original:
+        image = next(name for name in original.namelist() if name.endswith('.png'))
+        page = image.rsplit('/', 1)[0] + '.rm'
+        png, data = original.read(image), original.read(page)
+    # A valid PNG text chunk changes the linked bytes without changing a single pixel.
+    chunk = b'tEXtComment\x00Synthetic'
+    extra = struct.pack('>I', len(chunk) - 4) + chunk + struct.pack('>I', crc32(chunk))
+    revision('png-metadata', image, png[:-12] + extra + png[-12:], previews=0, placements=0, files=1)
+    blocks = list(rm.read_blocks(BytesIO(data)))
+    if encode(blocks) != data:
+        raise ValueError('Cannot isolate the placement change')
+    placement, = (block for block in blocks if isinstance(block, rm.SceneImageItemBlock))
+    vertices = placement.item.value.vertices
+    original_x = vertices[::4]
+    # Translating a standalone image leaves the cropped preview identical.
+    vertices[::4] = [x + 50 for x in original_x]
+    revision('move', page, encode(blocks), previews=0, placements=1, files=0)
+    vertices[::4] = [x / 2 for x in original_x]
+    revision('resize', page, encode(blocks), previews=1, placements=1, files=0)
+    placement.item = replace(placement.item, deleted_length=1, value=None)
+    revision('erase', page, encode(blocks), previews=1, placements=1, files=1, live=1)
+    print('PASS linked PNG bytes, movement, resizing and removal distinguished from preview changes')
+
+
 def check_sequence(classes, directory, scratch):
     source = directory / 'source.md'
     expected = directory / 'second-edit.md'
@@ -107,6 +153,7 @@ def check_sequence(classes, directory, scratch):
     if compare(classes, [exports[-1], changed_scene], expected, expected, quiet=True) != 2:
         raise ValueError('Missed an opaque scene change')
     print('PASS wrong final source rejected and hidden member and scene changes flagged for review')
+    check_image_changes(classes, exports[-1], expected, scratch)
 
 
 def check_mixed(classes, scratch, images, output):
