@@ -47,7 +47,7 @@ async function open(page) {
   return card;
 }
 
-const progress = {phase:'NOT_SELECTED', queued:0, review:0, blocked:0, canRequest:false,
+const progress = {phase:'NOT_SELECTED', selectionRevision:'a'.repeat(64), queued:0, review:0, blocked:0, canRequest:false,
   lastSuccess:null, problem:null, retryAt:null, issues:[]};
 
 // Only the reMarkable APIs are simulated. No provider endpoints or real credentials are used.
@@ -188,7 +188,7 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
   expect(calls).toEqual([]);
 });
 
-async function selectionFixture(page, {entry, failure, automaticWrites = false, selectionRevision = 'a'.repeat(64)} = {}) {
+async function selectionFixture(page, {entry, failure, automaticWrites = false, selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
@@ -327,6 +327,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   const {id} = await response.json();
   await fixture(page,true);
   const {writes,team} = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'}});
+  await progressFixture(page,{ready:true});
   await page.locator('[data-tab=notes]').click();
   await noteEntry(page.locator('#notes-navigation'),name).click();
   await clickNoteAction(page,page.locator('#notes-panel'),'reMarkable selection');
@@ -341,7 +342,8 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, issue, ready, problem, selectionRevision = 'a'.repeat(64)} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue, ready, problem,
+  selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
