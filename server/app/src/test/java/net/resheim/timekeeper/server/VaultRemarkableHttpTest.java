@@ -78,7 +78,8 @@ class VaultRemarkableHttpTest {
         assertFalse(response.asString().contains("private-account"));
         assertFalse(response.asString().contains("fixture."));
         if (response.statusCode() == 200) {
-            inputs.validate(suffix.startsWith("/selection") ? "RemarkableSelection" : "RemarkableConnection",
+            inputs.validate(suffix.startsWith("/sync") ? "RemarkableSyncStatus" :
+                    suffix.startsWith("/selection") ? "RemarkableSelection" : "RemarkableConnection",
                     parse(response.asString()));
             assertEquals("no-store", response.header("Cache-Control"));
             assertNotNull(response.header("ETag"));
@@ -163,6 +164,20 @@ class VaultRemarkableHttpTest {
             assertEquals(200, saved.statusCode());
             String active = saved.header("ETag");
             assertNotEquals(initial, active);
+            var progress = call("a", "GET", "/sync", null, null);
+            assertEquals(200, progress.statusCode());
+            assertEquals("UNAVAILABLE", progress.jsonPath().getString("phase"));
+            assertFalse(progress.jsonPath().getBoolean("canRequest"));
+            assertEquals(3, progress.jsonPath().getInt("queued"));
+            assertTrue(progress.jsonPath().getList("issues").isEmpty());
+            String snapshot = progress.header("ETag");
+            assertEquals(400, call("a", "GET", "/sync?account=b", null, null).statusCode());
+            assertEquals(428, call("a", "GET", "/sync?offset=1", null, null).statusCode());
+            assertEquals(428, call("a", "POST", "/sync", null, null).statusCode());
+            assertEquals(412, call("a", "POST", "/sync", active, null).statusCode());
+            assertEquals(403, call("read", "POST", "/sync", snapshot, null).statusCode());
+            assertEquals(409, call("a", "POST", "/sync", snapshot, null).statusCode());
+            assertEquals(snapshot, call("a", "GET", "/sync", null, null).header("ETag"));
             assertEquals(active, call("a", "PUT", "/selection", active, request).header("ETag"));
             assertEquals(412, call("a", "GET", "/selection?offset=1", initial, null).statusCode());
             assertTrue(selected(ids[2]));

@@ -2,6 +2,7 @@ package net.resheim.timekeeper.server;
 
 import static net.resheim.timekeeper.server.JsonValues.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -13,7 +14,7 @@ import net.resheim.timekeeper.server.RemarkableSelection.Item;
 
 /** One owner snapshot. Keep mappings for excluded entries so discovery can never import their peers twice. */
 record RemarkableInventory(String owner, String account, String collection, String fence, List<Item> items,
-        Map<UUID, Known> known) {
+        Map<UUID, Known> known, List<Item> deleted) {
     @Override public String toString() { return "RemarkableInventory[]"; }
 
     record Place(UUID parent, String title) {
@@ -66,7 +67,21 @@ record RemarkableInventory(String owner, String account, String collection, Stri
                     row.hasNonNull("receipt"), location, row.path("problem").textValue(), row.path("problemTag").textValue(),
                     row.path("problemRevision").textValue(), row.hasNonNull("variant")));
         });
-        return new RemarkableInventory(store.owner(), binding.account(), scope.collection(), scope.fence(), scope.plan(),
-                Map.copyOf(mappings));
+        var items = scope.plan();
+        var detached = new HashSet<>(mappings.keySet());
+        items.forEach(item -> detached.remove(item.local()));
+        detached.remove(VaultIndex.ROOT);
+        var deleted = new ArrayList<Item>();
+        if (!scope.paused() && scope.configured()) {
+            for (var id : detached) {
+                var entry = store.find(VaultIndex.ENTRY, id).orElse(null);
+                if (entry != null && scope.retainedDeletion(entry))
+                    deleted.add(new Item(id, uuid(entry.path("parentId")), VaultCollection.path(entry).name(),
+                            etag(entry), VaultCollection.folder(entry)));
+            }
+        }
+        deleted.sort(java.util.Comparator.comparing(Item::local));
+        return new RemarkableInventory(store.owner(), binding.account(), scope.collection(), scope.fence(), items,
+                Map.copyOf(mappings), List.copyOf(deleted));
     }
 }

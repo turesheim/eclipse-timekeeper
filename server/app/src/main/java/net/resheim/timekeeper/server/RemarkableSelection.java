@@ -86,6 +86,9 @@ final class RemarkableSelection {
     }
 
     String collection() { return collection; }
+    String snapshot() { return snapshot; }
+    boolean configured() { return !rules.included().isEmpty(); }
+    boolean paused() { return rules.paused(); }
 
     /** A worker also checks the particular entry. An unrelated note save must not expire every lease. */
     String fence() {
@@ -94,6 +97,19 @@ final class RemarkableSelection {
     }
 
     boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
+
+    /** Deleted entries keep their original parent IDs, even after a recursive move to the trash. */
+    boolean retainedDeletion(JsonNode entry) {
+        if (!entry.path("deleted").asBoolean() || !KINDS.contains(entry.path("kind").asText())
+                || path(entry).beneath(assets) || VaultSettings.configurationPath(path(entry))) return false;
+        for (int i = 0; i <= VaultPath.MAX_DEPTH; i++) {
+            var local = id(entry);
+            if (rules.excluded().contains(local) || local.equals(VaultIndex.ROOT)) return false;
+            if (rules.included().contains(local)) return true;
+            entry = index.get(uuid(entry.path("parentId")));
+        }
+        throw ApiFailure.conflict();
+    }
 
     boolean activeForWork(JsonNode entry) {
         if (!VaultIndex.ROOT.equals(id(entry))) return active(entry);

@@ -28,10 +28,15 @@ final class RemarkableIncoming {
     private final PublicationExchange exchange;
 
     RemarkableIncoming(ServerStore store, VaultLimits limits, Optional<String> key, PublicationExchange exchange) {
+        this(store, limits, key, exchange, new RemarkableWork(store, limits, key));
+    }
+
+    RemarkableIncoming(ServerStore store, VaultLimits limits, Optional<String> key, PublicationExchange exchange,
+            RemarkableWork work) {
         this.store = store;
         this.limits = limits;
         this.key = key;
-        work = new RemarkableWork(store, limits, key);
+        this.work = work;
         this.exchange = exchange;
     }
 
@@ -123,7 +128,7 @@ final class RemarkableIncoming {
     /** Recheck before downloading and again under the owner lock before creating either object. */
     private ObjectNode allowed(RemarkableInventory plan, Item parent, Metadata metadata) {
         var binding = new RemarkableConnections(store, key).workerBinding();
-        var scope = new RemarkableSelection(store, limits, binding);
+        var scope = work.scope(binding);
         if (!binding.account().equals(plan.account()) || !plan.valid(scope)) throw new ApiFailure(412, "STALE_VERSION");
         var directory = new VaultIndex(store).get(parent.local());
         if (parent.parent() == null || !folder(directory) || !scope.active(directory) || !parent.tag().equals(etag(directory)))

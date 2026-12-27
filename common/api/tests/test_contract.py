@@ -63,6 +63,25 @@ class ContractTest(unittest.TestCase):
         self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['put']['parameters'])
         self.assertIn('412', operation['put']['responses'])
 
+    def test_remarkable_sync_exposes_local_review_only_and_requires_the_snapshot(self):
+        validate = validator('RemarkableSyncStatus')
+        item = dict(entryId=ID, name='Journal', reason='OVERLAP', folder=False, comparison=True)
+        page = dict(phase='ATTENTION', canRequest=True, queued=1, review=2, blocked=0,
+                    lastSuccess=None, problem=None, retryAt=None, issues=[item], nextOffset=1)
+        validate.validate(page)
+        for invalid in [dict(phase='DELIVERED'), dict(queued=-1), dict(token='secret'), dict(owner='other')]:
+            self.assertFalse(validate.is_valid({**page, **invalid}))
+        for field in ['remote', 'hash', 'notebook', 'account', 'description', 'source']:
+            self.assertFalse(validate.is_valid({**page, 'issues': [{**item, field: 'private'}]}))
+        operations = CONTRACT['paths']['/remarkable/sync']
+        self.assertEqual('read', operations['get']['x-required-permission'])
+        self.assertEqual('write', operations['post']['x-required-permission'])
+        self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operations['post']['parameters'])
+        self.assertNotIn('requestBody', operations['post'])
+        for operation in operations.values():
+            self.assertIn('412', operation['responses'])
+            self.assertIn('428', operation['responses'])
+
     def test_client_retirement_is_optional_boolean_and_portable(self):
         client={'name':'Historical client','color':'#176653'}
         for schema in ['ClientInput','TransferClient']:
@@ -984,7 +1003,7 @@ class ContractTest(unittest.TestCase):
             'passkeyLoginOptions', 'passkeyLogin', 'cancelPasskeyCeremonies', 'listPasskeys', 'passkeyRegistrationOptions', 'registerPasskey',
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
             'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
-            'remarkableSelection', 'updateRemarkableSelection',
+            'remarkableSelection', 'updateRemarkableSelection', 'remarkableSyncStatus', 'requestRemarkableSync',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',
             'synchronizedTaskLists', 'getInstanceBackupSummary', 'createInstanceBackup', 'getInstanceOperation', 'discardInstanceArtifact', 'authorizeInstanceDownload', 'downloadInstanceBackup', 'createInstanceRestoreUpload', 'getInstanceRestoreUpload', 'appendInstanceRestoreUpload', 'validateInstanceRestoreUpload', 'checkInstanceRestoreTarget', 'getInstanceRestoreStage', 'stageInstanceRestore', 'confirmInstanceRestore',
