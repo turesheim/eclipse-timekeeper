@@ -241,9 +241,13 @@ class VaultRemarkableWorkerTest {
         }
 
         void replace(UUID id) {
+            replace(id, "changed".getBytes(UTF_8));
+        }
+
+        void replace(UUID id, byte[] bytes) {
             store.transaction(owner, () -> {
                 var file = vault.get(id);
-                return vault.put(VaultCollection.path(file), vault.tag(file), false, "changed".getBytes(UTF_8));
+                return vault.put(VaultCollection.path(file), vault.tag(file), false, bytes);
             });
         }
 
@@ -905,7 +909,113 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
     }
 
-    @Test void linkedPngsAreOwnedDependenciesAndAnIndependentImageEditHoldsTheNativeCopy() throws Exception {
+    private static byte[] swatch(int width, int rgb) throws IOException {
+        var image = new java.awt.image.BufferedImage(width, 1, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, rgb);
+        var out = new java.io.ByteArrayOutputStream();
+        assertTrue(javax.imageio.ImageIO.write(image, "PNG", out));
+        return out.toByteArray();
+    }
+
+    @Test void sameAssetRefreshCombinesWithPeerProseAndConfirmsOnlyTheBytesSent() throws Exception {
+        var f = new Fixture(false);
+        var photo = f.picture("Studio/Map.png");
+        f.picture("Studio/Other.png");
+        var source = "Trip\n\n![Map](Map.png)\n\n![[Other.png]]";
+        f.write(source.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var base = f.accepted(f.note);
+        var page = base.notebook().pages().get(1);
+        var member = page.placements().getFirst().member();
+        var prose = source.replace("Trip", "Tour").getBytes(UTF_8);
+        f.tablet(source.getBytes(UTF_8), prose);
+        var green = swatch(1, 0x008800);
+        f.replace(photo, green);
+        f.service.puts.clear();
+        f.service.lose = true;
+        assertEquals(Problem.UNCERTAIN, assertThrows(Failure.class, f::run).problem);
+        f.service.lose = false;
+        assertArrayEquals(prose, f.read());
+        assertTrue(f.current().known().get(f.note).pending());
+        assertEquals(java.util.List.of(member), f.service.puts.stream().filter(name -> name.endsWith(".png")).toList());
+        assertFalse(f.service.puts.stream().anyMatch(name -> name.endsWith(".rm")));
+
+        var blue = swatch(1, 0x0000aa);
+        f.replace(photo, blue);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertTrue(f.service.puts.isEmpty(), "Confirmation must read back the first update without replaying it");
+        var sent = f.accepted(f.note);
+        assertArrayEquals(green, RemarkableReview.bytes(sent.notebook().member(member)));
+        assertTrue(f.current().known().get(f.note).imageChanged());
+        assertEquals(1, f.run().accepted());
+        var latest = f.accepted(f.note);
+        assertArrayEquals(blue, RemarkableReview.bytes(latest.notebook().member(member)));
+        assertEquals(photo, latest.figures().getFirst().sourceAsset());
+        assertEquals(base.figures().getLast(), latest.figures().getLast());
+        assertEquals(page, latest.notebook().pages().get(1));
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        f.service.puts.clear();
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void substitutedResizedOrAnnotatedAttachmentsRetainTheOriginalAndRejectPublication() throws Exception {
+        for (String kind : java.util.List.of("substitution", "resize", "annotation", "truncated")) {
+            var f = new Fixture(false);
+            var photo = f.picture("Studio/Photo.png");
+            f.write("![[Photo.png]]".getBytes(UTF_8));
+            assertEquals(3, f.run().accepted());
+            var base = f.accepted(f.note);
+            if (kind.equals("substitution")) {
+                f.moveLocal(photo, "Studio/Old.png");
+                photo = f.picture("Studio/Photo.png");
+            }
+            if (kind.equals("annotation")) {
+                var remote = base.notebook().document();
+                var library = f.library();
+                var target = new Target(f.owner, f.current().account(), f.note, remote, UUID.randomUUID(),
+                        library.root(), library.metadata(remote).revision());
+                var ink = RemarkableNotebookTest.annotate(base.notebook(), base.figures().getFirst().page());
+                notebook(library, target, ink).orElseThrow().send(f.independent(target));
+            }
+            byte[] replacement = kind.equals("truncated") ? java.util.Arrays.copyOf(RemarkableNotebookTest.image(), 35)
+                    : swatch(kind.equals("resize") ? 2 : 1, 0x009999);
+            f.replace(photo, replacement);
+            f.service.puts.clear();
+            assertEquals(1, f.run().review(), kind);
+            var state = f.current().known().get(f.note);
+            assertEquals("LAYOUT", state.problem(), kind);
+            assertTrue(state.conflict(), kind);
+            assertArrayEquals(replacement, f.read(photo));
+            assertEquals(base.notebook().original(), f.accepted(f.note).notebook().original());
+            assertTrue(f.service.puts.isEmpty(), kind);
+        }
+    }
+
+    @Test void attachmentRefreshRechecksTheVaultBeforeSendingTheRoot() throws Exception {
+        var f = new Fixture(false);
+        var photo = f.picture("Studio/Map.png");
+        f.write("![[Map.png]]".getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var prior = f.service.root;
+        f.replace(photo, swatch(1, 0xaa0000));
+        var latest = swatch(1, 0x008800);
+        f.service.puts.clear();
+        f.service.intercept = request -> {
+            if (request.filename() != null && request.filename().endsWith(".png")) f.replace(photo, latest);
+            return null;
+        };
+        assertEquals(1, f.run().deferred());
+        assertEquals(prior, f.service.root);
+        assertFalse(f.service.puts.contains("root"));
+        assertFalse(f.current().known().get(f.note).pending());
+        f.service.intercept = request -> null;
+        assertEquals(1, f.run().accepted());
+        assertEquals(JournalMarkdown.hash(latest), f.accepted(f.note).figures().getFirst().imageHash());
+    }
+
+    @Test void linkedPngsAreOwnedDependenciesAndAnInvalidImageEditHoldsTheNativeCopy() throws Exception {
         var f = new Fixture(false);
         var chart = f.picture("Studio/City hall.png");
         var map = f.picture("Map.png");

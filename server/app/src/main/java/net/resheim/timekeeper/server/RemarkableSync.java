@@ -7,6 +7,7 @@ import static net.resheim.timekeeper.server.RemarkablePublication.*;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -246,14 +247,20 @@ final class RemarkableSync {
             var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
             byte[] local = work.source(lease);
             var remote = library.download(document, metadata.revision());
-            if (known.imageChanged()) return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
+            List<RemarkableImages.Picture> attachments = List.of();
             RemarkablePanels panels;
             try {
+                if (known.imageChanged()) {
+                    var previous = RemarkableImages.dependencies(lease.note(), copy.typed(copy.source()), copy.figures());
+                    var links = RemarkableImages.references(lease.note(), copy.typed(local));
+                    attachments = work.changedImages(lease, links, previous)
+                            .orElseThrow(() -> new IOException("Changed attachment identity"));
+                }
                 panels = RemarkablePanels.render(remote, copy.figures());
             } catch (IOException unsupported) {
                 return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             }
-            var merge = RemarkableMerge.compare(lease.note(), copy, local, remote, lease.token(), panels);
+            var merge = RemarkableMerge.compare(lease.note(), copy, local, remote, lease.token(), panels, attachments);
             if (merge.issue() != RemarkableMerge.Issue.NONE)
                 return review(lease, merge.issue().name(), RemarkableCopy.variant(lease.note(), local, remote));
 

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -17,7 +18,7 @@ import org.commonmark.parser.Parser;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** Capture explicit first-publication PNG dependencies. Incoming Markdown can never request a local attachment. */
+/** Follow only locally established PNG dependencies. Incoming Markdown can never request a local attachment. */
 final class RemarkableImages {
     private static final Parser MARKDOWN = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
     private static final Pattern WIKI = Pattern.compile("!\\[\\[([^\\[\\]|#?\\\\:]{1,1024}\\.png)\\]\\]", Pattern.CASE_INSENSITIVE);
@@ -36,6 +37,7 @@ final class RemarkableImages {
 
         RemarkableDiagram.Raster raster() throws IOException {
             var link = dependency.link();
+            RemarkableNotebook.require(JournalMarkdown.hash(png).equals(dependency.hash()));
             RemarkableScene.checkPng(link.reference(), png);
             var header = ByteBuffer.wrap(png);
             return new RemarkableDiagram.Raster(RemarkableDiagram.Kind.ATTACHMENT, link.line(), link.line(),
@@ -128,15 +130,19 @@ final class RemarkableImages {
         return match;
     }
 
-    static List<Picture> capture(ServerStore store, VaultLimits limits, RemarkableSelection scope, ObjectNode note,
-            List<Link> links) {
+    static Optional<List<Picture>> capture(ServerStore store, VaultLimits limits, RemarkableSelection scope,
+            ObjectNode note, List<Link> links, List<Dependency> previous) {
+        if (!previous.isEmpty() && !previous.stream().map(Dependency::link).toList().equals(links))
+            return Optional.empty();
         var vault = new VaultCollection(store, limits);
         var index = new VaultIndex(store);
         var images = new ArrayList<Picture>();
         long left = 16_000_000;
         for (var link : links) {
             var file = resolve(store, index, note, link);
-            if (!scope.assetAllowed(file)) throw new RemarkableCloud.Failure(RemarkableCloud.Problem.INCOMPLETE);
+            // A new file can occupy a former asset's path. Check identity before reading its body.
+            if (!scope.assetAllowed(file) || !previous.isEmpty() && !previous.get(images.size()).entry().equals(id(file)))
+                return Optional.empty();
             long size = file.path("byteLength").asLong(-1);
             if (size <= 0 || size > JournalAssets.MAX_BYTES || (left -= size) < 0)
                 throw new ApiFailure(413, "VAULT_FILE_TOO_LARGE");
@@ -145,7 +151,7 @@ final class RemarkableImages {
             if (png.length != size || !hash.equals(file.path("sha256").textValue())) throw ApiFailure.conflict();
             images.add(new Picture(new Dependency(id(file), hash, link), png));
         }
-        return List.copyOf(images);
+        return Optional.of(List.copyOf(images));
     }
 
     static List<Dependency> dependencies(RemarkableSource.Identity note, byte[] body,

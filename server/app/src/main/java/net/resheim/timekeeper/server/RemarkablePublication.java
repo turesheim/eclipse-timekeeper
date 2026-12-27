@@ -166,8 +166,8 @@ final class RemarkablePublication {
                 var hash = JournalMarkdown.hash(bytes);
                 if (previous.hash().equals(hash) && previous.size() == bytes.length) continue;
                 boolean metadata = name.equals(target.item + ".metadata") && java.util.Arrays.equals(bytes, verifiedMove);
-                boolean generated = graphics != null && graphics.permits(prior, proposal, name, hash);
-                if (!name.endsWith(".rm") && !metadata && !generated) throw new Failure(Problem.UNSAFE);
+                boolean mapped = graphics != null && graphics.permits(prior, proposal, name, hash);
+                if (!name.endsWith(".rm") && !metadata && !mapped) throw new Failure(Problem.UNSAFE);
             }
             changes.put(name, bytes);
         }
