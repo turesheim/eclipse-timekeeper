@@ -1327,7 +1327,13 @@ rules leave both copies intact. `automaticWrites` stays false.
 ### Request a manual sync
 
 Read `GET /remarkable/sync` and present the current selection to the
-owner. When `canRequest` is true, a user with write access can authorize
+owner. The selection and progress responses share an opaque
+`selectionRevision` for the saved rules and paired account. If the two
+revisions differ, reload the selection before requesting a pass. This
+value stays stable across content edits. Use the respective ETags for
+conditional requests.
+
+When `canRequest` is true, a user with write access can authorize
 one bounded two-way pass by sending `POST /remarkable/sync` with the
 progress ETag in `If-Match`. The request has no body. The worker uses
 the entire saved scope, including linked images. A pending request

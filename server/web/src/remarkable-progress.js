@@ -32,7 +32,7 @@ function reviewItem(item) {
 }
 
 /** Keep refresh independent from the one-time code form. Only an explicit click may request work. */
-export function remarkableProgress(view, parent, timeZone, {automatic, blocked = () => false} = {}) {
+export function remarkableProgress(view, parent, timeZone, {automatic, blocked = () => false, onSelection} = {}) {
   const panel = node('div', undefined, 'remarkable-progress');
   const phase = node('h3', message('loading'), 'h5 mb-0');
   const details = node('div');
@@ -75,6 +75,7 @@ export function remarkableProgress(view, parent, timeZone, {automatic, blocked =
   function render(result, append) {
     current = result;
     const data = result.data;
+    onSelection?.(data.selectionRevision);
     const key = phases[data.phase] || 'off';
     const issue = key === 'attention' || key === 'retry';
     const glyph = issue ? 'warning' : key === 'current' ? 'check' : key === 'running' ? 'refresh' : 'clock';

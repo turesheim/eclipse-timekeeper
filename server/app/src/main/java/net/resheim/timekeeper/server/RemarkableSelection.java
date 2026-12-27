@@ -99,6 +99,9 @@ final class RemarkableSelection {
                 .put("restore", store.restoreGeneration()).put("scope", etag(state)).put("assets", assets.value()));
     }
 
+    /** Compare saved rules across the editor and progress panel independently of changes to note contents. */
+    String revision() { return hash(fence()); }
+
     boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
 
     /** A referenced raster is a dependency only. Explicitly excluded subtrees and configuration stay private. */
@@ -213,7 +216,7 @@ final class RemarkableSelection {
         if (focus != null && (parent != null || offset != 0)) throw ApiFailure.validation();
         String current = tag();
         if (offset > 0 || match != null) RemarkableState.match(current, match);
-        var result = object().put("automaticWrites", false);
+        var result = object().put("automaticWrites", false).put("selectionRevision", revision());
         rules.write(result);
         var ancestors = result.putArray("ancestors");
         var items = result.putArray("items");

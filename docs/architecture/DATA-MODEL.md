@@ -578,9 +578,10 @@ The owner singleton `RM_REQUEST` holds a five-minute manual request
 bound to the selection fence and the vault snapshot. Enqueuing advances
 the private `RM_SCHEDULE` version. Claiming consumes the request in the
 same owner transaction that grants a lease. A fresh pairing, disconnect
-or selection change clears the request. The restore generation prevents
-an old request authorizing a pass after recovery. No portable export
-includes this queue.
+or selection change clears the request. Account exports and instance
+backups omit these requests. Instance restore also discards any request
+present in the supplied image. The restore generation fences an old
+worker from the recovered account.
 
 ## Server day notes and WebDAV
 

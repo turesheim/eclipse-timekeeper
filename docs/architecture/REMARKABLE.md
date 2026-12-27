@@ -569,7 +569,7 @@ candidate hash and broadcast flag. Redirects and automatic retries are
 disabled. Pairing, region support, account identity, revocation and
 concurrency have **not** been validated against a live account.
 
-### Guarded publication in the disposable rig
+### Guarded publication
 
 Publication requires an explicit write-capable exchange. The writer
 preserves the pinned index format. Schema 3 hashes ordered child digests
@@ -801,6 +801,9 @@ scope change, local edit or expired lease invalidates the earlier snapshot.
 After an uncertain response, read the current status before deciding
 whether to request another pass. A read-only session can examine progress.
 The UI disables the command while edits to the selection are unsaved.
+It also compares the saved selection revision with each progress response.
+If another session changed the rules or connection, the owner must reload
+the selection before authorizing it from that editor.
 If more work remains after a bounded pass, the owner can request another.
 
 ### Comparing a held notebook

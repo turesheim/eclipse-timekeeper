@@ -188,7 +188,7 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
   expect(calls).toEqual([]);
 });
 
-async function selectionFixture(page, {entry, failure, automaticWrites = false} = {}) {
+async function selectionFixture(page, {entry, failure, automaticWrites = false, selectionRevision = 'a'.repeat(64)} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
@@ -221,7 +221,7 @@ async function selectionFixture(page, {entry, failure, automaticWrites = false} 
     const second = params.get('offset') === '3';
     const items = focus ? [grouped] : !inside ? [team] : second
       ? [{id:randomUUID(), name:'Budget.md',kind:'MARKDOWN'}] : [child,grouped,privateFile];
-    return reply({...rules, automaticWrites, ancestors:inside ? [describe(team,false)] : [],
+    return reply({...rules, automaticWrites, selectionRevision, ancestors:inside ? [describe(team,false)] : [],
       items:items.map(item => describe(item,inherited)), ...(inside && !focus && !second ? {nextOffset:3} : {})});
   });
   return {writes,team,grouped,privateFile};
@@ -341,7 +341,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, issue, ready} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue, ready, selectionRevision = 'a'.repeat(64)} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
@@ -368,14 +368,14 @@ async function progressFixture(page, {failure, retry, paused, issue, ready} = {}
       state = {...progress, phase:'SYNCING'};
       if (failure === 'lost') return route.abort();
       if (failure === 'stale') return reply({code:'STALE_VERSION'},412);
-      return reply(state);
+      return reply({...state,selectionRevision});
     }
     if (params.has('offset')) {
       expect(request.headers()['if-match']).toBe(tag());
       expect(params.get('offset')).toBe('2');
-      return reply({...state, issues:[last], nextOffset:undefined});
+      return reply({...state, selectionRevision, issues:[last], nextOffset:undefined});
     }
-    return reply(state);
+    return reply({...state,selectionRevision});
   });
   return {changes, first, complete() {state = {...progress,phase:'UP_TO_DATE',canRequest:true};version++;}};
 }
@@ -424,6 +424,28 @@ for (const [language,width,height,include,save,saved,action,running,done] of [
     expect(changes).toEqual(['POST']);
   });
 }
+
+test('a newer selection in another session cannot be sent from the older editor', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true);
+  const entry = {id:randomUUID(),name:'Workshop.md',kind:'MARKDOWN'};
+  await selectionFixture(page,{entry});
+  await progressFixture(page,{ready:true});
+  await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
+  const card = page.locator('.remarkable-selection');
+  const sync = card.getByRole('button',{name:'Sync now'});
+  await expect(sync).toBeEnabled();
+  const selectionRevision = 'b'.repeat(64);
+  const {changes} = await progressFixture(page,{ready:true,selectionRevision});
+  await card.getByRole('button',{name:'Refresh status'}).click();
+  await expect(sync).toBeDisabled();
+  await expect(card.getByRole('alert')).toContainText('selection changed');
+  await expect(card.getByLabel('Include Studio')).toBeChecked();
+  await selectionFixture(page,{entry,selectionRevision});
+  await card.getByRole('button',{name:'Reload selection'}).click();
+  await expect(sync).toBeEnabled();
+  expect(changes).toEqual([]);
+});
 
 test('manual sync is unavailable to a read-only session with a paired account', async ({page,request}) => {
   await login(page,request,{readOnly:true});

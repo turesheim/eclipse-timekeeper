@@ -91,7 +91,13 @@ export async function renderRemarkableSelection(view, entryId) {
         boundary.replaceChildren(icon('shield-check'), message(initial.automaticWrites ? 'transfers' : 'no_transfer'));
         if (initial.included.length || entryId) {
           progress = remarkableProgress(view, card, null, {
-            automatic:initial.automaticWrites, blocked:() => busy || stale || changed()
+            automatic:initial.automaticWrites, blocked:() => busy || stale || changed(),
+            onSelection(revision) {
+              if (!view.canWrite || stale || revision === initial.selectionRevision) return;
+              stale = true;
+              controls();
+              notice(message('selection_stale'), true);
+            }
           });
         }
       }

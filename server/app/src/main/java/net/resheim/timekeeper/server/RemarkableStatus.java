@@ -77,6 +77,7 @@ final class RemarkableStatus {
         else phase = "UP_TO_DATE";
 
         var body = object().put("phase", phase).put("queued", queued).put("review", issues.size()).put("blocked", blocked)
+                .put("selectionRevision", scope.revision())
                 .put("canRequest", scheduler.isPresent() && active && !running && !waiting && !requested);
         body.set("lastSuccess", current ? state.get("lastSuccess") : null);
         // The account's retry window survives re-pairing and scope changes. Keep its reason visible too.
