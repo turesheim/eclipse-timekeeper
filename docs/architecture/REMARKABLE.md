@@ -229,9 +229,15 @@ writer retains the other runs, styles, geometry, non-text records and
 unrelated ZIP members. It updates known page counts for characters and
 lines, then reopens the proposal and checks the complete mapping.
 
+- Multiple task completions or reopenings on one page can share a
+  proposal. The Notes checklist parser must identify the same tasks,
+  marker offsets, nesting and assignments on both sides. Only the
+  checkbox characters may change. A changed task with a repeated
+  summary requires review. Each insertion receives its own counter
+  under the operation's author ID.
 - No visible change produces no proposal. A new empty projection, a
-  split, a join, changes to multiple existing paragraphs and an edit
-  across inline formatting or deletion records require review.
+  split, a join, other changes to multiple existing paragraphs and
+  an edit across inline formatting or deletion records require review.
 - The source is bounded to 4 MiB on either side. The reader limits
   above still apply, including deleted IDs. An unknown record version
   on an edited page or exhaustion of its 255 author slots blocks insertion.

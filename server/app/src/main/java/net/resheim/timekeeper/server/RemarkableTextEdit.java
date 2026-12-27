@@ -11,6 +11,7 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,8 +30,9 @@ final class RemarkableTextEdit {
     }
 
     static final int MAX_SOURCE_BYTES = 4 * 1024 * 1024;
-    private Edit edit;
-    private boolean applied;
+    private final List<Edit> edits = new ArrayList<>();
+    private int applied;
+    private int nextCounter = 1;
     private int author;
     private int length, lines, delta, addedLines;
 
@@ -52,14 +54,19 @@ final class RemarkableTextEdit {
         // a split paired with a join. Do not give a different paragraph another paragraph's annotations.
         boolean append = after.size() > before.size();
         UUID changed = append ? before.getLast().anchor().page() : null;
+        int changes = 0;
         if (append && !book.pages().getLast().id().equals(changed))
             throw new Conflict(note, "ambiguous final page");
         for (int i = 0; i < before.size(); i++) {
             if (before.get(i).text().equals(after.get(i))) continue;
-            if (changed != null) throw new Conflict(note, "ambiguous paragraph mapping");
+            if (append || changed != null && !changed.equals(before.get(i).anchor().page()))
+                throw new Conflict(note, "ambiguous paragraph mapping");
             changed = before.get(i).anchor().page();
+            changes++;
         }
         if (changed == null) return Optional.empty();
+        if (changes > 1 && !onlyTaskMarkers(RemarkableSource.literalBody(note, original), body))
+            throw new Conflict(note, "ambiguous paragraph mapping");
         try {
             require(operation != null);
             var anchors = new ArrayList<Anchor>();
@@ -81,6 +88,28 @@ final class RemarkableTextEdit {
         }
     }
 
+    /** A coalesced task update may touch several lines. Never infer a reorder from matching list syntax. */
+    private static boolean onlyTaskMarkers(String before, String after) {
+        if (before.length() != after.length()) return false;
+        var original = NoteTaskMarkup.items(before);
+        var revised = NoteTaskMarkup.items(after);
+        if (original.size() != revised.size()) return false;
+        var seen = new HashSet<String>();
+        var repeated = new HashSet<String>();
+        for (var item : original) if (!seen.add(item.summary())) repeated.add(item.summary());
+        var expected = new StringBuilder(before);
+        for (int i = 0; i < original.size(); i++) {
+            var a = original.get(i);
+            var b = revised.get(i);
+            if (a.marker() != b.marker() || a.depth() != b.depth() || !a.summary().equals(b.summary())
+                    || !a.assignments().equals(b.assignments())) return false;
+            if (a.checked() == b.checked()) continue;
+            if (repeated.contains(a.summary())) return false;
+            expected.setCharAt(a.marker() + 1, after.charAt(b.marker() + 1));
+        }
+        return after.contentEquals(expected);
+    }
+
     private void append(List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
         var text = new StringBuilder();
         for (String line : extra) {
@@ -89,7 +118,7 @@ final class RemarkableTextEdit {
             delta += 1 + line.codePointCount(0, line.length());
         }
         addedLines = extra.size();
-        edit = new Edit(length, length, text.toString());
+        edits.add(new Edit(length, length, text.toString()));
     }
 
     private void line(String old, String next) {
@@ -101,7 +130,7 @@ final class RemarkableTextEdit {
             while (first < last && a[first] == b[first]) first++;
             int tail = 0;
             while (tail < last - first && a[a.length - tail - 1] == b[b.length - tail - 1]) tail++;
-            edit = new Edit(length + first, length + a.length - tail, new String(b, first, b.length - first - tail));
+            edits.add(new Edit(length + first, length + a.length - tail, new String(b, first, b.length - first - tail)));
             delta += b.length - a.length;
         }
         length += count;
@@ -114,7 +143,7 @@ final class RemarkableTextEdit {
         });
         require(!authors.isEmpty() && !authors.containsValue(operation) && !SYSTEM_AUTHOR.equals(operation));
         for (author = 1; authors.containsKey(author); author++) { /* Allocate only a new author slot. */ }
-        boolean insert = !edit.inserted.isEmpty();
+        boolean insert = edits.stream().anyMatch(edit -> !edit.inserted.isEmpty());
         require(!insert || author <= 255);
         var out = new Bytes().append(header());
         visit(scene, (tag, body) -> {
@@ -129,7 +158,7 @@ final class RemarkableTextEdit {
             };
             out.integer(payload.length).integer(tag).append(payload);
         });
-        require(applied);
+        require(applied == edits.size());
         return out.array();
     }
 
@@ -193,23 +222,32 @@ final class RemarkableTextEdit {
     }
 
     private List<Piece> split(Run<String> run, int offset) throws IOException {
-        if (applied) return List.of();
+        if (applied == edits.size()) return List.of();
         if (run.value.isEmpty()) {
-            require(edit.start >= offset); // Do not span formatting or deletion records.
+            require(edits.get(applied).start >= offset); // Do not span formatting or deletion records.
             return List.of();
         }
         int size = run.value.codePointCount(0, run.value.length()), end = offset + size;
-        if (edit.start >= end && end != length) return List.of();
+        if (edits.get(applied).start >= end && end != length) return List.of();
         var result = new ArrayList<Piece>();
         int[] points = run.value.codePoints().toArray();
-        int start = Math.max(edit.start - offset, 0), stop = Math.min(size, edit.end - offset);
-        require(start <= stop && stop <= size);
-        if (start > 0) result.add(new Piece(run.first, new String(points, 0, start), 0));
-        if (stop > start) result.add(new Piece(at(run, start), "", stop - start));
-        if (edit.start >= offset && !edit.inserted.isEmpty())
-            result.add(new Piece(new Item(author, 1), edit.inserted, 0));
-        if (stop < size) result.add(new Piece(at(run, stop), new String(points, stop, size - stop), 0));
-        applied = edit.end <= end;
+        int cursor = 0;
+        while (applied < edits.size()) {
+            var edit = edits.get(applied);
+            if (edit.start >= end && end != length) break;
+            int start = Math.max(edit.start - offset, 0), stop = Math.min(size, edit.end - offset);
+            require(cursor <= start && start <= stop && stop <= size);
+            if (cursor < start) result.add(new Piece(at(run, cursor), new String(points, cursor, start - cursor), 0));
+            if (stop > start) result.add(new Piece(at(run, start), "", stop - start));
+            if (edit.start >= offset && !edit.inserted.isEmpty()) {
+                result.add(new Piece(new Item(author, nextCounter), edit.inserted, 0));
+                nextCounter += edit.inserted.codePointCount(0, edit.inserted.length());
+            }
+            cursor = stop;
+            if (edit.end > end) break;
+            applied++;
+        }
+        if (cursor < size) result.add(new Piece(at(run, cursor), new String(points, cursor, size - cursor), 0));
         return result;
     }
 

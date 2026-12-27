@@ -97,4 +97,46 @@ class RemarkableMergeTest {
         var local = merge(append.getBytes(UTF_8), book);
         assertArrayEquals(append.getBytes(UTF_8), RemarkableText.read(local.cloudEdit()).initialSource(note).orElseThrow());
     }
+
+    @Test void aBatchOfTaskChangesPreservesAnchorsThroughPeerEditsAndAnotherRoundTrip() throws Exception {
+        String header = "\ufeff---\r\nprivate: yes\r\n---\r\n";
+        String body = "# Work 🫐\r\n- [ ] Start [[Øya]]  \r\n  - [X] Finish\r\n- [ ] Send\r\n";
+        byte[] source = (header + body).getBytes(UTF_8);
+        var first = RemarkableNewNotebook.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Work", 1, source);
+        var map = RemarkableText.read(first).bind(note, source);
+        var peer = RemarkableTextEdit.propose(first, note, source, map,
+                (header + body.replace("Work", "Tasks")).getBytes(UTF_8), UUID.randomUUID()).orElseThrow();
+        String toggled = body.replace("[ ]", "[x]").replace("[X]", "[ ]");
+        var local = (header + toggled).getBytes(UTF_8);
+        var operation = UUID.randomUUID();
+        var result = compare(note, source, first, map, local, peer, operation);
+        assertEquals(Issue.NONE, result.issue());
+        var merged = (header + toggled.replace("Work", "Tasks")).getBytes(UTF_8);
+        assertArrayEquals(merged, result.localEdit());
+        var update = result.cloudEdit();
+        var accepted = RemarkableText.read(update).bind(note, merged);
+        assertEquals(map.spans().stream().map(RemarkableSource.Span::anchor).toList(),
+                accepted.spans().stream().map(RemarkableSource.Span::anchor).toList());
+        var retry = compare(note, source, first, map, local, peer, operation).cloudEdit();
+        assertEquals(update.memberNames(), retry.memberNames());
+        for (var name : update.memberNames()) assertEquals(update.member(name), retry.member(name));
+        noWrites(compare(note, merged, update, accepted, merged, update, UUID.randomUUID()), Issue.NONE);
+        byte[] again = (header + body.replace("Work", "Tasks")).getBytes(UTF_8);
+        var undo = compare(note, merged, update, accepted, again, update, UUID.randomUUID());
+        assertEquals(Issue.NONE, undo.issue());
+        RemarkableText.read(undo.cloudEdit()).bind(note, again);
+    }
+
+    @Test void repeatedLabelsCodeSamplesAndRewrittenTasksCannotBeInferredFromCheckboxPositions() throws Exception {
+        for (String body : java.util.List.of("- [ ] Same\n- [x] Same", "- [ ] Work\n\n```\n- [x] Code\n```",
+                "- [ ] Work\n- [x] Finish!")) {
+            var source = body.getBytes(UTF_8);
+            var nativeBook = RemarkableNewNotebook.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                    "Work", 1, source);
+            var map = RemarkableText.read(nativeBook).bind(note, source);
+            byte[] changed = body.replace("[ ]", "[X]").replace("[x]", "[ ]").replace('!', '?').getBytes(UTF_8);
+            noWrites(compare(note, source, nativeBook, map, changed, nativeBook, UUID.randomUUID()), Issue.STRUCTURE);
+        }
+    }
 }
