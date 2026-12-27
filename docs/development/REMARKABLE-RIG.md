@@ -39,7 +39,10 @@ The last command creates its own temporary home, downloads and verifies
 the Linux x64 release, provisions a synthetic account and seeds a new
 library. It stops the service, repeats setup, reuses the saved device and
 checks that another seed is refused. It then runs a separate two-client
-test with competing publications. Both environments are discarded.
+test with competing publications. In this disposable library the packaged
+publisher edits a mixed notebook, loses the root response and checks the
+result with a new client. It also creates a folder and notebook and
+checks a move and rename. Both environments are discarded.
 Expect PASS lines for startup, readback, restart and stale writes. The
 type 250 warning and BLOCKED line are the expected unknown-record diagnostic.
 Omit `--images` for the wheel-only text and ink case. For offline runs supply
@@ -171,6 +174,8 @@ before opening the socket. Registration stays closed. A separate
 namespace for [CloudProbe](../../scripts/remarkable/CloudProbe.java)
 contains only loopback, the fixture mounts and the test runtime. The probe
 loads the client from the checked distribution, checks allowed requests
-and adapts them to local HTTP. Fixture uploads have a separate test-only path.
+and adapts them to local HTTP. The disposable probe alone supplies the
+write-capable exchange for the packaged publisher. The persistent read
+check and the application's HTTP adapter cannot publish documents.
 Neither the upstream binary, the experimental image reader nor these test
 adapters ship with Dagsverk.

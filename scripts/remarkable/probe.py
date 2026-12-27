@@ -60,6 +60,9 @@ def check_scene(data, expected):
     if "\n".join(map(str, document.contents)) != expected:
         raise ValueError("Decoded paragraphs differ from literal Markdown")
     blocks = list(rm.read_blocks(BytesIO(data)))
+    info, = (block for block in blocks if isinstance(block, rm.PageInfoBlock))
+    if info.text_chars_count != len(expected) + 1 or info.text_lines_count != expected.count("\n") + 1:
+        raise ValueError("Page counters disagree with visible text")
     if any(isinstance(b, rm.UnreadableBlock) for b in blocks):
         raise ValueError("Unexpected unreadable record")
     if encode(blocks) != data:
@@ -77,7 +80,7 @@ def run(directory, images):
         data = add_images(data)
     (directory / "original.rm").write_bytes(data)
     expected = text
-    for number, word in enumerate(("Andre", "Siste"), 1):
+    for number, word in enumerate(("Midtre", "Tredje"), 1):
         blocks = check_scene(data, expected)
         # Only this generated single-run fixture. Replacing a run does not
         # implement CRDT edits or establish safe anchoring on a real tablet.

@@ -26,6 +26,7 @@ final class RemarkableLibrary {
     private final RemarkableCloud cloud;
     private final Root root;
     private final Map<String, Entry> entries;
+    private final boolean legacyRoot;
 
     record Entry(String hash, int kind, String name, int children, long size) {
         @Override public String toString() { return "Entry[]"; }
@@ -35,16 +36,17 @@ final class RemarkableLibrary {
         @Override public String toString() { return "Metadata[]"; }
     }
 
-    private RemarkableLibrary(RemarkableCloud cloud, Root root, Map<String, Entry> entries) {
+    private RemarkableLibrary(RemarkableCloud cloud, Root root, byte[] input) {
         this.cloud = cloud;
         this.root = root;
-        this.entries = entries;
+        this.entries = index(input, root.hash(), ".", 20_000);
+        this.legacyRoot = root.schema() == 3 && input[0] == '3';
     }
 
     static RemarkableLibrary open(RemarkableCloud cloud) {
         var root = cloud.root();
         var input = cloud.blob("root.docSchema", root.hash(), 4 * MIB);
-        var library = new RemarkableLibrary(cloud, root, index(input, root.hash(), ".", 20_000));
+        var library = new RemarkableLibrary(cloud, root, input);
         library.checkCurrent();
         return library;
     }
@@ -67,7 +69,7 @@ final class RemarkableLibrary {
         return List.copyOf(ids);
     }
 
-    private void checkCurrent() {
+    void checkCurrent() {
         if (!root.equals(cloud.root())) throw new Failure(Problem.STALE);
     }
 
@@ -78,9 +80,20 @@ final class RemarkableLibrary {
     }
 
     private Map<String, Entry> files(UUID id) {
+        return files(id, false);
+    }
+
+    RemarkableCloud publisher() {
+        cloud.requirePublication();
+        if (!legacyRoot) throw new Failure(Problem.UNSUPPORTED);
+        return cloud;
+    }
+
+    Map<String, Entry> files(UUID id, boolean requireLegacy) {
         var entry = revision(id);
         var data = cloud.blob(id + ".docSchema", entry.hash, 2 * MIB);
         var files = index(data, entry.hash, id.toString(), 4096);
+        if (requireLegacy && data[0] != '3') throw new Failure(Problem.UNSUPPORTED);
         if (entry.children != files.size()) throw new Failure(Problem.INCOMPLETE);
         long remaining = entry.size;
         for (var file : files.values()) {
@@ -96,7 +109,7 @@ final class RemarkableLibrary {
         return files;
     }
 
-    private byte[] read(Entry file, int limit) {
+    byte[] read(Entry file, int limit) {
         if (file == null || file.size > limit) throw new Failure(Problem.INCOMPLETE);
         var bytes = cloud.blob(file.name, file.hash, (int) file.size);
         if (bytes.length != file.size || !file.hash.equals(JournalMarkdown.hash(bytes)))

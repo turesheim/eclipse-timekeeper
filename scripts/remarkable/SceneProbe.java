@@ -109,15 +109,16 @@ public final class SceneProbe {
         String prefix = body.substring(0, offset);
         String suffix = body.substring(offset + "Første".length());
         var before = new PlainText.Run(16, prefix, 0);
-        var removed = new PlainText.Run(before.end() + 1, "", 6);
+        var removed = new PlainText.Run(before.end() + 1, "", "Første".codePointCount(0, "Første".length()));
         var after = new PlainText.Run(removed.end() + 1, suffix, 0);
-        var first = new PlainText.Run(501, "Andre", 0);
-        var second = new PlainText.Run(first.end() + 1, "Siste", 0);
+        // This framing experiment splices only type 7. Keep the scalar count correct in the untouched page info.
+        var first = new PlainText.Run(501, "Midtre", 0);
+        var second = new PlainText.Run(first.end() + 1, "Tredje", 0);
         byte[] one = withRoot(original, PlainText.root(List.of(before, removed, first, after)));
         byte[] two = withRoot(one, PlainText.root(List.of(before, removed,
-                new PlainText.Run(first.start(), "", 5), second, after)));
-        if (!decode(original).equals(body) || !decode(one).equals(prefix + "Andre" + suffix)
-                || !decode(two).equals(prefix + "Siste" + suffix)) {
+                new PlainText.Run(first.start(), "", first.end() - first.start() + 1), second, after)));
+        if (!decode(original).equals(body) || !decode(one).equals(prefix + "Midtre" + suffix)
+                || !decode(two).equals(prefix + "Tredje" + suffix)) {
             throw new AssertionError("Java decoded unexpected text");
         }
         byte[] changed = two.clone();

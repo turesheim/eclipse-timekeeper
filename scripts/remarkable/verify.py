@@ -135,7 +135,7 @@ def verify(directory):
         mapping = source_map(directory, metadata)
     offset = BODY.index("Første")
     deleted = set(list(baseline)[offset:offset + len("Første")])
-    for index, word in enumerate(("Andre", "Siste"), 1):
+    for index, word in enumerate(("Midtre", "Tredje"), 1):
         data = (directory / f"java-{index}.rm").read_bytes()
         if archive_members(directory / f"java-{index}.rmdoc", data) != metadata:
             raise ValueError("Document, page identity or metadata changed")

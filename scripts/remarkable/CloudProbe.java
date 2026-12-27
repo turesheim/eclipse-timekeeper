@@ -2,6 +2,7 @@ package net.resheim.timekeeper.server;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static net.resheim.timekeeper.server.RemarkableCloud.*;
+import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -102,7 +103,7 @@ public final class CloudProbe {
         return JsonValues.parse(new String(ok(request("/ui/api/newcode").header("Cookie", cookie), "New code"), UTF_8)).asText();
     }
 
-    private static final class Local implements Exchange {
+    private static class Local implements Exchange {
         private String session;
         private final Set<String> reads = new HashSet<>();
         private final Set<String> uploaded = new HashSet<>();
@@ -182,6 +183,122 @@ public final class CloudProbe {
     }
 
     private record Reference(String hash, int children, long size) {}
+
+    /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
+    private static final class Writer extends Local implements PublicationExchange {
+        boolean lose;
+        int mutations;
+        @Override public Reply send(Request original) throws IOException {
+            if (original.method() != Method.PUT) return super.send(original);
+            check(!RemarkableHttp.allowed(original), "Live transport allowed a mutation");
+            var endpoint = original.url().toString();
+            var local = request(original.url().getPath()).header("Authorization", original.authorization());
+            boolean root = original.filename() == null;
+            if (root) {
+                check(endpoint.equals(SYNC + "v3/root"), "Unexpected root request");
+                local.header("Content-Type", "application/json");
+                mutations++;
+            } else {
+                check(endpoint.startsWith(SYNC) && endpoint.substring(SYNC.length()).matches("v3/files/[0-9a-f]{64}"),
+                        "Unexpected file request");
+                local.header("rm-filename", original.filename()).header("x-goog-hash", original.checksum());
+            }
+            var result = CloudProbe.send(local.PUT(HttpRequest.BodyPublishers.ofByteArray(original.payload())));
+            if (root && lose && result.statusCode() == 200) throw new IOException("Accepted response discarded");
+            return new Reply(result.statusCode(), null, result.body());
+        }
+    }
+
+    private static class Lease implements Guard {
+        private final Target target;
+        Receipt saved;
+        Lease(Target target) { this.target = target; }
+        @Override public boolean active(Target expected) { return target.equals(expected) && saved == null; }
+        @Override public boolean sending(Receipt receipt) {
+            check(active(receipt.target()), "Attempted to reuse a sent operation");
+            saved = receipt;
+            return true;
+        }
+    }
+
+    private static Target target(RemarkableLibrary base, UUID id, UUID local) {
+        var entry = base.entries().get(id.toString());
+        return new Target("test", base.account(), local, id, UUID.randomUUID(), base.root(),
+                entry == null ? null : entry.hash());
+    }
+
+    private static void writeThroughAdapter(Device device, Reference other, RemarkableSource.Identity note,
+            RemarkableNotebook book, byte[] before, ByteBuffer ink) throws Exception {
+        var client = new Writer();
+        var cloud = connect(client, device);
+        var base = RemarkableLibrary.open(cloud);
+        var change = target(base, DOC, note.entry());
+        var source = new String(before, UTF_8).replace("Tredje avsnitt.", "Siste avsnitt.").getBytes(UTF_8);
+        var map = RemarkableText.read(book).bind(note, before);
+        var edited = RemarkableTextEdit.propose(book, note, before, map, source, change.operation()).orElseThrow();
+        var plan = notebook(base, change, edited).orElseThrow();
+        var lease = new Lease(change);
+        client.lose = true;
+        expect(Problem.UNCERTAIN, () -> plan.send(lease));
+        check(client.mutations == 1, "Unexpected retry after lost response");
+        var saved = JsonValues.MAPPER.writeValueAsBytes(lease.saved);
+        var receipt = JsonValues.MAPPER.readValue(saved, Receipt.class);
+        var restarted = new Writer();
+        var next = connect(restarted, device);
+        var fresh = RemarkableLibrary.open(next);
+        check(observe(fresh, receipt) == Outcome.CONFIRMED, "Lost acknowledgement not reconciled");
+        var result = fresh.download(DOC, receipt.itemHash());
+        check(ink.equals(preview(result)), "Ink or image changed");
+        check(java.util.Arrays.equals(source, RemarkableText.read(result).patch(note, before, map).orElseThrow()),
+                "Retained typed edit changed");
+        for (String name : edited.memberNames())
+            check(result.member(name).equals(edited.member(name)), "Proposed member differs from readback");
+        check(restarted.mutations == 0, "Recovery repeated a mutation");
+        System.out.println("PASS packaged text edit, guarded upload, lost response, new client and exact readback");
+
+        UUID folderId = UUID.randomUUID();
+        var directory = target(fresh, folderId, UUID.randomUUID());
+        var create = folder(fresh, directory, null, "Dagsverk", 123);
+        create.send(new Lease(directory));
+        var inventory = RemarkableLibrary.open(next);
+        check(observe(inventory, create.receipt()) == Outcome.CONFIRMED, "Folder creation");
+        var draft = target(inventory, UUID.randomUUID(), UUID.randomUUID());
+        var added = new RemarkableSource.Identity(draft.owner(), draft.local(), draft.item());
+        var markdown = "\ufeff---\r\nprivate: true\r\n---\r\n- [x] [[Øya]] 🫐\r\n".getBytes(UTF_8);
+        var created = RemarkableNewNotebook.create(added, UUID.randomUUID(), draft.operation(), folderId,
+                "Workshop", 456, markdown);
+        var publication = notebook(inventory, draft, created).orElseThrow();
+        publication.send(new Lease(draft));
+        var after = RemarkableLibrary.open(next);
+        check(observe(after, publication.receipt()) == Outcome.CONFIRMED, "Notebook creation");
+        check(after.metadata(draft.item()).parent().equals(folderId.toString()), "Wrong folder");
+        var newNote = after.download(draft.item(), publication.receipt().itemHash());
+        RemarkableText.read(newNote).bind(added, markdown);
+        check(other.hash.equals(after.entries().get(OTHER.toString()).hash()), "Unrelated item lost");
+        check(observe(after, receipt) == Outcome.CONFIRMED, "Unrelated root update hid the earlier edit");
+        System.out.println("PASS packaged folder and notebook creation with retained unrelated items");
+
+        var subfolder = target(after, UUID.randomUUID(), UUID.randomUUID());
+        folder(after, subfolder, folderId, "Studio", 789).send(new Lease(subfolder));
+        var withFolder = RemarkableLibrary.open(next);
+        var moveTarget = target(withFolder, draft.item(), draft.local());
+        var destination = new RemarkableMove(folderId, Set.of(folderId, subfolder.item()), subfolder.item(),
+                "Moved 🫐", 1000);
+        var moved = move(withFolder, moveTarget, destination).orElseThrow();
+        moved.send(new Lease(moveTarget));
+        var latest = RemarkableLibrary.open(next);
+        check(observe(latest, moved.receipt()) == Outcome.CONFIRMED, "Move readback");
+        var relocated = latest.metadata(draft.item());
+        check(relocated.name().equals(destination.title()) && relocated.parent().equals(destination.parent().toString()),
+                "Unexpected destination");
+        var same = latest.download(draft.item(), relocated.revision());
+        for (String member : newNote.memberNames())
+            if (!member.endsWith(".metadata")) check(same.member(member).equals(newNote.member(member)), "Move changed member");
+        check(other.hash.equals(latest.entries().get(OTHER.toString()).hash()), "Unrelated item lost after move");
+        for (var reader : new Local[]{client, restarted})
+            check(reader.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())), "Unselected download");
+        System.out.println("PASS mapped move and rename kept notebook identity, scene bytes and unrelated root entry");
+    }
 
     private static Map<String, byte[]> members(String name) throws IOException {
         var files = new TreeMap<String, byte[]>();
@@ -315,15 +432,16 @@ public final class CloudProbe {
             check(accepted.equals(current.root().hash()), "Unconfirmed operation after restart");
             var one = verify(current, other, "java-1");
             var changed = RemarkableText.read(one).patch(identity, original, base).orElseThrow();
-            check(new String(changed, UTF_8).contains("Andre avsnitt.") && ink.equals(preview(one)), "First edit");
+            check(new String(changed, UTF_8).contains("Midtre avsnitt.") && ink.equals(preview(one)), "First edit");
             var next = RemarkableText.read(one).bind(identity, changed);
             check(first.publish(first.candidate("java-2", other), current.root().generation()) == 200, "Second publication");
             var two = verify(RemarkableLibrary.open(cloud), other, "java-2");
             var finalText = RemarkableText.read(two).patch(identity, changed, next).orElseThrow();
-            check(new String(finalText, UTF_8).contains("Siste avsnitt.") && ink.equals(preview(two)), "Second edit");
+            check(new String(finalText, UTF_8).contains("Tredje avsnitt.") && ink.equals(preview(two)), "Second edit");
             for (var client : new Local[]{first, second})
                 check(client.reads.stream().noneMatch(name -> name.startsWith(OTHER.toString())), "Unselected download");
             System.out.println("PASS session renewal after server restart, readback, two edits, stable ink and unrelated entry");
+            writeThroughAdapter(device, other, identity, two, finalText, ink);
         }
     }
 }
