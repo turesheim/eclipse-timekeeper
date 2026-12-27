@@ -341,9 +341,16 @@ can be rendered. An annotated graphic gets a PNG embed in the note.
 An unchanged image without visible pen strokes does not duplicate the
 table or diagram in Notes.
 
+Inserting prose above a graphic can shift its source range. Find the
+original start anchor in the new text and require every row to retain
+its anchor in sequence. Check the new Markdown context as well. Adding
+a row, absorbing the table into adjacent prose or enclosing the block
+in a code fence requires review. A line shift alone keeps the image,
+placement and any ink on its separate page.
+
 The isolated worker can update a generated table or flowchart when its
 literal source changes on either side. It checks the original native
-members and requires the same kind, source range, anchors and raster
+members and requires the same kind, anchored rows and raster
 dimensions. The affected graphic scene must still match the original
 unannotated scene byte for byte. The publication plan checks the old
 image and layout hashes against the pinned cloud index and permits only
@@ -368,6 +375,10 @@ ID used by the tablet. The worker rechecks the owner, selection,
 resolution and content hash during staging and before the root update.
 The pending receipt records the exact dependencies sent so a newer
 local edit remains pending after a restart and readback.
+
+Moving a link down by inserting text also requires an existing private
+mapping for every image. The same links must still be standalone, in
+the same order and at their original native anchors.
 
 For a later PNG edit, the accepted source map and the private work record
 must agree. Resolve only the original links and check each file ID before

@@ -37,25 +37,41 @@ final class RemarkableDiagram {
     private static final Font BODY = new Font(Font.SANS_SERIF, Font.PLAIN, 28);
     private static final Font STRONG = BODY.deriveFont(Font.BOLD);
 
-    static List<Raster> render(String markdown) throws IOException {
+    record Block(Kind kind, int first, int last, String flow) {
+        @Override public String toString() { return "Block[" + kind + "]"; }
+    }
+
+    /** Check the extent and Markdown context of an existing block without repainting it or requiring fonts. */
+    static List<Block> blocks(String markdown) {
         if (markdown.length() > 256_000 || markdown.chars().filter(c -> c == '\n').count() > 8192
                 || !markdown.contains("|") && !markdown.contains("mermaid")) return List.of();
         var lines = markdown.split("\n", -1);
-        var result = new ArrayList<Raster>();
-        int remaining = 8_000_000;
+        var result = new ArrayList<Block>();
         var document = PARSER.parse(markdown);
         for (var block = document.getFirstChild(); block != null; block = block.getNext()) {
             var spans = block.getSourceSpans();
             if (spans.isEmpty()) continue;
             int first = spans.getFirst().getLineIndex(), last = spans.getLast().getLineIndex();
             if (last - first > 24) continue;
-            Raster image = null;
             if (block instanceof Paragraph && first < last && lines[first].stripLeading().startsWith("|")) {
-                image = table(first, last, lines);
+                result.add(new Block(Kind.TABLE, first, last, null));
             } else if (block instanceof FencedCodeBlock fence && "mermaid".equals(fence.getInfo())
                     && fence.getClosingFenceLength() != null && fence.getLiteral().length() <= 1024) {
-                image = flow(first, last, fence.getLiteral().strip());
+                result.add(new Block(Kind.FLOWCHART, first, last, fence.getLiteral().strip()));
             }
+        }
+        return List.copyOf(result);
+    }
+
+    static List<Raster> render(String markdown) throws IOException {
+        var blocks = blocks(markdown);
+        if (blocks.isEmpty()) return List.of();
+        var lines = markdown.split("\n", -1);
+        var result = new ArrayList<Raster>();
+        int remaining = 8_000_000;
+        for (var block : blocks) {
+            var image = block.kind == Kind.TABLE ? table(block.first, block.last, lines)
+                    : flow(block.first, block.last, block.flow);
             if (image != null) {
                 if (result.size() == 8 || (remaining -= image.width * image.height) < 0)
                     throw new IOException("Generated graphics exceed the notebook limit");

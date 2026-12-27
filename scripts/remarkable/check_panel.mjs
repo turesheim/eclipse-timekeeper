@@ -337,7 +337,8 @@ async function resolveLayout(page,api,headers) {
   const note = await api.get(await content('Route.md'),{headers});
   const current = await api.get(image,{headers});
   if (!copy.ok() || !note.ok() || !current.ok() || !(await copy.body()).equals(archive) ||
-      !(await current.body()).equals(png) || await note.text() !== '# Inspection route\n\n![Route](Route.png)') throw new Error();
+      !(await current.body()).equals(png) ||
+      await note.text() !== '# Inspection route\nCheck the trail\n\n![Route](Route.png)') throw new Error();
   console.log('PASS same page with updated Dagsverk graphic, stale choice rejected, both sources and native copy verified');
 }
 

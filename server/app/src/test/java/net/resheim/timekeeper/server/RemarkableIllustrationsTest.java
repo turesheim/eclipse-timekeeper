@@ -110,6 +110,93 @@ class RemarkableIllustrationsTest {
         assertThrows(IOException.class, () -> RemarkableIllustrations.verify(changedBook, changedMap, changed, result.figures()));
     }
 
+    @Test void proseInsertionKeepsEachIdenticalTableAndItsOwnPenMarksOnTheOriginalPage() throws Exception {
+        String text = "# Notes\r\n\r\n" + TABLE + "\r\n\r\n" + DIAGRAM + "\r\n\r\n" + TABLE;
+        var source = text.getBytes(UTF_8);
+        var original = propose(source);
+        var book = RemarkableNotebookTest.annotate(original.notebook(), original.figures().getLast().page());
+        var panels = RemarkablePanels.render(book, original.figures());
+        var copy = RemarkableCopy.prepare(note, panels.append(source), book, panels, original.figures()).open();
+        var edit = panels.append(text.replace("# Notes", "# Notes\r\nBring the map").getBytes(UTF_8));
+        var inserted = RemarkableMerge.compare(note, copy, edit, book, UUID.randomUUID(), panels);
+        assertEquals(RemarkableMerge.Issue.NONE, inserted.issue());
+        assertNull(inserted.localEdit());
+        assertFalse(inserted.graphics().changed());
+        var updated = inserted.cloudEdit();
+        for (var member : book.memberNames())
+            if (!member.equals(note.notebook() + "/" + page + ".rm")) assertEquals(book.member(member), updated.member(member));
+        var figures = inserted.graphics().proposal().figures();
+        for (int i = 0; i < figures.size(); i++) {
+            var before = original.figures().get(i);
+            var after = figures.get(i);
+            assertEquals(before.first() + 1, after.first());
+            assertEquals(before.last() + 1, after.last());
+            assertEquals(before.start(), after.start());
+            assertEquals(before.end(), after.end());
+            assertEquals(before.page(), after.page());
+            assertEquals(before.asset(), after.asset());
+        }
+        var inbound = RemarkableMerge.compare(note, copy, copy.source(), updated, UUID.randomUUID(), panels);
+        assertEquals(RemarkableMerge.Issue.NONE, inbound.issue());
+        assertNull(inbound.cloudEdit());
+        assertArrayEquals(edit, inbound.localEdit());
+        assertEquals(figures, inbound.graphics().proposal().figures());
+        var reopened = RemarkableCopy.prepare(note, edit, updated, panels, figures).open();
+        var repaint = new String(edit, UTF_8).replaceFirst("Søn", "Man").getBytes(UTF_8);
+        var result = RemarkableMerge.compare(note, reopened, repaint, updated, UUID.randomUUID(), panels);
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        var revised = result.graphics().proposal().figures();
+        assertNotEquals(figures.getFirst().imageHash(), revised.getFirst().imageHash());
+        assertEquals(figures.getLast(), revised.getLast());
+    }
+
+    @Test void insertingWithinOrExtendingATableOrHidingItsSourceRequiresReview() throws Exception {
+        String text = "# Notes\n\n" + TABLE + "\n\nEnd";
+        var source = text.getBytes(UTF_8);
+        var original = propose(source);
+        var copy = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
+        for (String invalid : List.of(text.replace("| Søn", "| Lør | 1 |\r\n| Søn"),
+                text.replace("| 2 |", "| 2 |\n| Man | 1 |"), text.replace("# Notes", "# Notes\n~~~"))) {
+            var blocked = RemarkableMerge.compare(note, copy, invalid.getBytes(UTF_8), original.notebook(),
+                    UUID.randomUUID(), RemarkablePanels.EMPTY);
+            assertEquals(RemarkableMerge.Issue.LAYOUT, blocked.issue());
+            assertNull(blocked.cloudEdit());
+            assertNull(blocked.localEdit());
+        }
+    }
+
+    @Test void aShiftedLinkMustKeepItsNativeAnchorAndPrivateFileMapping() throws Exception {
+        String text = "# Notes\n\n![[Route.png]]\n\nEnd";
+        var source = text.getBytes(UTF_8);
+        var entry = UUID.randomUUID();
+        var image = RemarkableNotebookTest.image();
+        var link = RemarkableImages.references(note, source).getFirst();
+        var picture = new RemarkableImages.Picture(new RemarkableImages.Dependency(entry, JournalMarkdown.hash(image), link), image);
+        var original = RemarkableIllustrations.create(note, page, author, parent, "Photos", 123, source, List.of(picture));
+        var copy = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
+        var edit = text.replace("# Notes", "# Notes\nCheck the trail").getBytes(UTF_8);
+        var result = RemarkableMerge.compare(note, copy, edit, original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertFalse(result.graphics().changed());
+        var saved = RemarkableCopy.prepare(note, edit, result.cloudEdit(), RemarkablePanels.EMPTY, result.graphics().proposal().figures());
+        assertEquals(List.of(new RemarkableImages.Dependency(entry, picture.dependency().hash(),
+                new RemarkableImages.Link(3, true, "Route.png"))), saved.images());
+        assertEquals(original.figures().getFirst().page(), saved.open().figures().getFirst().page());
+        var other = new RemarkableImages.Picture(new RemarkableImages.Dependency(UUID.randomUUID(),
+                picture.dependency().hash(), saved.images().getFirst().link()), image);
+        assertEquals(RemarkableMerge.Issue.LAYOUT, RemarkableMerge.compare(note, copy, edit, original.notebook(),
+                UUID.randomUUID(), RemarkablePanels.EMPTY, List.of(other)).issue());
+        var plain = propose(source);
+        var unmapped = RemarkableCopy.prepare(note, source, plain.notebook()).open();
+        assertEquals(RemarkableMerge.Issue.LAYOUT, RemarkableMerge.compare(note, unmapped, edit, plain.notebook(),
+                UUID.randomUUID(), RemarkablePanels.EMPTY).issue());
+        for (String invalid : List.of(text.replace("# Notes", "# Notes\n~~~"),
+                text.replace("Route", "Other"), text.replace("# Notes", "# Notes\nCheck\n\n![[Other.png]]"))) {
+            assertEquals(RemarkableMerge.Issue.LAYOUT, RemarkableMerge.compare(note, copy, invalid.getBytes(UTF_8),
+                    original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY).issue());
+        }
+    }
+
     @Test void repaintOnlyTheChangedPristineRasterAndRejectResizeOrAnnotation() throws Exception {
         var source = (TABLE + "\r\n\r\n" + DIAGRAM).getBytes(UTF_8);
         var original = propose(source);

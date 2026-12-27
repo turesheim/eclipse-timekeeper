@@ -36,12 +36,13 @@ public final class DesktopWorkerProbe {
         var from = RemarkableLibrary.open(peer);
         var vault = new VaultCollection(store, limits);
         var route = FOLDER.resolve("Route.png");
+        var path = FOLDER.resolve("Route.md");
         var original = RemarkableDiagram.render("```mermaid\nflowchart LR\nA[Camp] --> B[Lake]\n```").getFirst();
         var resized = RemarkableDiagram.render("```mermaid\nflowchart LR\nA[Camp] --> B[Lake] --> C[Summit]\n```").getFirst();
         check(original.width() != resized.width(), "Expected a resized image");
         var note = store.transaction(OWNER, () -> {
             vault.put(route, null, true, original.png());
-            return VaultCollection.id(vault.put(FOLDER.resolve("Route.md"), null, true,
+            return VaultCollection.id(vault.put(path, null, true,
                     "# Inspection route\n\n![Route](Route.png)".getBytes(UTF_8)));
         });
         reconcile(store, limits, binding, schedule);
@@ -54,10 +55,19 @@ public final class DesktopWorkerProbe {
                 && accepted.entries().entrySet().containsAll(from.entries().entrySet())
                 && book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(original.png())),
                 "Unexpected route publication");
+        var inserted = "# Inspection route\nCheck the trail\n\n![Route](Route.png)".getBytes(UTF_8);
+        store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, inserted));
+        reconcile(store, limits, binding, schedule);
+        var shifted = RemarkableLibrary.open(peer);
+        var latest = shifted.download(remote, shifted.metadata(remote).revision());
+        RemarkableText.read(latest).bind(new RemarkableSource.Identity(OWNER, note, remote), inserted);
+        check(shifted.root().generation() == accepted.root().generation() + 1
+                && latest.pages().get(1).equals(book.pages().get(1))
+                && latest.member(placement.member()).equals(book.member(placement.member())), "Route graphic moved");
         store.transaction(OWNER, () -> vault.put(route, vault.tag(vault.get(route)), false, resized.png()));
         reconcile(store, limits, binding, schedule);
         var held = work.plan(OWNER).known().get(note);
-        check(held.conflict() && "LAYOUT".equals(held.problem()) && accepted.root().equals(peer.root()),
+        check(held.conflict() && "LAYOUT".equals(held.problem()) && shifted.root().equals(peer.root()),
                 "Resized image did not preserve both inputs");
         System.out.println("PASS image placement retained and layout conflict ready for Desktop");
     }

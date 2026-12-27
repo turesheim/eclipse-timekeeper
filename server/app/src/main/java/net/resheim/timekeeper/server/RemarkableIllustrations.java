@@ -30,6 +30,18 @@ final class RemarkableIllustrations {
             UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset) {
         @Override public String toString() { return "Figure[" + kind + "]"; }
 
+        /** Every original row must still be adjacent, even when two tables have identical bytes. */
+        Figure locate(Baseline before, Baseline after) throws IOException {
+            int at = first;
+            while (at < after.spans().size() && !start.equals(after.spans().get(at).anchor())) at++;
+            int length = last - first + 1;
+            require(at + length <= after.spans().size());
+            for (int i = 0; i < length; i++)
+                require(before.spans().get(first + i).anchor().equals(after.spans().get(at + i).anchor()));
+            return at == first ? this : new Figure(kind, at, at + length - 1, start, end, sourceHash,
+                    page, asset, imageHash, sceneHash, sourceAsset);
+        }
+
         RemarkableDiagram.Raster match(List<RemarkableDiagram.Raster> rendered) throws IOException {
             return rendered.stream().filter(item -> item.first() == first && item.last() == last && item.kind() == kind)
                     .findFirst().orElseThrow(() -> new IOException("Changed graphic block"));
@@ -129,15 +141,15 @@ final class RemarkableIllustrations {
 
     private static Map<Integer, RemarkableImages.Picture> changedPictures(Identity note, byte[] source,
             List<Figure> figures, List<RemarkableImages.Picture> attachments) throws IOException {
-        if (attachments.isEmpty()) return Map.of();
         var originals = RemarkableImages.dependencies(note, source, figures);
+        if (attachments.isEmpty()) return Map.of();
         require(originals.size() == attachments.size());
         var changes = new TreeMap<Integer, RemarkableImages.Picture>();
         for (int i = 0; i < originals.size(); i++) {
             var old = originals.get(i);
             var picture = attachments.get(i);
             var next = picture.dependency();
-            require(old.entry().equals(next.entry()) && old.link().equals(next.link()));
+            require(old.entry().equals(next.entry()) && old.link().sameTarget(next.link()));
             if (!old.hash().equals(next.hash())) changes.put(old.link().line(), picture);
         }
         return changes;
@@ -149,17 +161,25 @@ final class RemarkableIllustrations {
         var baseline = RemarkableText.read(candidate).bind(note, source);
         // Check the peer's graphic objects against the old map before interpreting any authored changes.
         verify(candidate, base.baseline(), base.typed(base.source()), base.figures());
-        var pictures = changedPictures(note, source, base.figures(), attachments);
+        var mapped = new ArrayList<Figure>();
+        for (var figure : base.figures()) mapped.add(figure.locate(base.baseline(), baseline));
+        var pictures = changedPictures(note, source, mapped, attachments);
         var figures = new ArrayList<Figure>();
         var replacements = new TreeMap<String, Replacement>();
         var rasters = new TreeMap<String, byte[]>();
         List<RemarkableDiagram.Raster> rendered = null;
-        for (var figure : base.figures()) {
-            require(figure.last < baseline.spans().size());
+        List<RemarkableDiagram.Block> blocks = null;
+        for (var figure : mapped) {
             var digest = hash(source, baseline, figure.first, figure.last);
             var picture = pictures.get(figure.first);
             boolean sameSource = digest.equals(figure.sourceHash);
             if (sameSource && picture == null) {
+                // An adjacent row or an enclosing fence can change the block without changing any of its old bytes.
+                if (figure.kind != Kind.ATTACHMENT && !baseline.digest().equals(base.baseline().digest())) {
+                    if (blocks == null) blocks = RemarkableDiagram.blocks(RemarkableSource.literalBody(note, source));
+                    require(blocks.stream().anyMatch(block -> block.kind() == figure.kind
+                            && block.first() == figure.first && block.last() == figure.last));
+                }
                 figures.add(figure);
                 continue;
             }

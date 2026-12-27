@@ -131,8 +131,11 @@ imports its text, pen preview and native data, then checks a second pass
 for duplicates. With the image reader, the worker also publishes a note
 containing a table, a linked PNG and a flowchart. The peer checks the
 original photo bytes, each placement and the unchanged image pages after
-a prose edit. A separate edit to one colour swatch in the linked PNG must
+a prose edit and a paragraph insertion. A separate edit to one colour
+swatch in the linked PNG must
 change only that image member, with one root update across two passes.
+Restoring the original photo while inserting a second paragraph must
+publish both changes together exactly once.
 The test supplies its own clock, owner
 and synthetic key. It does not start a production background worker.
 Both environments are discarded.
@@ -178,17 +181,18 @@ separate connection pools in one JVM.
 
 ## Compare native exports locally
 
-The clean rehearsal generates three synthetic archives with a literal
-Markdown page, table and flowchart. It edits the heading twice and reads
-each archive independently. To keep a set for inspection, use the variables
+The clean rehearsal generates four synthetic archives with a literal
+Markdown page, table and flowchart. It edits the heading twice, inserts
+a paragraph above the graphics and reads each archive independently.
+To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
 
 ```sh
 kit="$work/exports"
 "$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" --output "$kit"
 python3.13 -B "$tools/check_exports.py" --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/second-edit.md" \
-  "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc"
+  --source "$kit/source.md" --expect "$kit/inserted.md" \
+  "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc" "$kit/inserted.rmdoc"
 ```
 
 For a real device check keep two to sixteen untouched browser exports of
@@ -318,9 +322,11 @@ directory outside the checkout.
 
 Compare `table.png` and `flowchart.png` with `source.md`. These PNGs
 are server previews of placed image objects in `figures.rmdoc`.
-`mapping.json` is private fixture evidence and stays outside the notebook.
-The check verifies typed text, native image IDs, placements, source hashes
-and image members. A physical tablet must still accept the document,
+The private `mapping.json` and `inserted-mapping.json` files stay outside
+the notebook. The insertion moves both source ranges one line down.
+The check verifies typed text and confirms that the anchors, native image
+IDs, placements, source hashes and image members remain unchanged.
+A physical tablet must still accept the document,
 allow annotations and reopen it after editing.
 
 ## Keep a library across sessions

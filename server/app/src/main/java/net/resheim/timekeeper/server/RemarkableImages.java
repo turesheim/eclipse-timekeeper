@@ -28,6 +28,7 @@ final class RemarkableImages {
     private RemarkableImages() {}
 
     record Link(int line, boolean wiki, String reference) {
+        boolean sameTarget(Link other) { return wiki == other.wiki && reference.equals(other.reference); }
         @Override public String toString() { return "Link[" + line + "]"; }
     }
     record Dependency(UUID entry, String hash, Link link) {
@@ -131,9 +132,25 @@ final class RemarkableImages {
         return match;
     }
 
+    private static boolean sameTargets(List<Link> before, List<Link> after) {
+        if (before.size() != after.size()) return false;
+        for (int i = 0; i < before.size(); i++)
+            if (!before.get(i).sameTarget(after.get(i))) return false;
+        return true;
+    }
+
+    /** A shift also needs a private mapping for every link. Refresh checks each link at its original anchor. */
+    static boolean preservesReferences(RemarkableSource.Identity note, RemarkableCopy.Contents base, byte[] source)
+            throws IOException {
+        var before = references(note, base.typed(base.source()));
+        var after = references(note, source);
+        return before.equals(after) || before.size() == base.figures().stream().filter(f -> f.sourceAsset() != null).count()
+                && sameTargets(before, after);
+    }
+
     static Optional<List<Picture>> capture(ServerStore store, VaultLimits limits, RemarkableSelection scope,
             ObjectNode note, List<Link> links, List<Dependency> previous) {
-        if (!previous.isEmpty() && !previous.stream().map(Dependency::link).toList().equals(links))
+        if (!previous.isEmpty() && !sameTargets(previous.stream().map(Dependency::link).toList(), links))
             return Optional.empty();
         var vault = new VaultCollection(store, limits);
         var index = new VaultIndex(store);

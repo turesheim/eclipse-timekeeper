@@ -40,5 +40,14 @@ public final class FigureProbe {
             title = edit.title();
             source = revised;
         }
+        var copy = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, proposal.figures()).open();
+        byte[] inserted = new String(source, UTF_8).replace(title, title + "\r\nBring the map").getBytes(UTF_8);
+        var result = RemarkableMerge.compare(note, copy, inserted, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        if (result.issue() != RemarkableMerge.Issue.NONE || result.cloudEdit() == null || result.graphics().changed())
+            throw new IllegalStateException("Paragraph insertion changed a graphic");
+        Files.write(directory.resolve("inserted.md"), inserted, CREATE_NEW);
+        Files.write(directory.resolve("inserted.rmdoc"), RemarkableReview.bytes(result.cloudEdit().original()), CREATE_NEW);
+        Files.write(directory.resolve("inserted-mapping.json"),
+                JsonValues.MAPPER.writeValueAsBytes(result.graphics().proposal().figures()), CREATE_NEW);
     }
 }
