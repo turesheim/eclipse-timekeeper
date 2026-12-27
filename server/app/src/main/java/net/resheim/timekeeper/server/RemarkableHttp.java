@@ -16,9 +16,11 @@ import org.apache.hc.core5.util.Timeout;
 import net.resheim.timekeeper.server.RemarkableCloud.Method;
 import net.resheim.timekeeper.server.RemarkableCloud.Reply;
 import net.resheim.timekeeper.server.RemarkableCloud.Request;
+import jakarta.enterprise.context.ApplicationScoped;
 
 /** No redirects, cookies, content decoding, automatic retries or document mutation on the live path. */
-final class RemarkableHttp implements RemarkableCloud.Exchange {
+@ApplicationScoped
+class RemarkableHttp implements RemarkableCloud.Exchange {
     private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1,
             Thread.ofPlatform().daemon().name("remarkable-request-deadline").factory());
 

@@ -159,6 +159,28 @@ the collection URL under **My Account → Notes** and create separate API tokens
 for external clients. See [WebDAV](NOTES-WEBDAV.md) for conditional writes and
 conflicts, and [journal storage](JOURNAL-STORAGE.md) for encryption/key custody.
 
+## Optional reMarkable compatibility testing
+
+Use a disposable reMarkable account. This is an unofficial, read-only cloud
+test. Document publication is disabled. The shipped adapter is limited to
+the [current European endpoints and tested protocol subset](../architecture/REMARKABLE.md).
+Client pairing is separate from Connect subscription eligibility.
+
+To enable the test, supply `DAGSVERK_REMARKABLE_DEVICE_KEY` as a base64-encoded
+random 32-byte secret through the server's secret configuration. Use the same
+key on each replica. Keep it outside the database, repository, logs and
+backups. It is local encryption material, independent of the one-time client
+code. An absent or invalid key disables pairing and provider requests.
+Disconnect remains available. The server uses AES-GCM with a fresh nonce and
+binds the credential to the owner, account, device, connection and restore
+generation. Losing or changing the key requires re-pairing.
+
+After pairing, check the account index, restart with the same key and check
+again. A rejected credential requires a fresh code. Local disconnect removes
+the stored credential and leaves the remote client registration alone.
+Provider-side revocation has not been verified. Avoid recording browser
+traces, HTTP bodies or authorization headers during this test.
+
 ## Calendar feed access
 
 Calendar subscriptions fetch public HTTPS iCalendar feeds on the server. URLs

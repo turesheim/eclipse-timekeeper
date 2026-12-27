@@ -1276,6 +1276,31 @@ the active database. The expanded-data budget defaults to 16 GiB and can be set
 with `timekeeper.instance-backup.maximum-expanded-bytes`; raising it requires
 corresponding private staging capacity.
 
+## reMarkable connection
+
+`GET /remarkable` returns the authenticated owner's private connection status
+and a strong ETag without calling the provider. All responses use no-store.
+The following changes require write permission, owner binding under the usual
+session rules and the current `If-Match`. A missing validator returns 428 and a
+stale validator returns 412. No route accepts an owner or a remote endpoint.
+
+- `POST /remarkable/pair` accepts only an eight-character one-time code.
+  It exchanges the code once, verifies a session and replaces the private
+  credential on success. It never starts a document transfer.
+- `POST /remarkable/check` reuses the credential to check the complete account
+  index. A successful response records the time, item count and schema version.
+  It reads no notebook bodies and establishes no tablet delivery.
+- `DELETE /remarkable` fences pending results and removes the local credential.
+  It leaves both document collections alone. Remote revocation is separate.
+
+An attempt reserves an owner-scoped operation before the network call. The
+result is accepted only for that operation and restore generation. Reload the
+status after failures to obtain the current ETag. Never retry a pairing code
+automatically, including after a timeout. The client can distinguish rejection,
+reconnection, stale or incomplete observations, unsupported schema, backoff
+and uncertain outcomes. Responses never include codes, tokens or notebook names.
+See [compatibility](REMARKABLE.md) for the current publication gate.
+
 ## Notes collection API (schema 10)
 
 Notes entry metadata includes an optional read-only `title`: the filename without
