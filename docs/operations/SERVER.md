@@ -166,7 +166,12 @@ For repeatable tests without a linked tablet, use the
 test worker accepts only synthetic content. The rig and its Python tools
 are development dependencies. They do not ship in the server ZIP.
 The image renderer uses Java 21 with `java.desktop` in headless mode.
-For table and flowchart tests use matching local fonts on both replicas.
+For table and flowchart tests install fontconfig and the same fonts
+on both replicas. For example, use `fontconfig` and `fonts-dejavu-core`
+on Ubuntu. If the Java font manager cannot initialize, the worker
+holds the affected drawing for review and can still process plain notes.
+After correcting the font installation restart the JVM and rerun the
+[graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages).
 
 For live compatibility testing, use a disposable reMarkable account linked
 to a test tablet. This is an unofficial, read-only cloud test. Document

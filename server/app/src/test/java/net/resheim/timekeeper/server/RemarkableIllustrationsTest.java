@@ -6,11 +6,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
 class RemarkableIllustrationsTest {
     private static final String TABLE = "| Dag | Antall |\r\n| --- | ---: |\r\n| Søn | 2 |";
@@ -20,6 +26,47 @@ class RemarkableIllustrationsTest {
 
     private RemarkableIllustrations.Proposal propose(byte[] source) throws IOException {
         return RemarkableIllustrations.create(note, page, author, parent, "Weekly review", 123, source);
+    }
+
+    @Test @EnabledOnOs(OS.LINUX)
+    void aHeadlessHostWithNoConfiguredFontsCanStillProcessTheNextNotebook(@TempDir Path home) throws Exception {
+        // Font discovery is process-global. Keep the empty configuration out of the test JVM and the host.
+        Path config = home.resolve("fonts.conf");
+        Files.writeString(config, "<fontconfig><dir prefix=\"relative\">empty</dir></fontconfig>");
+        Files.createDirectory(home.resolve("empty"));
+        Path output = home.resolve("result.txt");
+        var command = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx128m", "-Djava.awt.headless=true", "-Duser.home=" + home, "-cp",
+                System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                Headless.class.getName()).redirectErrorStream(true).redirectOutput(output.toFile());
+        command.environment().put("FONTCONFIG_FILE", config.toString());
+        command.environment().put("FONTCONFIG_PATH", home.toString());
+        command.environment().put("HOME", home.toString());
+        var process = command.start();
+        try {
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue(), Files.readString(output));
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
+
+    public static class Headless {
+        public static void main(String[] args) throws Exception {
+            for (String markdown : List.of(TABLE, DIAGRAM)) {
+                try {
+                    // A JDK with its own fallback fonts can still draw the graphic.
+                    assertEquals(1, RemarkableDiagram.render(markdown.replace("\r\n", "\n")).size());
+                } catch (IOException unavailable) {
+                    assertEquals("Diagram fonts unavailable", unavailable.getMessage());
+                }
+            }
+            var fixture = new RemarkableIllustrationsTest();
+            var source = "A plain note".getBytes(UTF_8);
+            var result = fixture.propose(source);
+            assertTrue(result.figures().isEmpty());
+            RemarkableText.read(result.notebook()).bind(fixture.note, source);
+        }
     }
 
     @Test void authoredSourceAndTwoRepeatedTablesKeepDistinctStableNativeObjects() throws Exception {
