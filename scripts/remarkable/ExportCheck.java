@@ -1,0 +1,142 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.RemarkableNotebook.require;
+import static net.resheim.timekeeper.server.RemarkableScene.*;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+/** Read-only checks against the packaged codec. Do not print paths, identifiers, text or native data. */
+public final class ExportCheck {
+    private static String stage = "inputs";
+
+    private record Block(int tag, ByteBuffer bytes) {}
+
+    /** Keep the order and exact payload of opaque records even where the rendered pixels agree. */
+    private static final class Scene implements Visitor {
+        private final List<Block> records = new ArrayList<>();
+        private final Map<Integer, UUID> authors = new HashMap<>();
+
+        Scene(ByteBuffer data) throws IOException {
+            visit(data, this);
+        }
+
+        @Override public void record(int tag, ByteBuffer body) throws IOException {
+            if (tag == 0x07010100) {
+                require(id(body, 0x1f).equals(END));
+                var content = nested(body, 0x2c);
+                nested(content, 0x1c); // Text runs are checked through the actual source mapping below.
+                records.add(new Block(tag, content)); // Paragraph styles.
+                records.add(new Block(tag, body)); // Position, width and any opaque tail.
+            } else if (tag == 0x09010100) {
+                readAuthors(body, authors);
+                records.add(new Block(tag, body)); // Record position. Old slots must still identify the same authors.
+            } else if (tag == 0x0a010000 && (body.remaining() == 20 || body.remaining() == 25)) {
+                byte[] stats = RemarkableReview.bytes(body);
+                for (int i = 0; i < stats.length; i += 5) require(stats[i] == (i / 5 + 1) * 16 + 4);
+                Arrays.fill(stats, 11, 15, (byte) 0); // Character count.
+                Arrays.fill(stats, 16, 20, (byte) 0); // Paragraph count.
+                records.add(new Block(tag, ByteBuffer.wrap(stats)));
+            } else {
+                records.add(new Block(tag, body));
+            }
+        }
+
+        boolean retainedBy(Scene next) {
+            return next.authors.entrySet().containsAll(authors.entrySet()) && records.equals(next.records);
+        }
+    }
+
+    private static byte[] markdown(JsonNode path) throws IOException {
+        try (var stream = Files.newInputStream(Path.of(path.textValue()))) {
+            byte[] bytes = stream.readNBytes(RemarkableTextEdit.MAX_SOURCE_BYTES + 1);
+            require(bytes.length <= RemarkableTextEdit.MAX_SOURCE_BYTES);
+            return bytes;
+        }
+    }
+
+    private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after) throws IOException {
+        int changedScenes = 0, changedPanels = 0, panels = 0;
+        var remaining = new HashSet<>(before.memberNames());
+        remaining.addAll(after.memberNames());
+        for (int index = 0; index < before.pages().size(); index++) {
+            var page = before.pages().get(index).id();
+            require(page.equals(after.pages().get(index).id()));
+            String name = before.document() + "/" + page + ".rm";
+            remaining.remove(name);
+            if (!new Scene(before.member(name)).retainedBy(new Scene(after.member(name)))) changedScenes++;
+            var original = RemarkablePreview.render(before, page);
+            panels += original.size();
+            if (!original.equals(RemarkablePreview.render(after, page))) changedPanels++;
+        }
+        // Report changed metadata, manifests, new pages and even unreferenced archive members.
+        remaining.removeIf(name -> before.memberNames().contains(name) && after.memberNames().contains(name)
+                && before.member(name).equals(after.member(name)));
+        int extra = after.pages().size() - before.pages().size();
+        System.out.printf("Compared %d existing pages and %d panels. Added pages %d. "
+                + "Pages with changed previews %d. Pages with other scene changes %d. Other changed members %d.%n",
+                before.pages().size(), panels, extra, changedPanels, changedScenes, remaining.size());
+        return extra == 0 && changedPanels == 0 && changedScenes == 0 && remaining.isEmpty();
+    }
+
+    private static boolean check(JsonNode input) throws IOException {
+        var paths = input.path("exports");
+        require(paths.isArray() && paths.size() >= 2 && paths.size() <= 16);
+        stage = "initial notebook and source";
+        var before = RemarkableNotebook.read(Path.of(paths.get(0).textValue()));
+        var note = new RemarkableSource.Identity("export-check", UUID.randomUUID(), before.document());
+        var text = RemarkableText.read(before);
+        var source = input.hasNonNull("source") ? markdown(input.get("source")) : text.initialSource(note).orElseThrow();
+        var baseline = text.bind(note, source);
+        boolean stable = true;
+        for (int index = 1; index < paths.size(); index++) {
+            stage = "notebook identity at step " + index;
+            var after = RemarkableNotebook.read(Path.of(paths.get(index).textValue()));
+            require(before.document().equals(after.document()) && after.pages().size() >= before.pages().size());
+            stage = "text mapping at step " + index;
+            var reader = RemarkableText.read(after);
+            var mapper = JsonValues.MAPPER;
+            var restored = mapper.readValue(mapper.writeValueAsBytes(baseline), RemarkableSource.Baseline.class);
+            var update = reader.patch(note, source, restored);
+            source = update.orElse(source);
+            var rebound = reader.bind(note, source);
+            require(reader.patch(note, source, rebound).isEmpty());
+            System.out.printf("Step %d. Original anchors %d. Current anchors %d. Text %s. Repeat read unchanged.%n",
+                    index, baseline.spans().size(), rebound.spans().size(), update.isPresent() ? "edited" : "unchanged");
+            stage = "page order, native records and previews at step " + index;
+            stable &= comparePages(before, after);
+            before = after;
+            baseline = rebound;
+        }
+        if (input.hasNonNull("expect")) {
+            stage = "expected final Markdown";
+            require(Arrays.equals(source, markdown(input.get("expect"))));
+            System.out.println("Final Markdown matched byte for byte.");
+        }
+        return stable;
+    }
+
+    public static void main(String[] args) {
+        try {
+            if (!check(JsonValues.MAPPER.readTree(System.in))) {
+                System.err.println("REVIEW changes outside the mapped text. Keep every original.");
+                System.exit(2);
+            }
+            System.out.println("PASS mapped readback. This does not verify tablet layout or authorize publication.");
+        } catch (IOException | RuntimeException failure) {
+            System.err.println("BLOCKED checking " + stage + ". Keep every original.");
+            System.exit(1);
+        }
+    }
+}

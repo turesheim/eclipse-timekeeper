@@ -81,7 +81,9 @@ that the next worker confirms the edit without retransmission. Two periodic
 workers with independent connection pools share the same H2 file and
 publish a local change once without a manual request. A second paired
 device changes another line and then the same line to exercise
-merging and conflict retention. While the overlap is awaiting review,
+merging and conflict retention. The clients also append after a
+CRLF while an earlier link is edited, then check a second append in
+the opposite direction for a duplicate write. While the overlap is awaiting review,
 that device adds a mixed notebook under the mapped folder. The worker
 imports its text, pen preview and native data, then checks a second pass
 for duplicates. With the image reader, the worker also publishes a note
@@ -98,6 +100,44 @@ type 250 warning and BLOCKED line are the expected unknown-record diagnostic.
 Omit `--images` for the wheel-only text and ink case. For offline runs supply
 the downloaded `rmfakecloud-x64` with `--rmfakecloud /path/to/rmfakecloud-x64`
 to `check_rig.py`, `prepare` or `install`. The digest check still applies.
+
+## Compare native exports locally
+
+The clean rehearsal generates three synthetic archives with a literal
+Markdown page, table and flowchart. It edits the heading twice and reads
+each archive independently. To keep a set for inspection, use the variables
+from [the individual stages](#run-individual-stages).
+
+```sh
+kit="$work/exports"
+"$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" --output "$kit"
+python3.13 -B "$tools/check_exports.py" --distribution "$dist" \
+  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc"
+```
+
+For a real device check keep two to sixteen untouched browser exports of
+the **same notebook** outside the checkout, in chronological order. Run
+the last command with those file paths. No login, service, network access
+or image reader is required for this command. Use a trusted distribution
+and JDK 21. The checker runs locally and prints counts and the distribution
+checksum. It verifies the input digests again when the comparison finishes.
+
+Supply the original Markdown with `--source` if available. This preserves
+its BOM, frontmatter and line endings. Otherwise the first export defines
+the literal UTF-8 text with LF separators. Omit `--expect` if the exact
+final Markdown is unknown. In that case the checker cannot verify that the
+edit matched the author's intent.
+
+| Result | Meaning |
+| --- | --- |
+| PASS (0) | The server mapped the text, a second read made no change and the checked native data agreed. An unchanged input pair also passes and is labeled unchanged. |
+| BLOCKED (1) | The inputs, document identity, mapping, expected text or preview could not be verified. |
+| REVIEW (2) | The text mapped but another change was detected. Check every original, including any new page, metadata update or invisible record. |
+
+The [comparison contract](../architecture/REMARKABLE.md#comparing-exports)
+describes what is checked. A passing comparison cannot establish that
+the tablet accepted an import or that ink stayed aligned after reflow.
 
 ## Exercise the packaged application
 
