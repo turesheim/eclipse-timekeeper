@@ -85,6 +85,18 @@ class ContractTest(unittest.TestCase):
             self.assertIn('412', operation['responses'])
             self.assertIn('428', operation['responses'])
 
+    def test_review_describes_graphic_changes_without_native_identifiers_or_file_paths(self):
+        validate = validator('RemarkableComparison')
+        page = dict(pages=3, panels=[], unavailable=False)
+        review = dict(name='Plan.md', reason='LAYOUT', online=True, updated=True, common='A', local='B',
+                      cloud='A', canUseLocal=False, canUseCloud=False, page=0, originalLayout=page, cloudLayout=page)
+        validate.validate(review)
+        moved = dict(page=1, kind='PLACEMENT')
+        validate.validate({**review, 'graphicChanges': [moved, dict(page=2, kind='MISSING')]})
+        for wrong in [dict(asset=ID), dict(member='photo.png'), dict(kind='DELETE'), dict(page=-1)]:
+            self.assertFalse(validate.is_valid({**review, 'graphicChanges': [{**moved, **wrong}]}))
+        self.assertFalse(validate.is_valid({**review, 'graphicChanges': [moved] * 9}))
+
     def test_review_commands_require_a_current_local_comparison_and_never_take_provider_identifiers(self):
         command = validator('RemarkableDecision')
         for action in ['LOCAL', 'CLOUD', 'BOTH']:

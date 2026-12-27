@@ -576,6 +576,21 @@ expected arrow position. Erasure must reproduce the original PNG.
 The browser independently checks the stored Markdown and decodes
 every displayed pixel.
 
+### Compare a moved and a missing image
+
+With `--instance-restore`, a peer moves the Route image down 72 units
+while the restored Dagsverk note still has an unresolved layout conflict.
+The next peer edit removes only the placement. Both steps retain the
+native PNG, the local image and the source link. The test checks that
+two worker passes leave the conflict open without publishing anything.
+
+Open the affected page from the first page of the comparison. The
+original and moved images have identical preview pixels. Desktop must
+explain the position change, then the missing image after the next
+restart. Only keeping both versions is available. These are synthetic
+edits to the test service. Check actual image behavior separately on
+the tablet as described in [the device guide](REMARKABLE-DEVICE.md).
+
 ### Desktop evidence
 
 The full Desktop rehearsal writes these synthetic screenshots.
@@ -585,7 +600,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
-| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png`, `format-held.png`, `format-recovered.png`, `repeated-end.png`, `reordered.png`, `attachment-held.png`, `attachment-repaired.png`, `route-moved.png`, `route-missing.png` |
 | Desktop with `--instance-restore` | 1440 × 1550 px | `pen-added.png`, `pen-moved.png`, `pen-erased.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run

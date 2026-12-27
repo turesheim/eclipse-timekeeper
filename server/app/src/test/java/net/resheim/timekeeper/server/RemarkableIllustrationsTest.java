@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -108,6 +109,51 @@ class RemarkableIllustrationsTest {
         var changedBook = RemarkableTextEdit.propose(book, note, source, baseline, changed, UUID.randomUUID()).orElseThrow();
         var changedMap = RemarkableText.read(changedBook).bind(note, changed);
         assertThrows(IOException.class, () -> RemarkableIllustrations.verify(changedBook, changedMap, changed, result.figures()));
+    }
+
+    @Test void aMissingPlacementIsDifferentFromAnEmptyPreviewOrAReplacedPage() throws Exception {
+        var source = (TABLE + "\r\n\r\n" + TABLE).getBytes(UTF_8);
+        var original = propose(source);
+        var book = original.notebook();
+        var first = original.figures().getFirst();
+        var copy = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, original.figures()).open();
+        // The PNG is still in the archive and the second table looks exactly like the first.
+        var files = new HashMap<String, byte[]>();
+        for (var name : book.memberNames()) files.put(name, RemarkableReview.bytes(book.member(name)));
+        files.put(book.document() + "/" + first.page() + ".rm", RemarkableNewNotebook.blank(author));
+        var erased = RemarkableNotebook.assemble(files);
+        var decision = RemarkableMerge.compare(note, copy, source, erased, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        assertEquals(RemarkableMerge.Issue.LAYOUT, decision.issue());
+        assertNull(decision.localEdit());
+        assertNull(decision.cloudEdit());
+        var retained = RemarkableCopy.variant(note, source, erased).openVariant();
+        var review = new RemarkableReview(note, copy, retained, source, erased, "\"test\"", false, null);
+        var start = review.page("Plan", "LAYOUT", false, 0, null).body();
+        assertEquals(JsonValues.parse("[{\"page\":1,\"kind\":\"MISSING\"}]"), start.path("graphicChanges"));
+        assertFalse(start.path("canUseCloud").asBoolean());
+        var graphic = review.page("Plan", "LAYOUT", false, 1, "\"test\"").body();
+        assertEquals(start.path("graphicChanges"), graphic.path("graphicChanges"));
+        assertEquals(1, graphic.at("/localLayout/panels").size());
+        assertEquals(0, graphic.at("/cloudLayout/panels").size());
+        assertEquals(1, graphic.at("/originalLayout/panels").size());
+        assertEquals(1, review.page("Plan", "LAYOUT", false, 2, "\"test\"").body().at("/cloudLayout/panels").size());
+        assertArrayEquals(source, copy.source());
+
+        var scene = book.document() + "/" + first.page() + ".rm";
+        files.put(scene, RemarkableReview.bytes(book.member(scene)));
+        files.put(book.pages().get(1).placements().getFirst().member(), RemarkableNotebookTest.image());
+        var changedPicture = new RemarkableReview(note, copy, retained, source,
+                RemarkableNotebook.assemble(files), "\"file\"", true, null);
+        assertEquals("IMAGE", changedPicture.page("Plan", "LAYOUT", true, 0, null).body().at("/graphicChanges/0/kind").asText());
+
+        var annotated = RemarkableNotebookTest.annotate(book, first.page());
+        var ink = new RemarkableReview(note, copy, retained, source, annotated, "\"ink\"", true, null);
+        assertFalse(ink.page("Plan", "LAYOUT", true, 0, null).body().has("graphicChanges"));
+        var other = RemarkableIllustrations.create(note, UUID.randomUUID(), author, parent, "Plan", 123, source);
+        var replaced = new RemarkableReview(note, copy, retained, source, other.notebook(), "\"new\"", true, null);
+        var changed = replaced.page("Plan", "LAYOUT", true, 0, null).body();
+        assertEquals("PAGE", changed.at("/graphicChanges/0/kind").asText());
+        assertEquals("PAGE", changed.at("/graphicChanges/1/kind").asText());
     }
 
     @Test void proseInsertionKeepsEachIdenticalTableAndItsOwnPenMarksOnTheOriginalPage() throws Exception {

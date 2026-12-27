@@ -93,6 +93,7 @@ async function exercise() {
     await page.mouse.move(1,1);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/attachment-' + state + '.png',fullPage:true});
+    await compareRoute(page,issues,data.repaired);
     if (data.repaired) {
       console.log('PASS Desktop cleared just the repaired attachment warning');
       await api.dispose();
@@ -534,6 +535,32 @@ async function verifyDrawing(page,navigation,api,headers) {
   const capture = data.pen ? data.pen + '.png' : data.restored ? 'restored-drawing.png' : 'remarkable-drawing.png';
   await page.screenshot({path:'/evidence/' + capture,fullPage:true});
   console.log('PASS Desktop verified the Markdown bytes, stored PNG and every rendered pixel in ' + capture);
+}
+
+async function compareRoute(page,issues,removed) {
+  stage = 'inspect a changed placement on the restored Route page';
+  const message = removed ? 'The image is missing from this page' : 'The image position, size or crop has changed';
+  await issues.filter({hasText:'Route'}).getByRole('link',{name:/Compare versions/}).press('Enter');
+  const review = page.locator('.remarkable-review');
+  await review.getByRole('button',{name:'Page 2 · ' + message}).press('Enter');
+  const title = review.getByRole('heading',{name:'Page 2 of 2'});
+  await expect(title).toBeFocused();
+  await expect(title).toHaveAccessibleDescription(message);
+  const source = '# Inspection route\nCheck the trail\n\n![Route](Route.png)';
+  await expect(review.locator('.remarkable-text')).toHaveCount(3);
+  expect(await review.locator('.remarkable-text').allTextContents()).toEqual([source,source,source]);
+  const images = review.locator('.remarkable-layout img');
+  await expect(images).toHaveCount(removed ? 2 : 3);
+  await images.evaluateAll(items=>Promise.all(items.map(item=>item.decode())));
+  if (!removed) expect(await images.first().getAttribute('src')).toBe(await images.last().getAttribute('src'));
+  await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
+  await expect(review.getByRole('radio').and(review.locator(':enabled'))).toHaveCount(1);
+  const name = removed ? 'missing' : 'moved';
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/route-' + name + '.png',fullPage:true});
+  await review.getByRole('link',{name:'Back to reMarkable'}).click();
+  console.log('PASS Desktop explained the ' + name + ' placement and preserved the original text');
 }
 
 async function resolveLayout(page,api,headers) {

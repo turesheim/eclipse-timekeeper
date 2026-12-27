@@ -4,6 +4,7 @@ import {icon} from './icons.js';
 
 const message = (key, values) => t('remarkable.' + key, values);
 const options = {LOCAL:'use_local', CLOUD:'use_cloud', MERGE:'combine', BOTH:'keep_both'};
+const graphicChanges = {PAGE:'graphic_page', MISSING:'graphic_missing', IMAGE:'graphic_image', PLACEMENT:'graphic_placement'};
 
 function source(label, value) {
   const group = node('div');
@@ -138,7 +139,25 @@ export async function renderRemarkableReview(view, entryId) {
       panels.append(previews('common_text', displays[0], index));
       if (data.localLayout) panels.append(previews('local_graphic', data.localLayout, index));
       panels.append(previews('cloud_text', displays[1], index));
-      layout.append(navigation, panels, node('p', message('preview_help'), 'hint'));
+      layout.append(navigation);
+      if (data.graphicChanges?.length) {
+        const changes = node('div', undefined, 'd-flex flex-wrap gap-2 mb-2');
+        for (const {page,kind} of data.graphicChanges) {
+          if (!Object.hasOwn(graphicChanges,kind)) continue;
+          const text = message(graphicChanges[kind]);
+          if (page === index) {
+            const summary = node('p', text, 'alert alert-warning mb-0 w-100');
+            summary.id = 'remarkable-graphic-change';
+            title.setAttribute('aria-describedby',summary.id);
+            changes.prepend(summary);
+          } else {
+            changes.append(button(message('graphic_link',{page:page + 1,change:text}),
+              () => void view.run(() => load(page)), 'btn btn-sm btn-outline-secondary text-start'));
+          }
+        }
+        layout.append(changes);
+      }
+      layout.append(panels, node('p', message('preview_help'), 'hint'));
       content.append(layout);
       if (pageOnly) title.focus();
     }

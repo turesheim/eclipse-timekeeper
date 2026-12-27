@@ -9,6 +9,7 @@ import java.awt.Rectangle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.NetworkInterface;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -306,11 +307,13 @@ public final class DesktopWorkerProbe {
                         "Check supplies\nReturn to base\n", "Check supplies\nCheck supplies\n");
                 attachment(store, vault, work, peer, exchange, passes, false);
                 pen(store, vault, work, peer, exchange, other, passes, "pen-added", "pen-moved");
+                routePicture(work, route, peer, exchange, other, passes, false);
                 return;
             }
             if (stage.equals("repair")) {
                 attachment(store, vault, work, peer, exchange, passes, true);
                 pen(store, vault, work, peer, exchange, other, passes, "pen-moved", "pen-erased");
+                routePicture(work, route, peer, exchange, other, passes, true);
                 return;
             }
             if (stage.equals("compatible")) {
@@ -449,6 +452,64 @@ public final class DesktopWorkerProbe {
         var placement = book.pages().get(1).placements().getFirst();
         check(book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(png)), "Wrong repaired PNG");
         System.out.println("PASS repaired PNG published once with the original Markdown and reserved notebook identity");
+    }
+
+    /** Only for the one generated Route image. Keep the PNG even when the peer deletes its placement. */
+    private static byte[] changePlacement(byte[] original, boolean remove) throws IOException {
+        var out = new RemarkableTextEdit.Bytes().append(RemarkableScene.header());
+        RemarkableScene.visit(ByteBuffer.wrap(original.clone()), (tag, body) -> {
+            var record = new RemarkableTextEdit.Bytes();
+            if (tag == 0x0f020200) {
+                for (int field : new int[]{0x1f, 0x2f, 0x3f, 0x4f}) RemarkableScene.id(body, field);
+                check(body.get() == 0x54 && body.getInt(body.position()) == 0, "Expected a live image");
+                if (remove) {
+                    body.limit(body.position() + 4);
+                    body.putInt(1);
+                } else {
+                    body.getInt();
+                    var value = RemarkableScene.nested(body, 0x6c);
+                    check(value.get() == 7, "Expected an image item");
+                    RemarkableScene.nested(value, 0x1c);
+                    RemarkableScene.id(value, 0x2f);
+                    var quad = RemarkableScene.nested(value, 0x3c);
+                    check(RemarkableScene.count(quad) == 16, "Expected image corners");
+                    for (int y = quad.position() + 4; y < quad.limit(); y += 16)
+                        quad.putFloat(y, quad.getFloat(y) + 72);
+                }
+            }
+            out.record(tag, record.append(RemarkableReview.bytes(body.rewind())));
+        });
+        return out.array();
+    }
+
+    private static void routePicture(RemarkableWork work, UUID route, RemarkableCloud peer,
+            CloudProbe.Writer exchange, CloudProbe.Writer other, Runnable passes, boolean remove) throws Exception {
+        var held = work.plan(OWNER).known().get(route);
+        var before = RemarkableLibrary.open(peer);
+        var id = held.remote();
+        var book = before.download(id, before.metadata(id).revision());
+        var page = book.pages().get(1);
+        var scene = id + "/" + page.id() + ".rm";
+        var prior = RemarkableReview.bytes(book.member(scene));
+        int sent = exchange.uploads, roots = exchange.mutations;
+        other.fixturePage(before, id, scene, prior, changePlacement(prior, remove));
+        var observed = RemarkableLibrary.open(peer);
+        var next = observed.download(id, observed.metadata(id).revision());
+        check(next.pages().get(1).placements().size() == (remove ? 0 : 1)
+                && next.memberNames().equals(book.memberNames()), "Wrong image inventory");
+        for (var name : book.memberNames())
+            if (!name.equals(scene)) check(book.member(name).equals(next.member(name)), "Changed another member");
+        if (!remove) {
+            check(!next.pages().equals(book.pages()) && RemarkablePreview.render(next, page.id()).getFirst().png()
+                    .equals(RemarkablePreview.render(book, page.id()).getFirst().png()), "Expected identical crops after move");
+        }
+        passes.run();
+        var current = work.plan(OWNER).known().get(route);
+        check(current.conflict() && held.revision().equals(current.revision()) && !current.pending()
+                && observed.root().generation() == before.root().generation() + 1
+                && observed.root().equals(peer.root()) && sent == exchange.uploads && roots == exchange.mutations,
+                "Replaced a held graphic or replayed a peer edit");
+        System.out.println("PASS peer " + (remove ? "removed" : "moved") + " the Route placement, retained native PNG");
     }
 
     /** A peer changes just the synthetic drawing across three separate worker and server restarts. */
