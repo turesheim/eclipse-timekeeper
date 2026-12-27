@@ -28,7 +28,7 @@ Importing several versions could overwrite or duplicate the notebook.
 | Starting archive | What to inspect | Reference edits |
 | --- | --- | --- |
 | `mixed/original.rmdoc` | Typed Norwegian prose, emoji, a checkbox, a code block, a pen stroke and two images on one page | Change `Første` to `Midtre`, then `Midtre` to `Tredje`. |
-| `figures.rmdoc` | Typed text on page 1, the table on page 2 and the flowchart on page 3 | Change `Field notes` to `Field plans`, then `Field plans` to `Field tests`. Insert `Bring the map` directly below the heading. |
+| `figures.rmdoc` | Typed text on page 1, the table on page 2 and the flowchart on page 3 | Change `Field notes` to `Field plans`, then `Field plans` to `Field tests`. Insert `Bring the map` directly below the heading. Finally delete just that paragraph, including its line break. |
 
 The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
@@ -59,10 +59,20 @@ python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
   "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc"
 ```
 
-For the three-page notebook use `--source "$kit/source.md"` and
-`--expect "$kit/inserted.md"` with that notebook's own baseline, two
-heading edits and final insertion export in order. PASS means the
-checked data agreed. REVIEW means another native change needs inspection.
+For the three-page notebook, use a separate directory for its own baseline
+and four edits. Keep both the insertion and the deletion. The final typed
+text matches the second heading edit, but the notebook must also record
+the deletion. An older export with the same visible text cannot prove that.
+
+```sh
+observed=/path/to/figure-observations
+python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
+  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc" \
+  "$observed/inserted.rmdoc" "$observed/removed.rmdoc"
+```
+
+PASS means the checked data agreed. REVIEW means another native change needs inspection.
 BLOCKED means the inputs or expected result could not be verified.
 Preserve every original in all three cases.
 

@@ -231,7 +231,7 @@ python3.13 -B scripts/remarkable/provision_rig.py \
   --offline /path/to/downloads --exports /path/to/exports
 ```
 
-Each run assigns fresh notebook and page IDs. The set contains seven
+Each run assigns fresh notebook and page IDs. The set contains eight
 native archives, their exact typed Markdown, two server previews, two
 private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
@@ -239,11 +239,12 @@ on a disposable tablet. Keep the other versions for local comparisons.
 
 The clean rehearsal checks a literal Markdown page, table and flowchart.
 It edits the heading twice, inserts a paragraph above the graphics and
-reads each archive independently. A further local check removes the
-inserted paragraph and verifies the original anchors and both graphics.
-The previous export without an explicit deletion record must be rejected
-even though the visible text agrees. The extra deletion case stays
-outside the seven reference archives.
+removes that paragraph. An independent reader checks each version. The
+packaged reader follows all five versions in order. The last archive,
+`removed.rmdoc`, must match `second-edit.md` and the original graphic map.
+Substituting `second-edit.rmdoc` for it must fail because the older export
+has no record of the deletion.
+
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
 
@@ -251,8 +252,9 @@ from [the individual stages](#run-individual-stages).
 kit="$work/exports"
 "$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" --output "$kit"
 python3.13 -B "$tools/check_exports.py" --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/inserted.md" \
-  "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc" "$kit/inserted.rmdoc"
+  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc" \
+  "$kit/inserted.rmdoc" "$kit/removed.rmdoc"
 ```
 
 For a real device check keep two to sixteen untouched browser exports of

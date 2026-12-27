@@ -77,13 +77,13 @@ def check_sequence(classes, directory, scratch):
         figure['last'] += 1
     if shifted != json.loads((directory / 'inserted-mapping.json').read_bytes()):
         raise ValueError('Insertion changed an anchor, image or placement')
-    if compare(classes, [*exports, directory / 'inserted.rmdoc'], source, directory / 'inserted.md') != 0:
+    inserted = [*exports, directory / 'inserted.rmdoc']
+    if compare(classes, inserted, source, directory / 'inserted.md') != 0:
         raise ValueError('Could not verify the insertion above both graphics')
     check(directory, 'removed.rmdoc', 'second-edit.md')
-    if compare(classes, [directory / 'inserted.rmdoc', directory / 'removed.rmdoc'],
-               directory / 'inserted.md', expected) != 0:
+    if compare(classes, [*inserted, directory / 'removed.rmdoc'], source, expected) != 0:
         raise ValueError('Could not verify the explicit deletion above both graphics')
-    if compare(classes, [directory / 'inserted.rmdoc', exports[-1]], directory / 'inserted.md', expected, quiet=True) != 1:
+    if compare(classes, [*inserted, exports[-1]], source, expected, quiet=True) != 1:
         raise ValueError('Accepted a stale notebook without a deletion record')
     if compare(classes, exports, source, source, quiet=True) != 1:
         raise ValueError('Accepted the wrong final Markdown')
