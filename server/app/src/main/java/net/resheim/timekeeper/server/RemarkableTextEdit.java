@@ -22,6 +22,7 @@ import net.resheim.timekeeper.server.RemarkableSource.Anchor;
 import net.resheim.timekeeper.server.RemarkableSource.Baseline;
 import net.resheim.timekeeper.server.RemarkableSource.Conflict;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
+import net.resheim.timekeeper.server.RemarkableSource.Line;
 
 /** Offline v6 proposals. A successful readback does not establish safe layout or authorize publication. */
 final class RemarkableTextEdit {
@@ -57,20 +58,10 @@ final class RemarkableTextEdit {
         int at = grows ? RemarkableSource.localInsertion(note, before, after)
                 : added < 0 ? RemarkableSource.localDeletion(note, before, after) : -1;
         boolean append = at == before.size();
-        UUID changed = at >= 0 ? before.get(at - 1).anchor().page() : null;
-        int changes = 0;
+        UUID changed = at >= 0 ? before.get(at - 1).anchor().page() : editedPage(note, before, after);
         if (append && !book.pages().getLast().id().equals(changed))
             throw new Conflict(note, "ambiguous append");
-        for (int i = 0; added == 0 && i < before.size(); i++) {
-            if (before.get(i).text().equals(after.get(i))) continue;
-            if (changed != null && !changed.equals(before.get(i).anchor().page()))
-                throw new Conflict(note, "ambiguous paragraph mapping");
-            changed = before.get(i).anchor().page();
-            changes++;
-        }
         if (changed == null) return Optional.empty();
-        if (changes > 1 && !onlyTaskMarkers(RemarkableSource.literalBody(note, original), body))
-            throw new Conflict(note, "ambiguous paragraph mapping");
         try {
             require(operation != null);
             var anchors = new ArrayList<Anchor>();
@@ -99,6 +90,27 @@ final class RemarkableTextEdit {
         } catch (BufferUnderflowException | IllegalArgumentException | IOException failure) {
             throw new Conflict(note, "unsupported native text edit");
         }
+    }
+
+    /** Resolve same-length paragraph lists against the original anchors before accepting an outbound edit. */
+    static UUID editedPage(Identity note, List<Line> before, List<String> after) {
+        if (before.size() != after.size()) throw new Conflict(note, "different paragraph counts");
+        UUID changed = null;
+        int changes = 0;
+        for (int i = 0; i < before.size(); i++) {
+            var line = before.get(i);
+            if (line.text().equals(after.get(i))) continue;
+            if (changed != null && !changed.equals(line.anchor().page()))
+                throw new Conflict(note, "ambiguous paragraph mapping");
+            changed = line.anchor().page();
+            changes++;
+        }
+        if (changes > 1) {
+            String original = String.join("\n", before.stream().map(Line::text).toList());
+            if (!onlyTaskMarkers(original, String.join("\n", after)))
+                throw new Conflict(note, "ambiguous paragraph mapping");
+        }
+        return changed;
     }
 
     /** A coalesced task update may touch several lines. Never infer a reorder from matching list syntax. */

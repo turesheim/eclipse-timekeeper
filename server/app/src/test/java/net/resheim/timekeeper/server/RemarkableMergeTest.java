@@ -86,6 +86,29 @@ class RemarkableMergeTest {
         assertArrayEquals(INITIAL, RemarkableText.read(book).initialSource(note).orElseThrow());
     }
 
+    @Test void matchingOnePartOfALocalSwapCannotTurnItIntoASingleLineEdit() throws Exception {
+        var swapped = "- [ ] Read [[Øya]]\r\nSame\r\nSame\r\n".getBytes(UTF_8);
+        var peer = edit(BODY.replaceFirst("Same", "- [ ] Read [[Øya]]"));
+        noWrites(merge(swapped, peer), Issue.STRUCTURE);
+        noWrites(merge(swapped, edit(BODY.replace("- [ ] Read [[Øya]]", "Same"))), Issue.STRUCTURE);
+    }
+
+    @Test void aMatchingPeerEditCannotHideASplitAndJoinAcrossTwoLines() throws Exception {
+        var split = BODY.replace("Same\n- ", "Sa\nme- ").getBytes(UTF_8);
+        noWrites(merge(split, edit(BODY.replaceFirst("Same", "Sa"))), Issue.STRUCTURE);
+    }
+
+    @Test void aMatchingPeerToggleCannotDisambiguateRepeatedTaskLabels() throws Exception {
+        var source = "- [ ] Same\n- [x] Same".getBytes(UTF_8);
+        var first = RemarkableNewNotebook.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Work", 1, source);
+        var map = RemarkableText.read(first).bind(note, source);
+        var peer = RemarkableTextEdit.propose(first, note, source, map,
+                "- [x] Same\n- [x] Same".getBytes(UTF_8), UUID.randomUUID()).orElseThrow();
+        var local = "- [x] Same\n- [ ] Same".getBytes(UTF_8);
+        noWrites(compare(note, source, first, map, local, peer, UUID.randomUUID()), Issue.STRUCTURE);
+    }
+
     @Test void identicalAppendsConvergeAndCompetingAppendsDoNotInventAnOrder() throws Exception {
         String append = BODY + "\nOne";
         var remote = edit(append);
@@ -139,6 +162,28 @@ class RemarkableMergeTest {
         var local = BODY.replace("- [ ]", "Renamed\n- [ ]");
         var peer = edit(BODY.replaceFirst("Same", "Renamed"));
         noWrites(merge(local.getBytes(UTF_8), peer), Issue.STRUCTURE);
+    }
+
+    @Test void repeatedEndCannotChooseWhichCopyGetsTheConcurrentTabletEdit() throws Exception {
+        var peer = edit(BODY.replace("\nSame\n", "\nPeer\n"));
+        noWrites(merge((BODY + "Same\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        noWrites(merge((BODY + "More\nSame\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        // The new text can also become a duplicate only after applying the peer change.
+        noWrites(merge((BODY + "Peer\n").getBytes(UTF_8), peer), Issue.STRUCTURE);
+        noWrites(merge((BODY + "\n").getBytes(UTF_8), edit(BODY + "Peer")), Issue.STRUCTURE);
+        assertArrayEquals(INITIAL, RemarkableText.read(book).initialSource(note).orElseThrow());
+    }
+
+    @Test void anIndependentEditBeforeARepeatedEndStillConverges() throws Exception {
+        var peer = edit(BODY.replaceFirst("Same", "Start"));
+        String local = (BODY + "Same\n").replace("\n", "\r\n");
+        var result = merge(local.getBytes(UTF_8), peer);
+        assertEquals(Issue.NONE, result.issue());
+        byte[] expected = local.replaceFirst("Same", "Start").getBytes(UTF_8);
+        assertArrayEquals(expected, result.localEdit());
+        var changed = result.cloudEdit();
+        var map = RemarkableText.read(changed).bind(note, expected);
+        noWrites(compare(note, expected, changed, map, expected, changed, UUID.randomUUID()), Issue.NONE);
     }
 
     @Test void aWholeInteriorParagraphNeedsAnExplicitNativeDeletionAndRetainsBothNeighbours() throws Exception {
@@ -257,6 +302,12 @@ class RemarkableMergeTest {
         String toggled = body.replace("[ ]", "[x]").replace("[X]", "[ ]");
         var local = (header + toggled).getBytes(UTF_8);
         var operation = UUID.randomUUID();
+        var partial = RemarkableTextEdit.propose(first, note, source, map,
+                (header + body.replace("[ ] Start", "[x] Start")).getBytes(UTF_8), UUID.randomUUID()).orElseThrow();
+        var remaining = compare(note, source, first, map, local, partial, operation);
+        assertEquals(Issue.NONE, remaining.issue());
+        assertNull(remaining.localEdit());
+        RemarkableText.read(remaining.cloudEdit()).bind(note, local);
         var result = compare(note, source, first, map, local, peer, operation);
         assertEquals(Issue.NONE, result.issue());
         var merged = (header + toggled.replace("Work", "Tasks")).getBytes(UTF_8);

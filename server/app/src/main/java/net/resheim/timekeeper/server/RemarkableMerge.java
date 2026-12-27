@@ -122,6 +122,14 @@ final class RemarkableMerge {
                 }
                 // Patch against the current source so local BOM, frontmatter and line endings win.
                 if (localAdded > 0) {
+                    if (localAt == prior.size()) {
+                        // An apparent append can also be an insertion before a repeated ending.
+                        // Never choose which copy gets a peer edit, even if the edit creates the repeat.
+                        int start = Math.min(RemarkableSource.suffixStart(prior, ours),
+                                RemarkableSource.suffixStart(theirs, ours));
+                        if (!prior.subList(start, localAt).equals(theirs.subList(start, localAt)))
+                            return review(Issue.STRUCTURE);
+                    }
                     merged = RemarkableSource.patchAroundInsertion(note, local, combined, localAt, localAdded);
                     // A peer edit must not make a different gap appear to be the local insertion.
                     if (!prior.equals(theirs) && RemarkableSource.localInsertion(note, theirs,
@@ -133,7 +141,11 @@ final class RemarkableMerge {
                 }
             }
             var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation);
-            if (candidate.isPresent() && touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
+            if (candidate.isPresent()) {
+                // A peer can match one part of a local swap, making the remaining change look like a single edit.
+                if (localAdded == 0 && !prior.equals(theirs)) RemarkableTextEdit.editedPage(note, prior, ours);
+                if (touchesGraphics(retained, remote, candidate.get())) return review(Issue.LAYOUT);
+            }
             var inbound = Arrays.equals(merged, local) ? null : merged;
             boolean remember = !Arrays.equals(merged, original) || !sameMembers(retained, remote);
             return new Result(Issue.NONE, inbound, candidate.orElse(null), remember);
