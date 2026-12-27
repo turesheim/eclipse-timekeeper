@@ -2,6 +2,7 @@ import {button, field, link, node, section} from './account-ui.js';
 import {dateTimeFormat, numberFormat} from './formatters.js';
 import {getLocale, t} from './i18n.js';
 import {icon} from './icons.js';
+import {renderRemarkableSelection} from './remarkable-selection.js';
 
 const route = '/remarkable';
 const pairingPage = 'https://my.remarkable.com/device/desktop/connect';
@@ -13,6 +14,8 @@ const failures = {
 };
 
 export async function renderRemarkable(view) {
+  const scope = /^#account\/remarkable\/selection(?:\/([a-f0-9-]{36}))?$/.exec(location.hash);
+  if (scope) return renderRemarkableSelection(view, scope[1]);
   const card = section(view, t('remarkable.title'));
   card.classList.add('remarkable-connection');
   const header = card.querySelector('h2');
@@ -118,6 +121,7 @@ export async function renderRemarkable(view) {
   function show(result, message, failed = false) {
     clear();
     code = pairing = null;
+    if (message) document.dispatchEvent(new Event('timekeeper:remarkable-connection'));
     current = result;
     const state = result.data;
     content.replaceChildren();
@@ -146,6 +150,11 @@ export async function renderRemarkable(view) {
       const when = dateTimeFormat(getLocale(), {timeZone,dateStyle:'medium',timeStyle:'short'}).format(new Date(state.lastCheck));
       const total = numberFormat(getLocale()).format(state.itemCount);
       content.append(node('p', t('remarkable.last', {when, total}), 'mt-3 mb-0'));
+    }
+    if (state.available && state.paired && !state.reconnect && !state.busy) {
+      const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-primary mt-3');
+      choose.prepend(icon('folder'), ' ');
+      content.append(choose);
     }
     if (!view.canWrite) return;
     const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');
