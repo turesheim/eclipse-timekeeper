@@ -52,12 +52,16 @@ final class VaultIndex {
         return write(ENTRY,entryId,entry);
     }
     ObjectNode create(VaultPath target,Kind kind,String sourceType,UUID sourceId,String sourceKey){
+        return create(target,kind,sourceType,sourceId,sourceKey,null);
+    }
+    ObjectNode create(VaultPath target,Kind kind,String sourceType,UUID sourceId,String sourceKey,UUID reserved){
         if(target.isRoot())throw ApiFailure.conflict();
+        if(reserved!=null&&store.find(ENTRY,reserved).isPresent())throw ApiFailure.conflict();
         var existing=at(target,true);
         if(existing!=null&&!existing.path("deleted").asBoolean())throw ApiFailure.conflict();
         var parent=at(target.parent(),false);if(parent==null||!parent.path("kind").asText().equals(Kind.FOLDER.name()))throw ApiFailure.conflict();
         target=path(parent).resolve(target.name());
-        UUID entryId=UUID.randomUUID();
+        UUID entryId=reserved==null?UUID.randomUUID():reserved;
         if(sourceType!=null&&sourceId!=null&&referenced(sourceType,sourceId)!=null)throw ApiFailure.conflict();
         var value=object().put("path",target.value()).put("kind",kind.name()).put("parentId",id(parent).toString()).put("deleted",false)
                 .put("createdAt",store.now().toString()).put("createdAtSource","ADDED").put("modifiedAt",store.now().toString());

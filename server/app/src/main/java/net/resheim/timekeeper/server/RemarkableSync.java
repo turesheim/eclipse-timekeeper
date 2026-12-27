@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
@@ -174,6 +175,48 @@ final class RemarkableSync {
             return publish(lease, proposal, RemarkableCopy.prepare(lease.note(), source, book), Location.same(desired));
         }
 
+        /** A destination may occur later in local sort order. Accept only its fully confirmed ancestor chain. */
+        private Map<UUID, UUID> destinations() {
+            var mapped = new HashMap<>(folders);
+            for (var item : inventory.items()) {
+                if (!item.folder() || mapped.containsKey(item.local())) continue;
+                UUID parent = mapped.get(item.parent());
+                var known = inventory.known().get(item.local());
+                if (parent != null && known != null && known.current(item, revision(known.remote()), new Place(parent, item.title())))
+                    mapped.put(item.local(), known.remote());
+            }
+            return mapped;
+        }
+
+        private record Routing(Location location, UUID inbound, RemarkableMove outbound) {}
+
+        private Routing route(Location previous, Place desired, Place observed) {
+            if (previous == null) return null;
+            if (desired.equals(observed)) return new Routing(Location.same(desired), null, null);
+            boolean local = !desired.equals(previous.local());
+            boolean remote = !observed.equals(previous.remote());
+            if (!local && !remote) return new Routing(previous, null, null);
+            if (local && remote || desired.parent() == null || observed.parent() == null) return null;
+            var mapped = destinations();
+            if (!mapped.containsValue(observed.parent()) || !mapped.containsValue(desired.parent())) return null;
+            if (local) {
+                // A disambiguating local suffix does not rename the tablet notebook on a parent-only move.
+                var title = desired.title().equals(previous.local().title()) ? observed.title() : desired.title();
+                var move = new RemarkableMove(mapped.get(VaultIndex.ROOT), Set.copyOf(mapped.values()),
+                        desired.parent(), title, System.currentTimeMillis());
+                return new Routing(new Location(desired, new Place(desired.parent(), title)), null, move);
+            }
+            var destination = mapped.entrySet().stream().filter(item -> item.getValue().equals(observed.parent()))
+                    .map(Map.Entry::getKey).findFirst().orElseThrow();
+            return new Routing(new Location(desired, observed), destination, null);
+        }
+
+        private RemarkableWork.Moved apply(Lease lease, Routing route) {
+            if (route.inbound() == null) return new RemarkableWork.Moved(lease, route.location());
+            library.checkCurrent();
+            return work.relocate(lease, route.inbound(), route.location().remote());
+        }
+
         private Action update(Lease lease, Known known, Place desired) throws IOException {
             var document = lease.note().notebook();
             if (revision(document) == null) return review(lease, "MISSING", null);
@@ -181,14 +224,18 @@ final class RemarkableSync {
             if (metadata.deleted() || "trash".equals(metadata.parent())) return review(lease, "DELETE_REVIEW", null);
             if (!(lease.folder() ? "CollectionType" : "DocumentType").equals(metadata.type()))
                 return review(lease, "UNSUPPORTED", null);
-            var location = known.location();
-            if (location == null || !desired.equals(location.local())
-                    || !metadata.name().equals(location.remote().title())
-                    || !metadata.parent().equals(java.util.Objects.toString(location.remote().parent(), "")))
-                return review(lease, "MOVED", null);
+            var route = route(known.location(), desired, Place.of(metadata));
+            if (route == null) return review(lease, "MOVED", null);
             if (lease.folder()) {
+                if (route.outbound() != null) {
+                    var ready = work.merged(lease, metadata.revision(), null);
+                    var rename = move(library, ready.target(library.root()), route.outbound())
+                            .orElseThrow(() -> new Failure(Problem.STALE));
+                    return publish(ready, rename, null, route.location());
+                }
                 library.checkCurrent();
-                work.acknowledgeFolder(lease, metadata.revision(), location);
+                var moved = apply(lease, route);
+                work.acknowledgeFolder(moved.lease(), metadata.revision(), moved.location());
                 finished = true;
                 return Action.ACCEPTED;
             }
@@ -203,20 +250,29 @@ final class RemarkableSync {
 
             byte[] inbound = merge.localEdit();
             byte[] common = inbound == null ? local : inbound;
-            if (merge.cloudEdit() == null) {
+            if (merge.cloudEdit() == null && route.outbound() == null) {
                 var next = RemarkableCopy.prepare(lease.note(), common, remote);
                 library.checkCurrent();
-                work.accept(lease, metadata.revision(), next, inbound, location);
+                var moved = apply(lease, route);
+                work.accept(moved.lease(), metadata.revision(), next, inbound, moved.location());
                 finished = true;
                 return Action.ACCEPTED;
             }
 
-            var candidate = RemarkableCopy.prepare(lease.note(), common, merge.cloudEdit());
             library.checkCurrent();
-            var ready = work.merged(lease, metadata.revision(), inbound);
-            var proposal = notebook(library, ready.target(library.root()), merge.cloudEdit())
-                    .orElseThrow(() -> new Failure(Problem.UNSAFE));
-            return publish(ready, proposal, candidate, location);
+            var moved = apply(lease, route);
+            var ready = work.merged(moved.lease(), metadata.revision(), inbound);
+            var next = merge.cloudEdit() == null ? remote : merge.cloudEdit();
+            RemarkablePublication proposal;
+            if (route.outbound() != null) {
+                var renamed = relocate(library, ready.target(library.root()), next, route.outbound());
+                proposal = renamed.plan();
+                next = renamed.notebook();
+            } else {
+                proposal = notebook(library, ready.target(library.root()), next)
+                        .orElseThrow(() -> new Failure(Problem.UNSAFE));
+            }
+            return publish(ready, proposal, RemarkableCopy.prepare(lease.note(), common, next), moved.location());
         }
     }
 }

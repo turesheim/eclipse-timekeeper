@@ -69,6 +69,16 @@ final class RemarkableNotebook {
     RemarkableNotebook replacePage(UUID page, byte[] replacement) throws IOException {
         String target = document + "/" + page + ".rm";
         require(pages.stream().anyMatch(p -> p.id().equals(page)) && replacement.length <= 32 * MIB);
+        return replace(target, replacement);
+    }
+
+    RemarkableNotebook replaceMetadata(byte[] replacement) throws IOException {
+        String target = document + ".metadata";
+        require(members.containsKey(target) && replacement.length <= 2 * MIB);
+        return replace(target, replacement);
+    }
+
+    private RemarkableNotebook replace(String target, byte[] replacement) throws IOException {
         var candidate = new HashMap<>(members);
         candidate.put(target, replacement);
         var result = assemble(candidate);

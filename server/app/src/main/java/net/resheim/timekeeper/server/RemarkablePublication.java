@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static net.resheim.timekeeper.server.RemarkableCloud.*;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -103,6 +104,27 @@ final class RemarkablePublication {
 
     /** The codec supplies a verified proposal. Refuse to omit or replace any other member of an existing notebook. */
     static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target, RemarkableNotebook proposal) {
+        return notebook(base, target, proposal, null);
+    }
+
+    record Relocated(RemarkableNotebook notebook, RemarkablePublication plan) {}
+
+    /** Publish the name and any independent text patch under a single pinned root. */
+    static Relocated relocate(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
+            RemarkableMove move) throws IOException {
+        checkTarget(base, target);
+        if (target.revision == null || !target.item.equals(proposal.document())) throw new Failure(Problem.UNSAFE);
+        var entry = base.files(target.item, true).get(target.item + ".metadata");
+        var original = base.read(entry, 2 * MIB);
+        if (!proposal.member(entry.name()).equals(java.nio.ByteBuffer.wrap(original))) throw new Failure(Problem.STALE);
+        var changed = move.apply(base, target.item, original);
+        var updated = proposal.replaceMetadata(changed);
+        var plan = notebook(base, target, updated, changed).orElseThrow(() -> new Failure(Problem.STALE));
+        return new Relocated(updated, plan);
+    }
+
+    private static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target,
+            RemarkableNotebook proposal, byte[] verifiedMove) {
         checkTarget(base, target);
         if (!proposal.document().equals(target.item)) throw new Failure(Problem.UNSAFE);
         var prior = target.revision == null ? Map.<String, Entry>of() : base.files(target.item, true);
@@ -132,7 +154,8 @@ final class RemarkablePublication {
             if (target.revision != null) {
                 var previous = prior.get(name);
                 if (previous.hash().equals(JournalMarkdown.hash(bytes)) && previous.size() == bytes.length) continue;
-                if (!name.endsWith(".rm")) throw new Failure(Problem.UNSAFE);
+                if (!name.endsWith(".rm") && !(name.equals(target.item + ".metadata")
+                        && java.util.Arrays.equals(bytes, verifiedMove))) throw new Failure(Problem.UNSAFE);
             }
             changes.put(name, bytes);
         }

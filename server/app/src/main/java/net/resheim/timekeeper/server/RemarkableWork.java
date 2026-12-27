@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.resheim.timekeeper.server.RemarkableCloud.Device;
 import net.resheim.timekeeper.server.RemarkableCloud.Root;
 import net.resheim.timekeeper.server.RemarkableInventory.Location;
+import net.resheim.timekeeper.server.RemarkableInventory.Place;
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
 
@@ -162,7 +163,7 @@ final class RemarkableWork {
 
     /** Preserve a clean merge locally before attempting its conditional publication. */
     Lease merged(Lease lease, String observedRevision, byte[] merged) {
-        if (lease.pending != null || lease.revision == null || lease.folder) throw stale();
+        if (lease.pending != null || lease.revision == null || lease.folder && merged != null) throw stale();
         RemarkableCloud.digest(observedRevision);
         return checked(lease, true, current -> {
             if (current.state.has("receipt") || current.state.has("variant")) throw stale();
@@ -172,7 +173,44 @@ final class RemarkableWork {
                 entry = vault.put(VaultCollection.path(entry), vault.tag(entry), false, merged);
             }
             return new Lease(lease.note, lease.account, lease.job, lease.token, etag(entry), observedRevision,
-                    false, true, null, null);
+                    lease.folder, true, null, null);
+        });
+    }
+
+    record Moved(Lease lease, Location location) {}
+
+    /** Let the vault validate bindings and paths, including every descendant of a moved directory. */
+    Moved relocate(Lease lease, UUID destination, Place observed) {
+        if (lease.pending != null || lease.revision == null || lease.note.entry().equals(VaultIndex.ROOT)) throw stale();
+        return checked(lease, true, current -> {
+            if (current.state.has("receipt") || current.state.has("variant")) throw stale();
+            var index = new VaultIndex(store);
+            var vault = new VaultCollection(store, limits);
+            var scope = new RemarkableSelection(store, limits, new RemarkableConnections(store, key).workerBinding());
+            var directory = index.get(destination);
+            if (!VaultCollection.folder(directory) || !scope.activeForWork(directory)) throw stale();
+            var parent = new RemarkableState(store, TYPE, key(lease.account, scope.collection(), destination)).read();
+            if (!observed.parent().toString().equals(parent.path("document").textValue())
+                    || !parent.hasNonNull("revision") || parent.has("receipt") || parent.has("problem"))
+                throw stale();
+            var subtree = index.subtree(lease.note.entry());
+            // Refuse to move unselected siblings, assets or an excluded subtree along with a folder.
+            if (!subtree.stream().allMatch(scope::active)) throw ApiFailure.conflict();
+            var prior = VaultCollection.path(current.entry);
+            var path = VaultCollection.path(directory);
+            if (destination.equals(VaultIndex.ROOT)) {
+                // A single selected note can live in a private, unselected local directory.
+                var previous = MAPPER.convertValue(current.state.get("location"), Location.class);
+                if (previous != null && observed.parent().equals(previous.remote().parent())) path = prior.parent();
+            }
+            var target = RemarkableNames.destination(index, vault, path, observed.title(), lease.folder,
+                    lease.note.notebook(), lease.note.entry());
+            var moved = vault.move(current.entry, target, vault.tag(current.entry));
+            for (var member : subtree) if (!scope.active(index.get(VaultCollection.id(member)))) throw ApiFailure.conflict();
+            var name = lease.folder ? target.name() : NoteTitles.filenameTitle(target.name());
+            var updated = new Lease(lease.note, lease.account, lease.job, lease.token, etag(moved), lease.revision,
+                    lease.folder, true, null, null);
+            return new Moved(updated, new Location(new Place(observed.parent(), name), observed));
         });
     }
 
