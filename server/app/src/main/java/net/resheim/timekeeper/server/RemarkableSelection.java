@@ -1,0 +1,168 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.JsonValues.*;
+import static net.resheim.timekeeper.server.VaultCollection.*;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/** A stable selection for one owner, vault collection and verified cloud account. No network or content reads. */
+final class RemarkableSelection {
+    static final String SCOPE = "RM_SCOPE";
+    private static final Set<String> KINDS = Set.of("FOLDER", "MARKDOWN", "DAY", "WEEK", "EVENT");
+    private final ServerStore store;
+    private final VaultLimits limits;
+    private final VaultIndex index;
+    private final RemarkableConnections.Binding binding;
+    private final RemarkableState row;
+    private final String collection;
+    private final String snapshot;
+    private final VaultPath assets;
+    private final ObjectNode state;
+    private Rules rules;
+
+    record Rules(Set<UUID> included, Set<UUID> excluded, boolean paused) {
+        Rules {
+            included = Set.copyOf(included);
+            excluded = Set.copyOf(excluded);
+            if (!Collections.disjoint(included, excluded)) throw ApiFailure.validation();
+        }
+
+        private static Set<UUID> ids(JsonNode array) {
+            var result = new HashSet<UUID>();
+            for (JsonNode value : array)
+                if (!result.add(ContractInputs.pathId(value.asText()))) throw ApiFailure.validation();
+            return result;
+        }
+
+        static Rules read(JsonNode input) {
+            return new Rules(ids(input.path("included")), ids(input.path("excluded")), input.path("paused").asBoolean());
+        }
+
+        void write(ObjectNode target) {
+            var include = target.putArray("included");
+            new TreeSet<>(included).forEach(id -> include.add(id.toString()));
+            var exclude = target.putArray("excluded");
+            new TreeSet<>(excluded).forEach(id -> exclude.add(id.toString()));
+            target.put("paused", paused);
+        }
+
+        boolean selected(UUID id, boolean inherited) {
+            return !excluded.contains(id) && (included.contains(id) || inherited);
+        }
+    }
+
+    RemarkableSelection(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding) {
+        this.store = store;
+        this.limits = limits;
+        this.binding = binding;
+        this.index = new VaultIndex(store);
+        new VaultCatalog(store, limits).initialize();
+        var vault = new VaultState(store, limits).get();
+        collection = vault.path("collectionId").textValue();
+        snapshot = etag(vault);
+        assets = new VaultPath(new VaultSettings(store).get().path("assetsFolder").textValue());
+        row = new RemarkableState(store, SCOPE, ImportLedger.identifier("remarkable-scope", binding.account(), collection));
+        state = row.read();
+        if (state.path("version").asLong() > 0 && (!binding.account().equals(state.path("account").textValue())
+                || !collection.equals(state.path("collection").textValue()))) throw ApiFailure.conflict();
+        rules = Rules.read(state);
+    }
+
+    private String tag() {
+        return etag(object().put("owner", store.owner()).put("connection", binding.generation())
+                .put("restore", store.restoreGeneration()).put("scope", etag(state))
+                .put("snapshot", snapshot).put("assets", assets.value()));
+    }
+
+    private boolean eligible(JsonNode entry) {
+        if (entry == null || entry.path("deleted").asBoolean() || !KINDS.contains(entry.path("kind").asText()))
+            return false;
+        var path = path(entry);
+        return !path.isRoot() && !VaultSettings.configurationPath(path) && !path.beneath(assets);
+    }
+
+    private ObjectNode entry(UUID id) {
+        var entry = store.find(VaultIndex.ENTRY, id).orElse(null);
+        if (!eligible(entry)) throw ApiFailure.notFound();
+        return (ObjectNode) entry;
+    }
+
+    /** The closest explicit rule wins. Walk by identity, never by title or string prefix. */
+    private List<ObjectNode> trail(UUID directory) {
+        var parents = new ArrayList<ObjectNode>();
+        while (!directory.equals(VaultIndex.ROOT)) {
+            var ancestor = entry(directory);
+            if (!folder(ancestor)) throw ApiFailure.notFound();
+            if (parents.size() >= VaultPath.MAX_DEPTH) throw ApiFailure.conflict();
+            parents.add(ancestor);
+            directory = uuid(ancestor.path("parentId"));
+        }
+        Collections.reverse(parents);
+        return parents;
+    }
+
+    boolean selected(JsonNode entry) {
+        if (!eligible(entry)) return false;
+        boolean selected = false;
+        for (var parent : trail(uuid(entry.path("parentId")))) selected = rules.selected(id(parent), selected);
+        return rules.selected(id(entry), selected);
+    }
+
+    private ObjectNode describe(JsonNode entry, boolean inherited) {
+        return object().put("id", id(entry).toString()).put("name", path(entry).name())
+                .put("kind", entry.path("kind").textValue()).put("inherited", inherited)
+                .put("selected", rules.selected(id(entry), inherited));
+    }
+
+    ApiReplies page(String match, UUID parent, UUID focus, int offset, int limit) {
+        if (focus != null && (parent != null || offset != 0)) throw ApiFailure.validation();
+        String current = tag();
+        if (offset > 0 || match != null) RemarkableState.match(current, match);
+        var result = object().put("automaticWrites", false);
+        rules.write(result);
+        var ancestors = result.putArray("ancestors");
+        var items = result.putArray("items");
+        var leaf = focus == null ? null : entry(focus);
+        UUID directory = leaf != null ? uuid(leaf.path("parentId")) : parent == null ? VaultIndex.ROOT : parent;
+        boolean inherited = false;
+        for (var ancestor : trail(directory)) {
+            ancestors.add(describe(ancestor, inherited));
+            inherited = rules.selected(id(ancestor), inherited);
+        }
+        if (leaf != null) {
+            items.add(describe(leaf, inherited));
+        } else {
+            var children = index.children(directory).stream().filter(this::eligible).toList();
+            if (offset > children.size()) throw ApiFailure.validation();
+            int end = (int) Math.min(children.size(), (long) offset + limit);
+            for (var child : children.subList(offset, end)) items.add(describe(child, inherited));
+            if (end < children.size()) result.put("nextOffset", end);
+        }
+        return new ApiReplies(200, result, current, null);
+    }
+
+    ApiReplies save(String match, JsonNode input) {
+        RemarkableState.match(tag(), match);
+        var next = Rules.read(input);
+        // A tombstone may keep a prior rule for recovery. No new rule may target a hidden or missing ID.
+        for (UUID id : next.included) if (!rules.included.contains(id)) entry(id);
+        for (UUID id : next.excluded) if (!rules.excluded.contains(id)) entry(id);
+        if (!next.equals(rules)) {
+            next.write(state);
+            state.put("account", binding.account()).put("collection", collection)
+                    .put("modifiedAt", store.now().toString());
+            row.save(state);
+            rules = next;
+        }
+        return page(null, null, null, 0, limits.pageSize());
+    }
+}

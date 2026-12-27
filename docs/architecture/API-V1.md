@@ -1301,6 +1301,29 @@ reconnection, stale or incomplete observations, unsupported schema, backoff
 and uncertain outcomes. Responses never include codes, tokens or notebook names.
 See [compatibility](REMARKABLE.md) for the current publication gate.
 
+### Choose Notes for reMarkable
+
+`GET /remarkable/selection` lists the paired owner's eligible root entries.
+Pass `parentId` for one directory or `entryId` alone to inspect one item and
+its ancestry. Directories include ancestors in root-to-leaf order. Use
+`nextOffset` with the same directory, page size and `If-Match` to continue.
+Use the server's default page size or request a smaller limit. A 412 means
+the client needs a fresh snapshot. No call reads note bodies or the cloud.
+
+`PUT /remarkable/selection` requires write access and the selection ETag.
+Replace the complete disjoint `included` and `excluded` arrays of stable IDs
+(up to 2,048 each) and the `paused` flag together. A no-op keeps the ETag.
+Only ordinary Markdown, day, week and event notes and folders are selectable.
+The assets subtree, binaries, configuration paths, deleted and foreign entries
+cannot receive new rules. No matching by name or raw path is supported.
+
+The closest explicit rule on the entry or an ancestor wins. A folder rule
+also covers future children. `inherited` describes the parent's effective
+selection and `selected` includes the entry's own rule. These values stay
+visible while paused. An explicit opt-in follows a valid move, while an
+inherited selection changes with the parent. Saving, pausing and removing
+rules leave both copies intact. `automaticWrites` stays false.
+
 ## Notes collection API (schema 10)
 
 Notes entry metadata includes an optional read-only `title`: the filename without

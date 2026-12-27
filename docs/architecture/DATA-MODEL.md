@@ -562,6 +562,15 @@ exports or the change stream. Disconnect preserves the version fence and clears
 the credential. A full-instance restore changes the generation bound to the
 ciphertext so the account must pair again. No SQL layout change is required.
 
+Private `RM_SCOPE` rows bind the owner's include and exclude rules and pause
+state to the verified cloud account digest and vault collection ID. The row
+retains both identifiers and verifies them on read. A new cloud account starts
+empty. Re-pairing the same account can recover its selection. The ETag also
+covers the connection generation, restore fence, assets path and vault state,
+so an old editor cannot silently apply stale directory or account decisions.
+Rules retained for trashed entries are dormant until the same ID returns.
+Selection alone neither queues a publication nor grants a cloud permission.
+
 ## Server day notes and WebDAV
 
 The canonical HTTP collection `/dav/notes/` addresses the same owner-scoped

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -66,6 +67,7 @@ class VaultRemarkableHttpTest {
 
     @Inject ServerStore store;
     @Inject ContractInputs inputs;
+    @Inject VaultLimits limits;
 
     private Response call(String owner, String method, String suffix, String match, String body) {
         var request = given().header("Authorization", "Bearer test-" + owner).contentType("application/json");
@@ -76,7 +78,8 @@ class VaultRemarkableHttpTest {
         assertFalse(response.asString().contains("private-account"));
         assertFalse(response.asString().contains("fixture."));
         if (response.statusCode() == 200) {
-            inputs.validate("RemarkableConnection", parse(response.asString()));
+            inputs.validate(suffix.startsWith("/selection") ? "RemarkableSelection" : "RemarkableConnection",
+                    parse(response.asString()));
             assertEquals("no-store", response.header("Cache-Control"));
             assertNotNull(response.header("ETag"));
         }
@@ -87,6 +90,175 @@ class VaultRemarkableHttpTest {
         var response = call(owner, "GET", "", null, null);
         assertEquals(200, response.statusCode());
         return response;
+    }
+
+    private static String rules(boolean paused, List<UUID> include, List<UUID> exclude) {
+        var input = object().put("paused", paused);
+        var yes = input.putArray("included");
+        var no = input.putArray("excluded");
+        include.forEach(id -> yes.add(id.toString()));
+        exclude.forEach(id -> no.add(id.toString()));
+        return input.toString();
+    }
+
+    private Response scope(String query) {
+        var result = call("a", "GET", "/selection" + query, null, null);
+        assertEquals(200, result.statusCode());
+        assertFalse(result.jsonPath().getBoolean("automaticWrites"));
+        return result;
+    }
+
+    private boolean selected(UUID entry) {
+        var result = scope("?entryId=" + entry);
+        assertEquals(entry.toString(), result.jsonPath().getString("items[0].id"));
+        return result.jsonPath().getBoolean("items[0].selected");
+    }
+
+    @Test void recursiveRulesFollowIdsAndFenceStaleEditsWithoutFetchingAnyCloudContent() {
+        assertEquals(409, call("a", "GET", "/selection", null, null).statusCode());
+        assertEquals(200, call("a", "POST", "/pair", status("a").header("ETag"), PAIR).statusCode());
+        int cloudReads = LocalCloud.PROVIDER.rootReads;
+        try {
+            var vault = new VaultCollection(store, limits);
+            String name = "Group-" + UUID.randomUUID();
+            var root = new VaultPath(name);
+            var hidden = root.resolve("Private");
+            UUID[] ids = store.transaction("a", () -> {
+                vault.initialize();
+                return new UUID[] {
+                    uuid(vault.mkdir(root).path("id")),
+                    uuid(vault.mkdir(hidden).path("id")),
+                    uuid(vault.put(root.resolve("Follow.md"), null, true, "Independent".getBytes(UTF_8)).path("id")),
+                    uuid(vault.put(root.resolve("Inherited.md"), null, true, "First".getBytes(UTF_8)).path("id")),
+                    uuid(vault.put(hidden.resolve("Secret.md"), null, true, "Second".getBytes(UTF_8)).path("id")),
+                    uuid(vault.put(root.resolve("Bytes.png"), null, true, new byte[] {1}).path("id")),
+                    uuid(vault.get(new VaultPath(new VaultSettings(store).get().path("assetsFolder").asText())).path("id"))
+                };
+            });
+            UUID foreign = store.transaction("b", () -> {
+                vault.initialize();
+                return uuid(vault.mkdir(root).path("id"));
+            });
+            var first = scope("?limit=1");
+            String initial = first.header("ETag");
+            assertEquals(1, first.jsonPath().getInt("nextOffset"));
+            assertEquals(428, call("a", "GET", "/selection?offset=1", null, null).statusCode());
+            assertEquals(200, call("a", "GET", "/selection?offset=1", initial, null).statusCode());
+            assertEquals(400, call("a", "GET", "/selection?ownerId=b", null, null).statusCode());
+            assertEquals(422, call("a", "GET", "/selection?entryId=" + ids[2] + "&limit=2", null, null).statusCode());
+            assertEquals(422, call("a", "PUT", "/selection", initial,
+                    rules(false, List.of(ids[0], ids[0]), List.of())).statusCode());
+            String request = rules(false, List.of(ids[0], ids[2]), List.of(ids[1]));
+            assertEquals(403, call("read", "PUT", "/selection", initial, request).statusCode());
+            assertEquals(428, call("a", "PUT", "/selection", null, request).statusCode());
+            assertEquals(400, call("a", "PUT", "/selection", initial + "," + initial, request).statusCode());
+            assertEquals(422, call("a", "PUT", "/selection", initial,
+                    rules(false, List.of(ids[0]), List.of(ids[0]))).statusCode());
+            for (UUID rejected : List.of(ids[5], ids[6], foreign, UUID.randomUUID())) {
+                assertEquals(404, call("a", "GET", "/selection?entryId=" + rejected, null, null).statusCode());
+                assertEquals(404, call("a", "PUT", "/selection", initial,
+                        rules(false, List.of(rejected), List.of())).statusCode());
+            }
+            var saved = call("a", "PUT", "/selection", initial, request);
+            assertEquals(200, saved.statusCode());
+            String active = saved.header("ETag");
+            assertNotEquals(initial, active);
+            assertEquals(active, call("a", "PUT", "/selection", active, request).header("ETag"));
+            assertEquals(412, call("a", "GET", "/selection?offset=1", initial, null).statusCode());
+            assertTrue(selected(ids[2]));
+            assertTrue(selected(ids[3]));
+            assertFalse(selected(ids[4]));
+            var children = scope("?parentId=" + ids[0]);
+            assertEquals(3, children.jsonPath().getList("items").size());
+            assertTrue(children.jsonPath().getBoolean("ancestors[0].selected"));
+            assertFalse(children.asString().contains("Bytes.png"));
+            assertFalse(children.asString().contains("Independent"));
+            UUID future = store.transaction("a", () -> {
+                for (int i : List.of(2, 3)) {
+                    var entry = vault.get(ids[i]);
+                    vault.move(entry, new VaultPath(name + "-" + i + ".md"), vault.tag(entry));
+                }
+                return uuid(vault.put(root.resolve("New.md"), null, true, new byte[0]).path("id"));
+            });
+            assertTrue(selected(ids[2]));
+            assertFalse(selected(ids[3]));
+            assertTrue(selected(future));
+            assertEquals(412, call("a", "PUT", "/selection", active, request).statusCode());
+            var pause = call("a", "PUT", "/selection", scope("").header("ETag"),
+                    rules(true, List.of(ids[0]), List.of(future)));
+            assertEquals(200, pause.statusCode());
+            assertTrue(pause.jsonPath().getBoolean("paused"));
+            assertFalse(selected(future));
+            assertFalse(selected(ids[2]));
+            assertEquals(200, call("a", "DELETE", "", status("a").header("ETag"), null).statusCode());
+            assertEquals(409, call("a", "GET", "/selection", null, null).statusCode());
+            assertEquals(200, call("a", "POST", "/pair", status("a").header("ETag"), PAIR).statusCode());
+            assertTrue(scope("").jsonPath().getBoolean("paused"));
+            assertTrue(selected(ids[0]));
+            assertEquals(412, call("a", "PUT", "/selection", pause.header("ETag"), request).statusCode());
+            assertEquals(cloudReads, LocalCloud.PROVIDER.rootReads);
+        } finally {
+            assertEquals(200, call("a", "DELETE", "", status("a").header("ETag"), null).statusCode());
+        }
+    }
+
+    @Test void nestedOptInsSurviveFolderRenameAndLocalTrashByIdentity() {
+        store.transaction(UUID.randomUUID().toString(), () -> {
+            var auth = new RemarkableConnections(store, Optional.of(KEY));
+            auth.paired(auth.begin(auth.status().etag(), true),
+                    new RemarkableCloud.Device(UUID.randomUUID(), "synthetic", "fixture"));
+            var vault = new VaultCollection(store, limits);
+            vault.initialize();
+            var outer = vault.mkdir(new VaultPath("Shared"));
+            var inner = vault.mkdir(new VaultPath("Shared/Local"));
+            var chosen = vault.put(new VaultPath("Shared/Local/Note.md"), null, true, "Keep".getBytes(UTF_8));
+            var other = vault.put(new VaultPath("Shared/Local/Other.md"), null, true, "Local".getBytes(UTF_8));
+            var unrelated = vault.put(new VaultPath("Note.md"), null, true, "Independent".getBytes(UTF_8));
+            UUID chosenId = uuid(chosen.path("id"));
+            var request = parse(rules(false, List.of(uuid(outer.path("id")), chosenId), List.of(uuid(inner.path("id")))));
+            var selection = new RemarkableSelection(store, limits, auth.binding());
+            selection.save(selection.page(null, null, null, 0, 10).etag(), request);
+            assertTrue(selection.selected(chosen));
+            assertFalse(selection.selected(other));
+            assertFalse(selection.selected(unrelated));
+            vault.move(outer, new VaultPath("Renamed"), vault.tag(outer));
+            var moved = vault.get(chosenId);
+            var reloaded = new RemarkableSelection(store, limits, auth.binding());
+            var details = reloaded.page(null, null, chosenId, 0, 10).body();
+            assertEquals("Renamed", details.path("ancestors").get(0).path("name").asText());
+            assertFalse(details.path("items").get(0).path("inherited").asBoolean());
+            assertTrue(reloaded.selected(moved));
+            vault.delete(moved, vault.tag(moved));
+            var trashed = vault.get(chosenId);
+            var afterDelete = new RemarkableSelection(store, limits, auth.binding());
+            assertFalse(afterDelete.selected(trashed));
+            var current = afterDelete.page(null, null, null, 0, 10);
+            assertEquals(current.etag(), afterDelete.save(current.etag(), request).etag());
+            var restored = vault.restore(trashed, vault.tag(trashed));
+            assertTrue(new RemarkableSelection(store, limits, auth.binding()).selected(restored));
+            return null;
+        });
+    }
+
+    @Test void switchingCloudAccountNeverBindsPreviousRulesToTheNewDevice() {
+        store.transaction(UUID.randomUUID().toString(), () -> {
+            var auth = new RemarkableConnections(store, Optional.of(KEY));
+            String old = null;
+            for (String account : List.of("one", "two", "one")) {
+                var claim = auth.begin(auth.status().etag(), true);
+                auth.paired(claim, new RemarkableCloud.Device(UUID.randomUUID(), account, "fixture"));
+                var scope = new RemarkableSelection(store, limits, auth.binding());
+                var page = scope.page(null, null, null, 0, 10);
+                if (old == null) {
+                    var folder = uuid(page.body().path("items").get(0).path("id"));
+                    old = scope.save(page.etag(), parse(rules(false, List.of(folder), List.of()))).etag();
+                } else {
+                    assertNotEquals(old, page.etag());
+                    assertEquals(account.equals("one") ? 1 : 0, page.body().path("included").size());
+                }
+            }
+            return null;
+        });
     }
 
     @Test void credentialIsPrivateFencedAndOmittedFromPortableBackups() throws Exception {

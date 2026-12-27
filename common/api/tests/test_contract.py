@@ -44,6 +44,25 @@ class ContractTest(unittest.TestCase):
             self.assertIn('412', operation['responses'])
             self.assertIn('428', operation['responses'])
 
+    def test_remarkable_selection_uses_entry_ids_and_cannot_enable_publication(self):
+        request = validator('RemarkableSelectionInput')
+        rules = {'included': [ID], 'excluded': [], 'paused': False}
+        request.validate(rules)
+        for invalid in [{'included': ['folder/Note.md']}, {'excluded': [ID, ID]}, {'paused': 1},
+                        {'automaticWrites': True}, {'ownerId': 'other'}, {'remoteAccount': 'other'}]:
+            self.assertFalse(request.is_valid({**rules, **invalid}))
+        response = validator('RemarkableSelection')
+        page = {**rules, 'automaticWrites': False, 'ancestors': [], 'items': [
+            {'id': ID, 'kind': 'FOLDER', 'name': 'Notes', 'selected': True, 'inherited': False}]}
+        response.validate(page)
+        self.assertFalse(response.is_valid({**page, 'automaticWrites': True}))
+        self.assertFalse(response.is_valid({**page, 'items': [{**page['items'][0], 'kind': 'BINARY'}]}))
+        operation = CONTRACT['paths']['/remarkable/selection']
+        self.assertEqual('read', operation['get']['x-required-permission'])
+        self.assertEqual('write', operation['put']['x-required-permission'])
+        self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['put']['parameters'])
+        self.assertIn('412', operation['put']['responses'])
+
     def test_client_retirement_is_optional_boolean_and_portable(self):
         client={'name':'Historical client','color':'#176653'}
         for schema in ['ClientInput','TransferClient']:
@@ -965,6 +984,7 @@ class ContractTest(unittest.TestCase):
             'passkeyLoginOptions', 'passkeyLogin', 'cancelPasskeyCeremonies', 'listPasskeys', 'passkeyRegistrationOptions', 'registerPasskey',
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
             'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
+            'remarkableSelection', 'updateRemarkableSelection',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',
             'synchronizedTaskLists', 'getInstanceBackupSummary', 'createInstanceBackup', 'getInstanceOperation', 'discardInstanceArtifact', 'authorizeInstanceDownload', 'downloadInstanceBackup', 'createInstanceRestoreUpload', 'getInstanceRestoreUpload', 'appendInstanceRestoreUpload', 'validateInstanceRestoreUpload', 'checkInstanceRestoreTarget', 'getInstanceRestoreStage', 'stageInstanceRestore', 'confirmInstanceRestore',
