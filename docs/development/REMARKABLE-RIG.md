@@ -245,7 +245,8 @@ removes that paragraph. An independent reader checks each version. The
 packaged reader follows all five versions in order. The last archive,
 `removed.rmdoc`, must match `second-edit.md` and the original graphic map.
 Substituting `second-edit.rmdoc` for it must fail because the older export
-has no record of the deletion.
+has no record of the deletion. Using that same older export in place of
+`inserted.rmdoc` must also fail, even with the correct last archive.
 
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
@@ -254,7 +255,9 @@ from [the individual stages](#run-individual-stages).
 kit="$work/exports"
 "$py" -B "$tools/check_figures.py" --distribution "$dist" --images "$work/images.zip" --output "$kit"
 python3.13 -B "$tools/check_exports.py" --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  --source "$kit/source.md" \
+  --expect-step "$kit/first-edit.md" --expect-step "$kit/second-edit.md" \
+  --expect-step "$kit/inserted.md" --expect-step "$kit/second-edit.md" \
   "$kit/figures.rmdoc" "$kit/first-edit.rmdoc" "$kit/second-edit.rmdoc" \
   "$kit/inserted.rmdoc" "$kit/removed.rmdoc"
 ```
@@ -268,9 +271,14 @@ checksum. It verifies the input digests again when the comparison finishes.
 
 Supply the original Markdown with `--source` if available. This preserves
 its BOM, frontmatter and line endings. Otherwise the first export defines
-the literal UTF-8 text with LF separators. Omit `--expect` if the exact
-final Markdown is unknown. In that case the checker cannot verify that the
-edit matched the author's intent.
+the literal UTF-8 text with LF separators.
+
+Use one `--expect-step` per export after the baseline, in order, to check
+every edit byte for byte. If you know only the final Markdown, replace
+all of these options with a single `--expect FILE`. A final match alone
+can miss an earlier edit that was later undone. Omit both options when
+the intended text is unknown. In that case the checker cannot verify
+that the edits matched the author's intent.
 
 | Result | Meaning |
 | --- | --- |
@@ -281,6 +289,45 @@ edit matched the author's intent.
 The [comparison contract](../architecture/REMARKABLE.md#comparing-exports)
 describes what is checked. A passing comparison cannot establish that
 the tablet accepted an import or that ink stayed aligned after reflow.
+
+### Test edits on a mixed page
+
+The rehearsal with `--exports` also checks two offline edits using the
+packaged Java writer. To repeat just this check, point `downloads` at
+the directory saved with `--save-downloads` and `kit` at the export set.
+Use the matching trusted server ZIP and JDK 21.
+
+```sh
+dist=server/target/distribution/timekeeper-server.zip
+kit=/path/to/exports
+downloads=/path/to/downloads
+work=$(mktemp -d)
+python3.13 -m venv "$work/env"
+py="$work/env/bin/python"
+"$py" -m pip install --no-index --find-links "$downloads" --only-binary=:all: \
+  --require-hashes -r scripts/remarkable/requirements.txt
+"$py" -B scripts/remarkable/check_mixed_edits.py --distribution "$dist" \
+  --images "$downloads/images.zip" "$kit/mixed/original.rmdoc"
+```
+
+You can substitute one trusted local browser export. It must have a
+single text-bearing page with visible ink, a placed image and a word
+of at least four letters. Other pages may contain graphics. Keep the
+original outside the checkout. This command needs no running service,
+device login or network. It never imports a file into the test library.
+
+The test changes the third letter of the first such word twice, using
+Norwegian text and an emoji. It compares the private proposals with
+the pinned independent reader, checks the surrounding character IDs,
+styles, counts and author registrations, and requires identical ink,
+image bytes, previews and other archive members. Automatic sync must
+hold each change for layout review. A successful run prints two PASS
+lines. BLOCKED means one of the checks could not be completed.
+
+The writer uses a private temporary directory. A captured pipe carries
+only the three versions of the page back to the checker. It saves no
+candidate notebook and prints no source text. Keep even a successful
+result separate from a physical edit and reopen test.
 
 ## Exercise the packaged application
 

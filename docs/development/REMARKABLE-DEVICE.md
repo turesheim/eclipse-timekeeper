@@ -34,6 +34,12 @@ The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
 For the mixed notebook the typed source excludes its two placed images.
 
+The kit generator checks two additional Unicode edits on the mixed
+page with the packaged writer. These are temporary proposals. Each
+must trigger layout review. To repeat that test locally with a fresh
+browser export, see “Test edits on a mixed page” in the matching
+checkout's `docs/development/REMARKABLE-RIG.md`.
+
 ## Keep each observation separate
 
 1. Record the date, tablet model, firmware and transfer method. If
@@ -51,11 +57,13 @@ For the mixed notebook the typed source excludes its two placed images.
 4. Compare successive exports of this same tablet document. For the
    mixed notebook, set `observed` to the directory of untouched exports
    named as below. The checker reads local files and prints counts.
+   Each `--expect-step` gives the exact Markdown after one edit, in order.
 
 ```sh
 observed=/path/to/observations
 python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
-  --source "$kit/mixed/original.md" --expect "$kit/mixed/second-edit.md" \
+  --source "$kit/mixed/original.md" \
+  --expect-step "$kit/mixed/first-edit.md" --expect-step "$kit/mixed/second-edit.md" \
   "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc"
 ```
 
@@ -67,7 +75,9 @@ the deletion. An older export with the same visible text cannot prove that.
 ```sh
 observed=/path/to/figure-observations
 python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
-  --source "$kit/source.md" --expect "$kit/second-edit.md" \
+  --source "$kit/source.md" \
+  --expect-step "$kit/first-edit.md" --expect-step "$kit/second-edit.md" \
+  --expect-step "$kit/inserted.md" --expect-step "$kit/second-edit.md" \
   "$observed/baseline.rmdoc" "$observed/first.rmdoc" "$observed/second.rmdoc" \
   "$observed/inserted.rmdoc" "$observed/removed.rmdoc"
 ```

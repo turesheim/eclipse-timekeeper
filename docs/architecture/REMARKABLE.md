@@ -271,7 +271,8 @@ lines, then reopens the proposal and checks the complete mapping.
 - The source is bounded to 4 MiB on either side. The reader limits
   above still apply, including deleted IDs. An unknown record version
   on an edited page or exhaustion of its 255 author slots blocks insertion.
-- Two successive word edits on each of the two private Paper Pro
+- [Two successive word edits](../development/REMARKABLE-RIG.md#test-edits-on-a-mixed-page)
+  on each of the two private Paper Pro
   exports passed a local comparison against the pinned experimental
   reader. The edited text matched. Newline IDs, styles, geometry,
   opaque tails, strokes and PNG members were unchanged. Both input
@@ -442,6 +443,8 @@ independent reader.
 The [packaged export checker](../development/REMARKABLE-RIG.md#compare-native-exports-locally)
 reconstructs the saved paragraph mapping through JSON at each step,
 rebinds the changed Markdown and checks for a no-op on repeat read.
+For the device kit it compares the reconstructed bytes to the expected
+source after each edit, including changes later undone.
 It checks notebook identity, the existing page sequence and the same
 author slot assignments. An additional author is permitted. It compares
 the ordered native record bodies, including unknown records, styles and
