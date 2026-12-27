@@ -1,0 +1,73 @@
+"""Test setup, restart and repeated installation without touching a permanent rmfakecloud rig."""
+
+import argparse
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+
+HERE = Path(__file__).resolve().parent
+LAUNCHER = [sys.executable, '-B', HERE / 'cloud_rig.py']
+
+
+@contextmanager
+def service(env):
+    with subprocess.Popen([*LAUNCHER, 'serve'], env=env) as process:
+        try:
+            for _ in range(60):
+                if process.poll() is not None:
+                    raise SystemExit('Temporary rig stopped')
+                status = subprocess.run([*LAUNCHER, 'status'], env=env, stderr=subprocess.DEVNULL)
+                if status.returncode == 0:
+                    break
+                time.sleep(0.25)
+            else:
+                raise SystemExit('Temporary rig failed to start')
+            yield
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--distribution', type=Path, required=True)
+    parser.add_argument('--images', type=Path)
+    parser.add_argument('--rmfakecloud', type=Path, help='Optional offline copy of the pinned release')
+    args = parser.parse_args()
+    # Keep the socket path below the Linux sockaddr_un limit even on long CI workspace paths.
+    with tempfile.TemporaryDirectory(prefix='dv-rig-', dir='/tmp') as home:
+        env = dict(os.environ, HOME=home)
+        prepare = [*LAUNCHER, 'prepare']
+        if args.rmfakecloud:
+            prepare.extend(['--rmfakecloud', args.rmfakecloud])
+        probe = [sys.executable, '-B', HERE / 'check_cloud.py', '--distribution', args.distribution]
+        images = ['--images', args.images] if args.images else []
+        root = Path(home) / '.local/share/dagsverk-rmfakecloud'
+        subprocess.run(prepare, env=env, check=True)
+        with service(env):
+            subprocess.run([*probe, '--seed', *images], env=env, check=True)
+        saved = root / 'client/fixture.json'
+        original = saved.read_bytes()
+        subprocess.run(prepare, env=env, check=True)
+        with service(env):
+            subprocess.run([*probe, '--persistent'], env=env, check=True)
+            if saved.read_bytes() != original:
+                raise SystemExit('Did not reuse the original device')
+            retry = subprocess.run([*probe, '--seed', *images], env=env, capture_output=True)
+            if retry.returncode == 0 or b'Refusing to seed an existing root' not in retry.stderr:
+                raise SystemExit('Unexpected result from repeated initialization')
+            subprocess.run([*probe, '--persistent'], env=env, check=True)
+            print('PASS repeat setup, restart, device reuse and refusal to reseed', flush=True)
+        subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images], env=env, check=True)
+
+
+if __name__ == '__main__':
+    main()

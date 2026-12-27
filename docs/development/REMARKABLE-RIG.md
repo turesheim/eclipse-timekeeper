@@ -1,0 +1,134 @@
+# A private reMarkable test rig
+
+Use [rmfakecloud v0.0.34](https://github.com/ddvk/rmfakecloud/releases/tag/v0.0.34)
+with synthetic data to exercise Dagsverk's unofficial client. The rig needs
+neither a tablet nor a reMarkable account. It cannot establish Connect
+eligibility, live provider behavior or whether a real tablet will accept
+an edited document. See the [dated results](../verification/REMARKABLE-CLOUD.md)
+and [preservation rules](../architecture/REMARKABLE.md).
+
+## Start from a clean checkout
+
+Use a normal user on Linux x86-64 with Python 3.13 (including venv and pip),
+a JDK 21 on PATH, fonts, curl and bubblewrap with unprivileged network
+namespaces. On Ubuntu the relevant OS packages include `bubblewrap`,
+`ca-certificates`, `curl` and `fonts-dejavu-core`. Use a host with working
+namespace support. The scripts deliberately have no host-network fallback.
+The optional persistent service requires a systemd user manager.
+The home directory must be on a filesystem with Unix sockets and the full
+socket path must fit in 107 bytes.
+
+Follow [repository setup](REPOSITORY.md) for the build prerequisites.
+Use the ZIP and adjacent checksum from a trusted build of this branch
+or [build and package the current commit](WEB-ACCEPTANCE.md#build-and-package-the-exact-source).
+Run these commands from the repository root.
+
+```sh
+dist=server/target/distribution/timekeeper-server.zip
+tools=scripts/remarkable
+work=$(mktemp -d)
+python3.13 -m venv "$work/env"
+py="$work/env/bin/python"
+"$py" -m pip install --only-binary=:all: --require-hashes -r "$tools/requirements.txt"
+rev=814a313c92d65eb8c9e13f2557a168003aa60718
+curl -fsSL "https://codeload.github.com/ricklupton/rmscene/zip/$rev" -o "$work/images.zip"
+"$py" -B "$tools/check_rig.py" --distribution "$dist" --images "$work/images.zip"
+```
+
+The last command creates its own temporary home, downloads and verifies
+the Linux x64 release, provisions a synthetic account and seeds a new
+library. It stops the service, repeats setup, reuses the saved device and
+checks that another seed is refused. It then runs a separate two-client
+test with competing publications. Both environments are discarded.
+Expect PASS lines for startup, readback, restart and stale writes. The
+type 250 warning and BLOCKED line are the expected unknown-record diagnostic.
+Omit `--images` for the wheel-only text and ink case. For offline runs supply
+the downloaded `rmfakecloud-x64` with `--rmfakecloud /path/to/rmfakecloud-x64`
+to `check_rig.py`, `prepare` or `install`. The digest check still applies.
+
+## Keep a library across sessions
+
+The following commands install a user unit, start it and initialize a
+**new, empty test account**. Use a stable Python 3.13 installation for
+the launcher. No service depends on this checkout or the fixture venv.
+
+```sh
+python3.13 -B "$tools/cloud_rig.py" install
+python3.13 -B "$tools/cloud_rig.py" status
+"$py" -B "$tools/check_cloud.py" --distribution "$dist" --seed --images "$work/images.zip"
+```
+
+Use `--seed` only once. It accepts exactly the pinned server's absent hash,
+generation zero and schema 3. It publishes a synthetic mixed notebook and
+an unrelated folder with a guarded root update. A missing or malformed
+production root never grants write permission. Use the following for
+later checks. These need only the JDK, Python standard library and ZIP.
+
+```sh
+python3.13 -B "$tools/check_cloud.py" --distribution "$dist" --persistent
+systemctl --user restart dagsverk-rmfakecloud.service
+python3.13 -B "$tools/cloud_rig.py" status
+python3.13 -B "$tools/check_cloud.py" --distribution "$dist" --persistent
+```
+
+Wait for a healthy status after restarting. The probe pairs a synthetic device
+if one has never been saved, then checks session renewal, the index, the
+fixture notebook, typed text, ink and image count. It never publishes a
+document in this mode. Keep the seeded notebook intact for this check.
+Use `check_rig.py` for destructive scenarios.
+
+- Use `systemctl --user stop dagsverk-rmfakecloud.service` and
+  `systemctl --user start dagsverk-rmfakecloud.service` to stop and start.
+  The unit starts with the user manager. Logging out can stop it. Installation
+  leaves system linger settings alone.
+- Without systemd run `python3.13 -B "$tools/cloud_rig.py" prepare` once,
+  then `python3.13 -B "$tools/cloud_rig.py" serve` in a dedicated terminal.
+  Use a second terminal for status and the probe. Stop the server before
+  switching between these two modes.
+- Rerun `install` to refresh the launcher after a checkout or Python update.
+  A changed executable digest or conflicting unit stops installation.
+  Review a new upstream release, source, license and empty-root semantics
+  before changing the pin. Retest in a disposable home first.
+- To retire the service, run
+  `systemctl --user disable --now dagsverk-rmfakecloud.service`, remove
+  just the generated `~/.config/systemd/user/dagsverk-rmfakecloud.service`
+  and run `systemctl --user daemon-reload`. Move the entire stopped private
+  directory aside to archive it or to begin again. Restore all of it together.
+  Never commit the state directory, login, signing key or device token.
+
+## Inspect the synthetic account
+
+All data is under `~/.local/share/dagsverk-rmfakecloud` with mode 0700.
+`login.json` contains the generated test login. Read it privately on the
+server. Keep all passwords, bearer tokens and pairing codes out of logs,
+chat, issues and screenshots. Do not use a real password, account, device
+or notebook here.
+
+Only the private HTTP socket is shared. For remote inspection replace the
+user, host and absolute home path in the following example, then open
+`http://127.0.0.1:40198/` in a separate browser profile. Keep the SSH
+session open while using the page. The command starts no shell or tmux.
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:40198:/home/user/.local/share/dagsverk-rmfakecloud/run/cloud.sock user@host
+```
+
+This is the rmfakecloud console. Dagsverk's normal pairing link still goes to
+reMarkable. Never enter a fixture code in the production UI. The isolated
+probe uses only the fixed local socket. No MQTT service, host port, system
+trust changes, browser security exception or public tunnel is required.
+
+## Test boundary
+
+[cloud_rig.py](../../scripts/remarkable/cloud_rig.py) pins the upstream
+[AGPL-3.0 project](https://github.com/ddvk/rmfakecloud/tree/v0.0.34) executable
+to SHA-256 `e32879291d9e50bd9017a8396c617c02dadf5c9fc9fea4b3c9a5a76ba3f5a865`.
+The upstream server runs as a separate unmodified process. It listens
+inside its own network namespace. Bootstrap creates the first test user
+before opening the socket. Registration stays closed. A separate
+namespace for [CloudProbe](../../scripts/remarkable/CloudProbe.java)
+contains only loopback, the fixture mounts and the test runtime. The probe
+loads the client from the checked distribution, checks allowed requests
+and adapts them to local HTTP. Fixture uploads have a separate test-only path.
+Neither the upstream binary, the experimental image reader nor these test
+adapters ship with Dagsverk.
