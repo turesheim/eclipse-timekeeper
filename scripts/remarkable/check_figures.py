@@ -1,0 +1,80 @@
+"""Cross-check the packaged image writer with the pinned experimental rmscene reader."""
+
+import argparse
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from uuid import UUID
+from zipfile import ZipFile
+
+from check_cloud import IMAGE_REVISION, IMAGE_SHA256, client, verify
+
+
+def check(directory):
+    import rmscene as rm
+    from rmscene.scene_items import Image
+    from rmscene.text import TextDocument
+
+    source = (directory / 'source.md').read_bytes().split(b'---\r\n', 2)[2]
+    figures = json.loads((directory / 'mapping.json').read_bytes())
+    if [figure['kind'] for figure in figures] != ['TABLE', 'FLOWCHART']:
+        raise ValueError('Missing table or Mermaid flowchart')
+    with ZipFile(directory / 'figures.rmdoc') as archive:
+        content, = (name for name in archive.namelist() if name.endswith('.content'))
+        prefix = content.removesuffix('.content') + '/'
+        manifest = json.loads(archive.read(content))
+        text, *pages = manifest['cPages']['pages']
+        if len(pages) != 2 or manifest['pageCount'] != 3:
+            raise ValueError('Unexpected page count')
+        tree = rm.read_tree(BytesIO(archive.read(prefix + text['id'] + '.rm')))
+        decoded = '\n'.join(map(str, TextDocument.from_scene_item(tree.root_text).contents))
+        if decoded != source.decode().replace('\r\n', '\n'):
+            raise ValueError('Literal typed Markdown changed')
+        for page, figure in zip(pages, figures, strict=True):
+            stem = prefix + page['id']
+            data = archive.read(stem + '.rm')
+            block = b'\r\n'.join(source.split(b'\r\n')[figure['first']:figure['last'] + 1])
+            if (page['id'] != figure['page'] or sha256(data).hexdigest() != figure['sceneHash']
+                    or sha256(block).hexdigest() != figure['sourceHash']):
+                raise ValueError('Wrong source range or graphic page')
+            drawing = rm.read_tree(BytesIO(data))
+            image, = (item for item in drawing.walk() if isinstance(item, Image))
+            if (drawing.root_text is not None or image.uuid.value != UUID(figure['asset']).bytes_le
+                    or image.filename != figure['asset'] + '.png'):
+                raise ValueError('Image identity changed')
+            png = archive.read(stem + '/' + image.filename)
+            if not png.startswith(b'\x89PNG\r\n\x1a\n') or sha256(png).hexdigest() != figure['imageHash']:
+                raise ValueError('Changed image bytes')
+            width, height = (int.from_bytes(png[n:n + 4], 'big') for n in (16, 20))
+            scale = min(1, 936 / width, 1280 / height)
+            x, y = width * scale / 2, 180 + height * scale
+            expected = [-x, 180, 0, 0, x, 180, 1, 0, x, y, 1, 1, -x, y, 0, 1]
+            if any(abs(a - b) > 0.001 for a, b in zip(image.vertices, expected, strict=True)):
+                raise ValueError('Image placement differs from expected quad')
+    print('PASS independent read of literal Markdown, two image objects, raster bytes, source ranges and placements')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--distribution', type=Path, required=True)
+    parser.add_argument('--images', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True, help='New directory for synthetic files')
+    args = parser.parse_args()
+    os.umask(0o077)
+    verify(args.images, IMAGE_SHA256)
+    sys.path.insert(0, str(args.images.resolve() / f'rmscene-{IMAGE_REVISION}' / 'src'))
+    args.output.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory() as work:
+        classes = client(Path(work), args.distribution, ('FigureProbe.java',))
+        subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
+                        'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
+        check(args.output)
+
+
+if __name__ == '__main__':
+    main()

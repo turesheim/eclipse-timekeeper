@@ -32,13 +32,21 @@ final class RemarkablePanels {
 
     /** Rendering, hashing and image verification stay outside the transaction. Bound the whole notebook as well as each page. */
     static RemarkablePanels render(RemarkableNotebook notebook) throws IOException {
+        return render(notebook, List.of());
+    }
+
+    static RemarkablePanels render(RemarkableNotebook notebook, List<RemarkableIllustrations.Figure> figures)
+            throws IOException {
         var links = new ArrayList<Link>();
         var images = new HashMap<String, byte[]>();
         int pages = 0, remaining = 16_000_000;
         for (var page : notebook.pages()) {
             if (page.strokeRecords() == 0 && page.placements().isEmpty()) continue;
+            boolean generated = figures.stream().anyMatch(figure -> figure.page().equals(page.id()));
+            if (generated && page.strokeRecords() == 0) continue;
             if (++pages > 16) throw new IOException("Too many graphic pages");
             for (var panel : RemarkablePreview.render(notebook, page.id())) {
+                if (generated && panel.strokes() == 0) continue;
                 var input = panel.png();
                 if (links.size() >= 32 || input.remaining() > JournalAssets.MAX_BYTES || (remaining -= input.remaining()) < 0)
                     throw new IOException("Too many preview bytes");

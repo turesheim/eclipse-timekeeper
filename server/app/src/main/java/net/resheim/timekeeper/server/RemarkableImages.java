@@ -1,0 +1,181 @@
+package net.resheim.timekeeper.server;
+
+import static net.resheim.timekeeper.server.VaultCollection.id;
+import static net.resheim.timekeeper.server.VaultCollection.path;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.commonmark.node.Paragraph;
+import org.commonmark.parser.IncludeSourceSpans;
+import org.commonmark.parser.Parser;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/** Capture explicit first-publication PNG dependencies. Incoming Markdown can never request a local attachment. */
+final class RemarkableImages {
+    private static final Parser MARKDOWN = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
+    private static final Pattern WIKI = Pattern.compile("!\\[\\[([^\\[\\]|#?\\\\:]{1,1024}\\.png)\\]\\]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern IMAGE = Pattern.compile("!\\[[^\\[\\]]*\\]\\(([^\\s()#?\\\\:]{1,1024}\\.png)\\)", Pattern.CASE_INSENSITIVE);
+
+    private RemarkableImages() {}
+
+    record Link(int line, boolean wiki, String reference) {
+        @Override public String toString() { return "Link[" + line + "]"; }
+    }
+    record Dependency(UUID entry, String hash, Link link) {
+        @Override public String toString() { return "Dependency[]"; }
+    }
+    record Picture(Dependency dependency, byte[] png) {
+        @Override public String toString() { return "Picture[]"; }
+
+        RemarkableDiagram.Raster raster() throws IOException {
+            var link = dependency.link();
+            RemarkableScene.checkPng(link.reference(), png);
+            var header = ByteBuffer.wrap(png);
+            return new RemarkableDiagram.Raster(RemarkableDiagram.Kind.ATTACHMENT, link.line(), link.line(),
+                    png, header.getInt(16), header.getInt(20));
+        }
+    }
+
+    static List<Link> references(RemarkableSource.Identity note, byte[] source) throws IOException {
+        var body = RemarkableSource.literalBody(note, source);
+        if (!body.contains("![") || body.length() > 256_000 || body.chars().filter(c -> c == '\n').count() > 8192)
+            return List.of();
+        var lines = body.split("\n", -1);
+        var links = new ArrayList<Link>();
+        var doc = MARKDOWN.parse(body);
+        for (var node = doc.getFirstChild(); node != null; node = node.getNext()) {
+            if (!(node instanceof Paragraph) || node.getSourceSpans().size() != 1
+                    || node.getFirstChild() != node.getLastChild()) continue;
+            for (var span : node.getSourceSpans()) {
+                var index = span.getLineIndex();
+                var line = lines[index].strip();
+                var match = WIKI.matcher(line);
+                boolean wiki = match.matches();
+                if (!wiki && !(match = IMAGE.matcher(line)).matches()) continue;
+                if (wiki ? !(node.getFirstChild() instanceof org.commonmark.node.Text)
+                        : !(node.getFirstChild() instanceof org.commonmark.node.Image)) continue;
+                var ref = match.group(1);
+                if (ref.startsWith("/") || ref.chars().anyMatch(Character::isISOControl)) continue;
+                if (ref.matches("(?i)(?:.*/)?remarkable-[0-9a-f]{64}\\.png"))
+                    throw new IOException("Derived preview requires its original mapping");
+                if (links.size() == 8) throw new IOException("Too many attachment references");
+                links.add(new Link(index, wiki, ref));
+            }
+        }
+        return List.copyOf(links);
+    }
+
+    private static VaultPath relative(VaultPath parent, String reference) {
+        if (reference.startsWith("/")) throw ApiFailure.validation();
+        for (String segment : reference.split("/", -1)) {
+            if (segment.equals(".")) continue;
+            if (segment.equals("..")) {
+                if (parent.isRoot()) throw ApiFailure.validation();
+                parent = parent.parent();
+            } else {
+                var leaf = VaultPath.encoded(segment);
+                if (leaf.segments().size() != 1) throw ApiFailure.validation();
+                parent = parent.resolve(leaf.name());
+            }
+        }
+        return parent;
+    }
+
+    private static ObjectNode unique(ObjectNode a, ObjectNode b) {
+        if (a != null && b != null && !id(a).equals(id(b))) throw ApiFailure.conflict();
+        return a == null ? b : a;
+    }
+
+    private static ObjectNode wikiFile(VaultIndex index, VaultPath target) {
+        var file = index.at(target, false);
+        if (file != null && VaultCollection.folder(file)) file = null;
+        // A Markdown file with the same stem is also a candidate in the Desktop editor.
+        if (target.name().length() <= VaultPath.MAX_SEGMENT_BYTES - 3) {
+            var markdown = index.at(new VaultPath(target.value() + ".md"), false);
+            if (markdown != null && !VaultCollection.folder(markdown)) file = unique(file, markdown);
+        }
+        return file;
+    }
+
+    private static ObjectNode resolve(ServerStore store, VaultIndex index, ObjectNode note, Link link) {
+        var parent = path(note).parent();
+        var ref = link.reference();
+        if (!link.wiki()) {
+            var local = index.at(relative(parent, ref), false);
+            if (!Set.of("DAY", "WEEK", "EVENT").contains(note.path("kind").asText()) || !ref.startsWith("assets/"))
+                return local;
+            var assets = new VaultPath(new VaultSettings(store).get().path("assetsFolder").textValue());
+            return unique(local, index.at(relative(assets, ref.substring(7)), false));
+        }
+        var leaf = new VaultPath(ref);
+        var root = wikiFile(index, leaf);
+        var beside = parent.isRoot() ? null : wikiFile(index, new VaultPath(parent.value() + "/" + ref));
+        var match = unique(root, beside);
+        if (match != null || leaf.segments().size() > 1) return match;
+        // Like Notes, use a bare filename only when unambiguous. Never read unrelated file bodies.
+        for (var entry : index.search(ref, false)) {
+            if (VaultCollection.folder(entry)) continue;
+            String name = VaultPath.searchKey(path(entry).name());
+            if (name.equals(leaf.key()) || name.equals(leaf.key() + ".md")) match = unique(match, entry);
+        }
+        return match;
+    }
+
+    static List<Picture> capture(ServerStore store, VaultLimits limits, RemarkableSelection scope, ObjectNode note,
+            List<Link> links) {
+        var vault = new VaultCollection(store, limits);
+        var index = new VaultIndex(store);
+        var images = new ArrayList<Picture>();
+        long left = 16_000_000;
+        for (var link : links) {
+            var file = resolve(store, index, note, link);
+            if (!scope.assetAllowed(file)) throw new RemarkableCloud.Failure(RemarkableCloud.Problem.INCOMPLETE);
+            long size = file.path("byteLength").asLong(-1);
+            if (size <= 0 || size > JournalAssets.MAX_BYTES || (left -= size) < 0)
+                throw new ApiFailure(413, "VAULT_FILE_TOO_LARGE");
+            byte[] png = vault.read(file);
+            var hash = JournalMarkdown.hash(png);
+            if (png.length != size || !hash.equals(file.path("sha256").textValue())) throw ApiFailure.conflict();
+            images.add(new Picture(new Dependency(id(file), hash, link), png));
+        }
+        return List.copyOf(images);
+    }
+
+    static List<Dependency> dependencies(RemarkableSource.Identity note, byte[] body,
+            List<RemarkableIllustrations.Figure> figures) throws IOException {
+        if (figures.stream().noneMatch(figure -> figure.sourceAsset() != null)) return List.of();
+        var links = references(note, body);
+        var result = new ArrayList<Dependency>();
+        for (var figure : figures) {
+            if (figure.sourceAsset() == null) continue;
+            var link = links.stream().filter(ref -> ref.line() == figure.first()).findFirst()
+                    .orElseThrow(() -> new IOException("Missing image source"));
+            result.add(new Dependency(figure.sourceAsset(), figure.imageHash(), link));
+        }
+        return List.copyOf(result);
+    }
+
+    static boolean current(ServerStore store, RemarkableSelection scope, UUID local, List<Dependency> dependencies) {
+        if (dependencies.isEmpty()) return true;
+        var index = new VaultIndex(store);
+        try {
+            var note = index.get(local);
+            for (var dependency : dependencies) {
+                var file = resolve(store, index, note, dependency.link());
+                if (!scope.assetAllowed(file) || !id(file).equals(dependency.entry())
+                        || !dependency.hash().equals(file.path("sha256").textValue())) return false;
+            }
+            return true;
+        } catch (ApiFailure changed) {
+            if (changed.status >= 500) throw changed;
+            return false;
+        }
+    }
+}

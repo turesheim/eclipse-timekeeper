@@ -169,10 +169,13 @@ final class RemarkableSync {
                 return publish(lease, proposal, null, Location.same(desired));
             }
             byte[] source = work.source(lease);
-            var book = RemarkableNewNotebook.create(lease.note(), UUID.randomUUID(), lease.token(), desired.parent(),
-                    desired.title(), System.currentTimeMillis(), source);
+            var attachments = work.images(lease, RemarkableImages.references(lease.note(), source));
+            var drawing = RemarkableIllustrations.create(lease.note(), UUID.randomUUID(), lease.token(), desired.parent(),
+                    desired.title(), System.currentTimeMillis(), source, attachments);
+            var book = drawing.notebook();
             var proposal = notebook(library, target, book).orElseThrow(() -> new Failure(Problem.UNSAFE));
-            return publish(lease, proposal, RemarkableCopy.prepare(lease.note(), source, book), Location.same(desired));
+            var copy = RemarkableCopy.prepare(lease.note(), source, book, RemarkablePanels.EMPTY, drawing.figures());
+            return publish(lease, proposal, copy, Location.same(desired));
         }
 
         /** A destination may occur later in local sort order. Accept only its fully confirmed ancestor chain. */
@@ -243,9 +246,10 @@ final class RemarkableSync {
             var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
             byte[] local = work.source(lease);
             var remote = library.download(document, metadata.revision());
+            if (known.imageChanged()) return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             RemarkablePanels panels;
             try {
-                panels = RemarkablePanels.render(remote);
+                panels = RemarkablePanels.render(remote, copy.figures());
             } catch (IOException unsupported) {
                 return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             }
@@ -256,7 +260,7 @@ final class RemarkableSync {
             byte[] inbound = merge.localEdit();
             byte[] common = inbound == null ? local : inbound;
             if (merge.cloudEdit() == null && route.outbound() == null) {
-                var next = RemarkableCopy.prepare(lease.note(), common, remote, panels);
+                var next = RemarkableCopy.prepare(lease.note(), common, remote, panels, copy.figures());
                 library.checkCurrent();
                 var moved = apply(lease, route);
                 work.accept(moved.lease(), metadata.revision(), next, inbound, moved.location());
@@ -280,7 +284,8 @@ final class RemarkableSync {
                 proposal = notebook(library, ready.target(library.root()), next)
                         .orElseThrow(() -> new Failure(Problem.UNSAFE));
             }
-            return publish(ready, proposal, RemarkableCopy.prepare(lease.note(), common, next, panels), moved.location());
+            var candidate = RemarkableCopy.prepare(lease.note(), common, next, panels, copy.figures());
+            return publish(ready, proposal, candidate, moved.location());
         }
     }
 }

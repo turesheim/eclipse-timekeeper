@@ -44,7 +44,7 @@ final class RemarkableReview {
     /** Use the current note as the source of untouched bytes, including its private header. */
     private byte[] applyRemote() {
         // Choosing text cannot safely reattach a changed or missing graphic. Keep both originals available.
-        if (!base.previews().isEmpty() || remote.pages().stream()
+        if (!base.previews().isEmpty() || !base.figures().isEmpty() || remote.pages().stream()
                 .anyMatch(page -> page.strokeRecords() != 0 || !page.placements().isEmpty())) return null;
         try {
             var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
@@ -52,6 +52,7 @@ final class RemarkableReview {
             var text = RemarkableText.read(remote);
             var result = text.patch(note, local, map).orElse(local);
             text.bind(note, result);
+            if (!RemarkableImages.references(note, base.source()).equals(RemarkableImages.references(note, result))) return null;
             return result;
         } catch (Conflict | IOException unsupported) {
             return null;
@@ -117,6 +118,7 @@ final class RemarkableReview {
     private boolean supported(byte[] candidate) {
         if (incoming == null) return false;
         try {
+            if (!RemarkableImages.references(note, incoming).equals(RemarkableImages.references(note, candidate))) return false;
             var baseline = RemarkableText.read(remote).bind(note, incoming);
             var decision = RemarkableMerge.compare(note, incoming, remote, baseline, candidate, remote, UUID.randomUUID());
             return decision.issue() == RemarkableMerge.Issue.NONE && decision.localEdit() == null;

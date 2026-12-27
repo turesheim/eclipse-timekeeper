@@ -54,7 +54,7 @@ final class RemarkableWork {
         @Override public String toString() { return "Lease[]"; }
     }
 
-    private record Current(RemarkableState row, ObjectNode state, ObjectNode entry) {}
+    private record Current(RemarkableState row, ObjectNode state, ObjectNode entry, RemarkableSelection scope) {}
 
     private static ApiFailure stale() { return new ApiFailure(412, "STALE_VERSION"); }
 
@@ -145,7 +145,7 @@ final class RemarkableWork {
             var state = row.read();
             if (!held(state, scope.fence(), store.now()) || !lease.token.toString().equals(state.path("lease").textValue())
                     || !lease.note.notebook().toString().equals(state.path("document").textValue())) throw stale();
-            return action.apply(new Current(row, state, entry));
+            return action.apply(new Current(row, state, entry, scope));
         });
     }
 
@@ -155,6 +155,13 @@ final class RemarkableWork {
 
     byte[] source(Lease lease) {
         return checked(lease, true, current -> new VaultCollection(store, limits).read(current.entry));
+    }
+
+    List<RemarkableImages.Picture> images(Lease lease, List<RemarkableImages.Link> links) {
+        if (lease.folder || lease.revision != null || lease.pending != null) throw stale();
+        if (links.isEmpty()) return List.of();
+        return checked(lease, true, current ->
+                RemarkableImages.capture(store, limits, current.scope, current.entry, links));
     }
 
     Optional<RemarkableCopy> baseline(Lease lease) {
@@ -245,7 +252,7 @@ final class RemarkableWork {
                 case STALE, RECONNECT, RATE_LIMITED -> checked(lease, false, current -> {
                     if (current.state.has("receipt") && receipt.equals(receipt(current.state))) {
                         if (!lease.folder) RemarkableCopy.release(store, limits, lease.token, lease.note);
-                        current.state.remove(List.of("receipt", "sentTag", "sentLocation"));
+                        current.state.remove(List.of("receipt", "sentTag", "sentLocation", "sentImages"));
                         current.row.save(current.state);
                     }
                     return null;
@@ -263,20 +270,27 @@ final class RemarkableWork {
     /** Save the exact proposed bytes and receipt before the only irreversible request, never a token. */
     private Guard guard(Lease lease, RemarkableCopy candidate, Location location) {
         return new Guard() {
+            private boolean currentSource(Current current) {
+                if (candidate == null) return true;
+                if (!RemarkableImages.current(store, current.scope, lease.note.entry(), candidate.images())) throw stale();
+                return candidate.matchesSource(current.entry);
+            }
             private boolean valid(Target target) {
                 return store.currentConnection() == null && lease.target(target.root()).equals(target);
             }
             @Override public boolean active(Target target) {
                 return valid(target) && checked(lease, true, current -> !current.state.has("receipt")
                         && !current.state.has("variant")
-                        && (candidate == null || candidate.matchesSource(current.entry)));
+                        && currentSource(current));
             }
             @Override public boolean sending(Receipt receipt) {
                 return valid(receipt.target()) && checked(lease, true, current -> {
                     if (current.state.has("receipt") || current.state.has("variant")
-                            || candidate != null && !candidate.matchesSource(current.entry))
+                            || !currentSource(current))
                         return false;
                     if (candidate != null) candidate.put(store, limits, lease.token, lease.note);
+                    if (candidate != null && !candidate.images().isEmpty())
+                        current.state.set("sentImages", MAPPER.valueToTree(candidate.images()));
                     current.state.set("receipt", MAPPER.valueToTree(receipt));
                     current.state.put("sentTag", lease.tag);
                     if (location != null) current.state.set("sentLocation", MAPPER.valueToTree(location));
@@ -307,6 +321,7 @@ final class RemarkableWork {
                 current.state.put("acceptedTag", current.state.path("sentTag").textValue())
                         .put("revision", receipt.itemHash()).put("acceptedAt", store.now().toString());
                 if (current.state.has("sentLocation")) current.state.set("location", current.state.remove("sentLocation"));
+                if (current.state.has("sentImages")) current.state.set("images", current.state.remove("sentImages"));
                 current.state.remove(List.of("receipt", "sentTag", "problem", "problemRevision", "problemTag"));
             } else {
                 // No replay, automatic deletion or baseline advance for a missing or different remote item.
@@ -335,7 +350,7 @@ final class RemarkableWork {
             var vault = new VaultCollection(store, limits);
             var entry = current.entry;
             if (inbound != null) entry = vault.put(VaultCollection.path(entry), vault.tag(entry), false, inbound);
-            if (!copy.matchesSource(entry)) throw stale();
+            if (!copy.matchesSource(entry) || !RemarkableImages.current(store, current.scope, lease.note.entry(), copy.images())) throw stale();
             replaceBase(current.state, lease.token, lease.note);
             copy.put(store, limits, lease.token, lease.note);
             current.state.put("acceptedTag", etag(entry)).put("revision", revision).put("acceptedAt", store.now().toString());

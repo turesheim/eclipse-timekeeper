@@ -258,11 +258,14 @@ final class RemarkableTextEdit {
         }
         Bytes id(Item id) { return octet(id.author()).count(id.counter()); }
         Bytes author(UUID value, int index) {
+            return block(0x0c, new Bytes().count(16).uuid(value).octet(index).octet(0));
+        }
+        Bytes uuid(UUID value) {
             long high = value.getMostSignificantBits();
             var uuid = ByteBuffer.allocate(16).order(LITTLE_ENDIAN).putInt((int) (high >>> 32))
                     .putShort((short) (high >>> 16)).putShort((short) high)
                     .order(java.nio.ByteOrder.BIG_ENDIAN).putLong(value.getLeastSignificantBits());
-            return block(0x0c, new Bytes().count(16).append(uuid.array()).octet(index).octet(0));
+            return append(uuid.array());
         }
         Bytes record(int tag, Bytes data) { return integer(data.out.size()).integer(tag).append(data.array()); }
         Bytes block(int tag, Bytes data) { return octet(tag).integer(data.out.size()).append(data.array()); }
