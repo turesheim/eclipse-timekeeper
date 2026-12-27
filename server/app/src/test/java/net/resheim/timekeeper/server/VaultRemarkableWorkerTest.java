@@ -692,6 +692,7 @@ class VaultRemarkableWorkerTest {
     @Test void rateLimitBlocksNewWritesAndManualRequestsAndRevocationRequiresPairing() {
         var f = new Fixture(false);
         var schedule = f.schedule();
+        var normal = f.service.reads.intercept;
         var attempt = schedule.claim(f.owner).orElseThrow();
         f.service.reads.intercept = request -> request.url().toString().endsWith("v4/root")
                 ? new Reply(429, "120", new byte[0]) : null;
@@ -701,6 +702,13 @@ class VaultRemarkableWorkerTest {
         assertEquals("RATE_LIMITED", limited.body().path("problem").asText());
         assertTrue(limited.body().hasNonNull("retryAt"));
         assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(limited.etag())).status);
+        f.service.reads.intercept = normal;
+        f.pairAgain();
+        var renewed = f.progress();
+        assertEquals("RETRYING", renewed.body().path("phase").asText());
+        assertEquals("RATE_LIMITED", renewed.body().path("problem").asText());
+        assertEquals(limited.body().path("retryAt"), renewed.body().path("retryAt"));
+        assertFalse(renewed.body().path("canRequest").asBoolean());
         f.write("Later".getBytes(UTF_8));
         f.request();
         assertTrue(schedule.claim(f.owner).isEmpty());
@@ -718,6 +726,15 @@ class VaultRemarkableWorkerTest {
         assertTrue(store.transaction(f.owner, () -> f.auth.status().body().path("reconnect").asBoolean()));
         assertEquals("REMARKABLE_RECONNECT", assertThrows(ApiFailure.class, () -> schedule.claim(f.owner)).code);
         assertTrue(f.service.puts.isEmpty());
+        f.service.reads.intercept = normal;
+        f.pairAgain();
+        var repaired = f.progress();
+        assertEquals("QUEUED", repaired.body().path("phase").asText());
+        assertFalse(repaired.body().hasNonNull("retryAt"));
+        assertTrue(repaired.body().path("canRequest").asBoolean());
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+        assertEquals(3, f.current().known().size());
     }
 
     @Test void importsInkAsAnOwnedPngAndKeepsTheOriginalWhenTheLastStrokeDisappears() throws Exception {

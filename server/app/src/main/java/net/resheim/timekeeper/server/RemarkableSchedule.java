@@ -116,10 +116,15 @@ final class RemarkableSchedule {
             var now = store.now();
             if (failure != null) {
                 state.remove("nextAt");
-                int failures = Math.min(8, state.path("failures").asInt() + 1);
-                long delay = Math.max(retrySeconds, Math.min(1800, 15L << (failures - 1)));
-                state.put("error", failure.name()).put("failures", failures).put("retryAt", now.plusSeconds(delay).toString());
-                if (failure == Problem.RECONNECT) auth.rejected(binding);
+                state.put("error", failure.name());
+                if (failure == Problem.RECONNECT) {
+                    // The rejected device is fenced until a fresh pairing. No timed retry can renew it.
+                    auth.rejected(binding);
+                } else {
+                    int failures = Math.min(8, state.path("failures").asInt() + 1);
+                    long delay = Math.max(retrySeconds, Math.min(1800, 15L << (failures - 1)));
+                    state.put("failures", failures).put("retryAt", now.plusSeconds(delay).toString());
+                }
             } else {
                 int blocked = (claim.cursor == null ? 0 : state.path("blocked").asInt()) + incoming.blocked();
                 state.put("snapshot", claim.snapshot).put("blocked", blocked).put("failures", 0);
