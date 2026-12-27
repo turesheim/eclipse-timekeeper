@@ -39,7 +39,11 @@ final class WorkerProbe implements AutoCloseable {
     private final Connection schema;
 
     private WorkerProbe(int seconds) throws Exception {
-        schema = DriverManager.getConnection(URL);
+        schema = open(URL, seconds, store, limits);
+    }
+
+    static Connection open(String url, int seconds, ServerStore store, VaultLimits limits) throws Exception {
+        var schema = DriverManager.getConnection(url);
         ServerSchema.initializeOrValidate(schema, false);
         store.restoreFence = new InstanceRestoreFence();
         store.restoreFence.initialize(schema);
@@ -47,9 +51,9 @@ final class WorkerProbe implements AutoCloseable {
             @Override public Instant now() { return super.now().plusSeconds(seconds); }
         };
         store.slowTransactionMillis = 5_000;
-        store.jdbcUrl = URL;
+        store.jdbcUrl = url;
         store.datasource = AgroalDataSource.from(new AgroalDataSourceConfigurationSupplier()
-                .connectionPoolConfiguration(pool -> pool.maxSize(4).connectionFactoryConfiguration(f -> f.jdbcUrl(URL))));
+                .connectionPoolConfiguration(pool -> pool.maxSize(4).connectionFactoryConfiguration(f -> f.jdbcUrl(url))));
         store.vaultLimits = limits;
         limits.store = store;
         limits.fileBytes = 32_000_000;
@@ -57,6 +61,7 @@ final class WorkerProbe implements AutoCloseable {
         limits.totalBytes = 128_000_000;
         limits.entries = 500;
         limits.pageSize = 50;
+        return schema;
     }
 
     @Override public void close() throws Exception {
@@ -159,14 +164,14 @@ final class WorkerProbe implements AutoCloseable {
                     && status.at("/issues/0/comparison").asBoolean(), "Missing retained conflict");
     }
 
-    private static void peerEdit(RemarkableCloud peer, RemarkableSource.Identity id, String before, String after)
+    static void peerEdit(RemarkableCloud peer, RemarkableSource.Identity id, String before, String after)
             throws IOException {
         var base = RemarkableLibrary.open(peer);
         var version = base.metadata(id.notebook()).revision();
         var original = base.download(id.notebook(), version);
         var prior = before.getBytes(UTF_8);
         var map = RemarkableText.read(original).bind(id, prior);
-        var target = new Target(OWNER, base.account(), id.entry(), id.notebook(), UUID.randomUUID(), base.root(), version);
+        var target = new Target(id.owner(), base.account(), id.entry(), id.notebook(), UUID.randomUUID(), base.root(), version);
         var changed = RemarkableTextEdit.propose(original, id, prior, map, after.getBytes(UTF_8), target.operation()).orElseThrow();
         notebook(base, target, changed).orElseThrow().send(new CloudProbe.Lease(target));
     }

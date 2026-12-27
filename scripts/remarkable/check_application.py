@@ -9,6 +9,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import pwd
 import secrets
 import shutil
 import socket
@@ -26,11 +27,22 @@ API = '/api/v1/remarkable'
 LOCAL = ('127.0.0.1', 8080)
 HOSTS = ('webapp-prod.cloud.remarkable.engineering', 'eu.tectonic.remarkable.com')
 PANEL = Path('/web/check_panel.mjs')
+WORKER = Path('/worker')
 
 
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
+
+
+def disposable(home, directory, endpoint):
+    # Never give the worker access to the installed service, even if the operator passes a fixture path.
+    require(home.parent == Path('/tmp') and home.name.startswith('dv-rig-')
+            and home != Path(pwd.getpwuid(os.getuid()).pw_dir) and home.resolve() == home
+            and directory.resolve() == home / 'desktop'
+            and endpoint.resolve() == home / '.local/share/dagsverk-rmfakecloud/run/cloud.sock',
+            'Desktop round trips require the temporary library created by check_rig.py')
+    private(home)
 
 
 def fixture_tls():
@@ -104,6 +116,33 @@ def code():
         conn.close()
 
 
+def webdav_change(tokens):
+    """Edit the second line of a note whose first line has changed on the disconnected peer."""
+    def request(method, expected, role='writer', body=None, tag=None):
+        credential = base64.b64encode(('vault:' + tokens[role]).encode()).decode()
+        headers = {'Authorization': 'Basic ' + credential}
+        if tag:
+            headers.update({'If-Match': tag, 'Content-Type': 'text/markdown'})
+        conn = HTTPConnection(*LOCAL, timeout=30)
+        try:
+            conn.request(method, '/dav/notes/Studio/Workshop.md', body, headers)
+            response = conn.getresponse()
+            require(response.status == expected, f'WebDAV {method} expected {expected}, got {response.status}')
+            return response.read(), response.getheader('ETag')
+        finally:
+            conn.close()
+
+    source, tag = request('GET', 200)
+    require(source == b'# Test note\nPlan\n' and tag, 'Expected the original workshop note and its validator')
+    updated = b'# Test note\nShared plan\n'
+    request('PUT', 403, 'reader', updated, tag)
+    request('PUT', 204, body=updated, tag=tag)
+    request('PUT', 412, body=source, tag=tag)
+    saved, current = request('GET', 200)
+    require(saved == updated and current and current != tag, 'Unexpected content after stale WebDAV write')
+    print('PASS conditional WebDAV edit, read-only denial and stale retry while the peer change is pending', flush=True)
+
+
 def exercise():
     registry = []
     tokens = {}
@@ -113,6 +152,11 @@ def exercise():
                              permissions=['read'] if role == 'reader' else ['read', 'write']))
     Path('tokens.json').write_text(json.dumps(registry))
     key = base64.b64encode(secrets.token_bytes(32)).decode()
+
+    def desktop(**fields):
+        result = subprocess.run(['/node', PANEL], input=json.dumps(dict(token=tokens['writer'], **fields)).encode(),
+                                timeout=240, env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH='/browsers', TZ='UTC'))
+        require(result.returncode == 0, 'Desktop fixture did not complete')
 
     def call(method='GET', path=API, *, tag=None, role='writer', body=None, status=200):
         headers = {'Authorization':'Bearer ' + tokens[role]}
@@ -153,16 +197,14 @@ def exercise():
         setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
     with server(key):
         if PANEL.exists():
-            data = dict(setup=setup, password=secrets.token_urlsafe(32), token=tokens['writer'], code=code())
-            result = subprocess.run(['/node', PANEL], input=json.dumps(data).encode(), timeout=240,
-                                    env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH='/browsers', TZ='UTC'))
-            require(result.returncode == 0, 'Desktop fixture did not complete')
+            desktop(setup=setup, password=secrets.token_urlsafe(32), code=code())
         state, before = call()
         require(state['available'] and not state['paired'], 'Unexpected initial state')
         tag = scan(pair(before))
         require(not call(role='other')[0]['paired'], 'Connection crossed accounts')
         call('POST', API + '/check', tag=tag, role='reader', status=403)
         scope, validator = call(path=selection)
+        saved = {field:scope[field] for field in ('included', 'excluded', 'paused')}
         folder = next(item['id'] for item in scope['items'] if item['kind'] == 'FOLDER')
         rules = dict(included=[folder], excluded=[], paused=True)
         call('PUT', selection, tag=validator, body=rules)
@@ -179,8 +221,28 @@ def exercise():
         call(path=selection, status=409)
         tag = scan(pair(tag))
         call('PUT', selection, tag=old, body=rules, status=412)
-        require(call(path=selection)[0]['included'] == [folder], 'Same-account selection was lost')
+        restored, validator = call(path=selection)
+        require(restored['included'] == [folder], 'Same-account selection was lost')
+        if WORKER.is_dir():
+            require(len(saved['included']) == len(saved['excluded']) == 1 and not saved['paused'],
+                    'Expected a folder and exclusion from Desktop')
+            call('PUT', selection, tag=validator, body=saved)
         print('PASS Dagsverk restart, device reuse, local disconnect, re-pair and stale selection fence', flush=True)
+    def worker(stage):
+        # The app is stopped. Only the disposable test exchange can publish. No copy of the database is involved.
+        result = subprocess.run(['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true',
+                                 '-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage],
+                                input=json.dumps(dict(key=key, code=code())).encode(), timeout=120)
+        require(result.returncode == 0, 'Desktop worker did not complete')
+
+    if WORKER.is_dir():
+        worker('publish')
+        with server(key):
+            webdav_change(tokens)
+        worker('reconcile')
+        with server(key):
+            desktop(reopen=True)
+            require(call(path=API + '/sync')[0]['phase'] == 'UNAVAILABLE', 'Unexpected live publisher')
     with server(base64.b64encode(secrets.token_bytes(32)).decode()):
         state, tag = call()
         require(state['reconnect'], 'Changed device key was not detected')
@@ -209,6 +271,16 @@ async def fixture_connection(reader, writer, tls):
         writer.close()
 
 
+async def browser_test():
+    if WORKER.is_dir():
+        bridge = await asyncio.start_server(
+            lambda r, w: forward(r, w, lambda: asyncio.open_unix_connection('/cloud.sock')), '127.0.0.1', 3000)
+        async with bridge:
+            await asyncio.to_thread(exercise)
+    else:
+        await asyncio.to_thread(exercise)
+
+
 async def isolated():
     require({name for _, name in socket.if_nameindex()} == {'lo'}, 'Expected a private loopback namespace')
     with ZipFile('/server.zip') as archive:
@@ -220,7 +292,7 @@ async def isolated():
             browser = await asyncio.start_server(
                 lambda r, w: forward(r, w, lambda: asyncio.open_connection(*LOCAL)), '127.0.0.1', 8443, ssl=tls)
             async with browser:
-                await asyncio.to_thread(exercise)
+                await browser_test()
         else:
             await asyncio.to_thread(exercise)
 
@@ -233,10 +305,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', required=True, type=Path)
     parser.add_argument('--evidence', type=Path, help='Also exercise Desktop with Chromium and write synthetic screenshots')
-    parser.add_argument('--desktop-fixture', type=Path, help='Synthetic note and panel from the disposable worker check')
+    parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.desktop_fixture and not args.evidence:
         parser.error('A Desktop fixture requires --evidence')
+    if args.desktop_fixture:
+        disposable(Path.home(), args.desktop_fixture, SOCKET)
     dist = args.distribution.resolve()
     print('Dagsverk distribution SHA-256', verify(dist, dist.with_suffix('.zip.sha256').read_text().split()[0]), flush=True)
     private(ROOT)
@@ -254,6 +328,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
         captures = ['remarkable-index.png', 'remarkable-scope.png']
         if args.desktop_fixture:
+            from check_cloud import client
+            classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'DesktopWorkerProbe.java'))
+            command.extend(['--ro-bind', classes, WORKER])
             for name in ('note.md', 'panel.png'):
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
@@ -265,19 +342,25 @@ def main():
             browsers = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', Path.home() / '.cache/ms-playwright'))
             require(shutil.which('node') and (root / 'server/web/node_modules/@playwright/test').is_dir()
                     and browsers.is_dir(), 'Install the browser prerequisites first')
+            screenshots = Path(work) / 'screenshots'
+            screenshots.mkdir()
+            # Optional on minimal hosts where only DejaVu is installed. Keep the font inside this test.
+            if font := os.environ.get('DAGSVERK_RIG_EMOJI_FONT'):
+                require(Path(font).is_file(), 'Set DAGSVERK_RIG_EMOJI_FONT to a local Noto Color Emoji font file')
+                command.extend(['--ro-bind', Path(font).resolve(), '/tmp/.local/share/fonts/NotoColorEmoji.ttf'])
             command.extend(['--ro-bind', root / 'server/web/node_modules', '/web/node_modules',
                             '--ro-bind', root / 'server/scripts/configure_accounts.py', '/probes/configure_accounts.py',
                             '--ro-bind', Path(__file__).with_name('check_panel.mjs').resolve(), PANEL,
                             '--ro-bind', browsers.resolve(), '/browsers', '--ro-bind', shutil.which('node'), '/node',
                             '--ro-bind-try', '/etc/fonts', '/etc/fonts', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache',
-                            '--bind', work, '/evidence'])
+                            '--bind', screenshots, '/evidence'])
         command.extend([PYTHON, '-E', '-s', '-B', '/probes/check_application.py'])
         result = subprocess.run(command, timeout=660)
         require(result.returncode == 0, 'Packaged application test failed')
         if args.evidence:
             args.evidence.mkdir(mode=0o700, parents=True)
             for name in captures:
-                shutil.copyfile(Path(work) / name, args.evidence / name)
+                shutil.copyfile(screenshots / name, args.evidence / name)
 
 
 if __name__ == '__main__':

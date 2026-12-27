@@ -309,8 +309,8 @@ on a separate page avoids guessing how long text will reflow around them.
 Source ranges use the original UTF-8 bytes and line anchors. Repeated
 blocks have different image and page identities even for identical PNGs.
 The candidate writer can verify a prose change independently of the
-graphic page. A changed source range, placement, scene or image digest
-requires review.
+graphic page. A change of page identity, placement, source anchors or
+the native image digest requires review.
 
 The disposable worker stores a version 3 mapping with the block kind,
 first and last native text anchors, line range, page and image IDs and
@@ -320,8 +320,42 @@ verify every mapped page. V6 pen records can be added or erased if
 every other scene record is byte-identical and the visible pen order
 can be rendered. An annotated graphic gets a PNG embed in the note.
 An unchanged image without visible pen strokes does not duplicate the
-table or diagram in Notes. Replacing a mapped image, changing its
-source or modifying placement preserves both sides for review.
+table or diagram in Notes.
+
+The isolated worker can update a generated table or flowchart when its
+literal source changes on either side. It checks the original native
+members and requires the same kind, source range, anchors and raster
+dimensions. The affected graphic scene must still match the original
+unannotated scene byte for byte. The publication plan checks the old
+image and layout hashes against the pinned cloud index and permits only
+the specific replacement PNG. Neither the filename nor the placement
+changes. An overlay, a resized raster or unsupported syntax retains both
+versions for review. Other image pages keep their native data.
+
+### Local image dependencies
+
+On first publication of a selected local note, the worker recognizes
+standalone PNG embeds such as `![Map](../photos/City%20hall.png)` and
+`![[Plan.png]]` in top-level paragraphs. Code blocks, HTML and external
+addresses never trigger a download. Resolve an ordinary relative path
+from the note. Journal references under `assets/` also consider the
+configured asset folder. Wiki names must identify one file under the
+same rules as the Desktop file resolver. Ambiguous references, excluded
+subtrees, configuration files and missing dependencies block the note.
+Resolving a reference does not select its folder or any other file.
+
+The private map records the source asset ID separately from the image
+ID used by the tablet. The worker rechecks the owner, selection,
+resolution and content hash during staging and before the root update.
+The pending receipt keeps the original dependencies across a restart.
+A later independent image change or an added link in a mapped paragraph
+requires review. A new notebook received from the peer can contain
+literal links, but the worker never follows them to publish local bytes.
+Generated preview names are reserved for their original source map.
+Local dependencies share a 16 MB input budget with a 5 MB limit per
+file. Generated graphics and local images together have the limits below.
+
+### Rendering and limits
 
 The server uses its existing CommonMark parser to identify top-level
 paragraphs and closed Mermaid fences. Simple pipe tables use literal

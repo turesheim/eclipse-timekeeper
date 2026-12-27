@@ -127,13 +127,31 @@ class CloudRigTest(unittest.TestCase):
                 setup.main()
         install.assert_not_called()
 
-    def test_application_endpoint_refuses_other_destinations_before_tls(self):
+    def application(self):
         path = Path(self.rig.__file__).with_name('check_application.py')
         spec = importlib.util.spec_from_file_location('check_application', path)
         app = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, cloud_rig=self.rig):
             spec.loader.exec_module(app)
+        return app
 
+    def test_desktop_worker_requires_a_disposable_home_and_its_own_socket(self):
+        app = self.application()
+        with tempfile.TemporaryDirectory(dir='/tmp', prefix='dv-rig-') as tmp:
+            home = Path(tmp)
+            directory = home / 'desktop'
+            socket = home / '.local/share/dagsverk-rmfakecloud/run/cloud.sock'
+            app.disposable(home, directory, socket)
+            for invalid in ((Path.home(), directory, socket), (home, self.folder, socket),
+                            (home, directory, self.rig.SOCKET)):
+                with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                    app.disposable(*invalid)
+            directory.symlink_to(self.folder)
+            with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                app.disposable(home, directory, socket)
+
+    def test_application_endpoint_refuses_other_destinations_before_tls(self):
+        app = self.application()
         async def request(address, port):
             reader = asyncio.StreamReader()
             reader.feed_data(bytes([5, 2, 0, 2, 5, 1, 0, 1, *address]) + port.to_bytes(2))
