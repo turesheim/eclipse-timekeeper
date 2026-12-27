@@ -539,6 +539,43 @@ button.calendar-summary-card:disabled { opacity: .65; }
   padding: 1.25rem 0;
 }
 .remarkable-progress h3 .icon { margin-inline-end: .25rem; }
+.remarkable-review { overflow-wrap: anywhere; }
+.remarkable-review > a { align-self: start; }
+.remarkable-review form { margin: .5rem 0 1rem; }
+.remarkable-review .form-check { display: flex; gap: .75rem; align-items: flex-start; }
+.remarkable-review .form-check-input { margin-top: .1rem; }
+.remarkable-review .form-label { margin-top: 0; }
+.remarkable-sources {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  margin-block: 1.25rem;
+}
+.remarkable-sources > div { min-width: 0; }
+.remarkable-text {
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--bs-border-radius);
+  color: var(--bs-body-color);
+  margin: 0;
+  max-height: 22rem;
+  min-height: 5rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: .875rem;
+  white-space: pre-wrap;
+}
+.remarkable-layout { margin-block: 1rem; }
+.remarkable-layout h3 { margin: 0; }
+.remarkable-layout img {
+  background-color: white;
+  border: 1px solid var(--line);
+  border-radius: var(--bs-border-radius);
+  display: block;
+  margin-bottom: .5rem;
+  max-height: 22rem;
+  max-width: 100%;
+}
 .remarkable-problem {
   align-items: start;
   display: grid;

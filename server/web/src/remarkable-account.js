@@ -15,6 +15,12 @@ const failures = {
 };
 
 export async function renderRemarkable(view) {
+  const review = /^#account\/remarkable\/review\/([a-f0-9-]{36})$/.exec(location.hash);
+  if (review) {
+    const {renderRemarkableReview} = await import('./remarkable-review.js');
+    if (view.valid()) await renderRemarkableReview(view, review[1]);
+    return;
+  }
   const scope = /^#account\/remarkable\/selection(?:\/([a-f0-9-]{36}))?$/.exec(location.hash);
   if (scope) return renderRemarkableSelection(view, scope[1]);
   const card = section(view, t('remarkable.title'));

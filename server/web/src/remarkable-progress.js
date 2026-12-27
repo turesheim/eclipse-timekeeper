@@ -22,9 +22,10 @@ function reviewItem(item) {
   body.append(node('strong', item.name), node('p', message('review_' + reason), 'hint mb-0'));
   row.append(icon(item.folder ? 'folder' : 'file-text'), body);
   if (item.entryId && item.reason !== 'LOCAL_DELETED') {
-    const action = link(message('review_choice'), '#account/remarkable/selection/' + encodeURIComponent(item.entryId),
-      'btn btn-sm btn-outline-secondary');
-    action.setAttribute('aria-label', message('review_named', {name:item.name}));
+    const path = item.comparison ? 'review' : 'selection';
+    const action = link(message(item.comparison ? 'compare' : 'review_choice'),
+      '#account/remarkable/' + path + '/' + encodeURIComponent(item.entryId), 'btn btn-sm btn-outline-secondary');
+    action.setAttribute('aria-label', message(item.comparison ? 'compare_named' : 'review_named', {name:item.name}));
     row.append(action);
   }
   return row;

@@ -373,8 +373,8 @@ test('cloud progress, review pagination and a keyboard Sync now request use the 
   const card = (await open(page)).locator('.remarkable-progress');
   await expect(card).toContainText('2 queued · 3 to review');
   await expect(card).toContainText('Last successful sync with the cloud');
-  await expect(card.getByRole('link',{name:'Review selection for Workshop'})).toHaveAttribute('href',
-    '#account/remarkable/selection/' + first.entryId);
+  await expect(card.getByRole('link',{name:'Compare versions of Workshop'})).toHaveAttribute('href',
+    '#account/remarkable/review/' + first.entryId);
   await card.getByRole('button',{name:'Show more items'}).press('Enter');
   await expect(card.getByRole('listitem').last()).toBeFocused();
   await expect(card).toContainText('Restore it there');
@@ -448,3 +448,151 @@ test('paused selection and an unsaved Notes choice cannot start a pass', async (
   expect(changes).toEqual(['POST']);
   expect(paused.changes).toEqual([]);
 });
+
+async function reviewFixture(page, {failure,layout = false,offline = false} = {}) {
+  const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
+  const {first} = await progressFixture(page);
+  const path = '/api/v1/remarkable/reviews/' + first.entryId;
+  const calls = [];
+  let version = 1;
+  const tag = () => '"review-' + version + '"';
+  const headers = () => ({'Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(ownerId).toString('base64url'),ETag:tag()});
+  const panel = await page.evaluate(() => {
+    // A synthetic inert PNG, used only to exercise panel rendering and paging.
+    const canvas = document.createElement('canvas');
+    canvas.width = 260;
+    canvas.height = 56;
+    const draw = canvas.getContext('2d');
+    draw.lineWidth = 3;
+    draw.lineCap = 'round';
+    draw.strokeStyle = '#176653';
+    draw.beginPath();
+    draw.moveTo(15,35);
+    draw.bezierCurveTo(50,42,62,4,74,20);
+    draw.bezierCurveTo(87,54,129,2,138,26);
+    draw.bezierCurveTo(165,54,183,8,218,32);
+    draw.stroke();
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const panels = {pages:layout ? 2 : 1, unavailable:false, panels:[]};
+  await page.route('**' + path + '**', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (request.method() !== 'GET' || url.search) expect(request.headers()['if-match']).toBe(tag());
+    const reply = (json,status = 200) => route.fulfill({status,json,headers:headers()});
+    if (url.pathname.endsWith('/archive')) {
+      const copy = url.searchParams.get('copy');
+      calls.push(copy);
+      return route.fulfill({status:200,body:Buffer.from('native fixture'),headers:headers(),contentType:'application/octet-stream'});
+    }
+    if (request.method() === 'PUT') {
+      const decision = request.postDataJSON();
+      calls.push(decision);
+      if (failure && version++ === 1) {
+        if (failure === 'lost') return route.abort();
+        if (failure === 'unsafe') return reply({code:'REMARKABLE_UNSAFE'},422);
+        return reply({code:'STALE_VERSION'},412);
+      }
+      return reply({choice:decision.choice,copyName:decision.choice === 'BOTH' ? 'Workshop (reMarkable).rmdoc' : null});
+    }
+    const index = Number(url.searchParams.get('page'));
+    return reply({name:layout ? 'Plan.md' : 'Workshop.md',reason:layout ? 'LAYOUT' : 'OVERLAP',
+      common:'# Workshop\nMeet at 10:00\n- [ ] Bring plans',
+      local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
+      cloud:'# Workshop\nMeet at ' + (version === 1 ? '14:00' : '16:00') + '\n- [ ] Bring plans',
+      canUseLocal:!layout && !offline,canUseCloud:!offline,online:!offline,updated:version > 1,page:index,
+      originalLayout:panels,cloudLayout:layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels});
+  });
+  const account = await open(page);
+  await account.locator('a[href="#account/remarkable/review/' + first.entryId + '"]').click();
+  const card = page.locator('.remarkable-review');
+  await expect(card.getByRole('heading',{level:2})).toContainText(layout ? 'Plan.md' : 'Workshop.md');
+  return {card,calls};
+}
+
+test('a stale comparison keeps the merge draft, fetches new text and requires a new choice', async ({page,request}) => {
+  await page.setViewportSize({width:1440,height:1000});
+  await login(page,request);
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{failure:'stale'});
+  const pending = page.waitForEvent('download');
+  await card.getByRole('button',{name:'Notebook at conflict'}).click();
+  expect((await pending).suggestedFilename()).toBe('notebook-retained.rmdoc');
+  const merge = card.getByRole('radio',{name:'Merge the text myself'});
+  const submit = card.getByRole('button',{name:'Apply decision'});
+  const draft = card.getByLabel('Merged text');
+  await expect(submit).toBeDisabled();
+  await merge.press('Space');
+  await expect(draft).toBeFocused();
+  const text = '# Workshop\nMeet at 15:00\n- [ ] Bring plans';
+  await draft.fill(text);
+  await submit.press('Enter');
+  await expect(card.getByRole('alert')).toContainText('Your draft is still here');
+  await expect(card.getByRole('region',{name:'reMarkable',exact:true})).toContainText('16:00');
+  await expect(draft).toHaveValue(text);
+  await expect(draft).toHaveAttribute('readonly','');
+  await expect(submit).toBeDisabled();
+  const dismissed = page.waitForEvent('dialog').then(dialog => dialog.dismiss());
+  await card.getByRole('link',{name:'Back to reMarkable'}).click();
+  await dismissed;
+  await expect(page).toHaveURL(/#account\/remarkable\/review\//);
+  await merge.check();
+  await expect(draft).toHaveValue(text);
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  await captureScreenshot(page,{path:'test-results/remarkable-review.png',fullPage:true});
+  await submit.click();
+  await expect(card.getByRole('status')).toContainText('Decision saved');
+  expect(calls).toEqual(['retained',{choice:'MERGE',text},{choice:'MERGE',text}]);
+});
+
+test('unsafe reflow keeps the original notebook and offers a separate file on narrow Norwegian Desktop', async ({page,request}) => {
+  await login(page,request,{language:'nb-NO'});
+  await setTheme(page,'timekeeper-dark');
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{layout:true});
+  await expect(card.getByRole('radio',{name:'Behold teksten fra Dagsverk'})).toBeDisabled();
+  await expect(card.getByRole('radio',{name:'Slå sammen teksten selv'})).toBeDisabled();
+  const image = card.getByRole('img');
+  await expect(image).toBeVisible();
+  expect(await image.evaluate(element => element.complete && !!element.naturalWidth)).toBe(true);
+  await card.getByRole('button',{name:'Neste side'}).click();
+  await expect(card).toContainText('Enkelte objekter kunne ikke vises');
+  await card.getByRole('button',{name:'Forrige side'}).click();
+  await expect(image).toBeVisible();
+  await card.getByRole('radio',{name:'Behold begge og stopp synkroniseringen av dette notatet'}).check();
+  await image.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  await captureScreenshot(page,{path:'test-results/remarkable-layout-narrow.png',fullPage:true});
+  await card.getByRole('button',{name:'Lagre en egen kopi'}).click();
+  await expect(card.getByRole('status')).toContainText('Workshop (reMarkable).rmdoc');
+  expect(calls).toEqual([{choice:'BOTH'}]);
+});
+
+test('read-only offline comparison permits retained downloads without a resolution form', async ({page,request}) => {
+  await login(page,request,{readOnly:true});
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{offline:true});
+  await expect(card).toContainText('Showing the saved comparison');
+  await expect(card.getByRole('radio')).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Current notebook'})).toHaveCount(0);
+  const pending = page.waitForEvent('download');
+  await card.getByRole('button',{name:'Common notebook'}).click();
+  expect((await pending).suggestedFilename()).toBe('notebook-base.rmdoc');
+  expect(calls).toEqual(['base']);
+});
+
+for (const failure of ['lost','unsafe']) test('keep a draft after a ' + failure + ' decision without repeating the command',
+  async ({page,request}) => {
+    await login(page,request);
+    await fixture(page,true,true);
+    const {card,calls} = await reviewFixture(page,{failure});
+    await card.getByRole('radio',{name:'Merge the text myself'}).check();
+    const text = 'My draft';
+    await card.getByLabel('Merged text').fill(text);
+    await card.getByRole('button',{name:'Apply decision'}).click();
+    await expect(card.getByRole('alert')).toContainText(failure === 'lost' ? 'could not be confirmed' : 'cannot be applied safely');
+    await expect(card.getByLabel('Merged text')).toHaveValue(text);
+    expect(calls).toEqual([{choice:'MERGE',text}]);
+  });

@@ -1,0 +1,253 @@
+import {button, link, node, section} from './account-ui.js';
+import {t} from './i18n.js';
+import {icon} from './icons.js';
+
+const message = (key, values) => t('remarkable.' + key, values);
+const options = {LOCAL:'use_local', CLOUD:'use_cloud', MERGE:'combine', BOTH:'keep_both'};
+
+function source(label, value) {
+  const group = node('div');
+  const heading = node('h3', message(label), 'h5');
+  const text = value == null ? node('p', message('no_text'), 'hint') : node('pre', value, 'remarkable-text');
+  text.tabIndex = 0;
+  text.setAttribute('role', 'region');
+  text.setAttribute('aria-label', heading.textContent);
+  group.append(heading, text);
+  return group;
+}
+
+function previews(label, layout, index) {
+  const column = node('div');
+  column.append(node('h4', message(label), 'h6'));
+  if (index >= layout.pages) column.append(node('p', message('no_page'), 'hint'));
+  else if (!layout.panels.length && !layout.unavailable) column.append(node('p', message('no_graphics'), 'hint'));
+  for (const data of layout.panels) {
+    const image = node('img');
+    image.src = 'data:image/png;base64,' + data;
+    image.alt = message('panel_alt', {name:message(label),page:index + 1});
+    column.append(image);
+  }
+  if (layout.unavailable) column.append(node('p', message('preview_issue'), 'hint'));
+  return column;
+}
+
+export async function renderRemarkableReview(view, entryId) {
+  const resource = '/remarkable/reviews/' + encodeURIComponent(entryId);
+  const card = section(view, message('compare'));
+  card.classList.add('remarkable-review');
+  const back = link(message('connection'), '#account/remarkable', 'link-body-emphasis');
+  back.prepend(icon('left'), ' ');
+  const feedback = node('p', message('loading'), 'mt-3');
+  feedback.setAttribute('role','status');
+  feedback.tabIndex = -1;
+  const content = node('div');
+  const refresh = button(message('reload_comparison'), () => void view.run(() => load()));
+  const form = node('form');
+  const choices = node('fieldset');
+  const submit = node('button', message('resolve'), 'btn btn-primary');
+  submit.type = 'submit';
+  const draftBox = node('div', undefined, 'mb-3');
+  const draft = node('textarea', undefined, 'form-control font-monospace');
+  draft.id = 'remarkable-draft';
+  draft.rows = 5;
+  draft.maxLength = 4194304;
+  const label = node('label', message('combined_text'), 'form-label');
+  label.htmlFor = draft.id;
+  draftBox.append(label, draft, node('p', message('combine_help'), 'hint'));
+  form.append(choices, draftBox, submit);
+  form.hidden = true;
+  refresh.hidden = true;
+  card.append(back, feedback, content, form, refresh);
+  let current, busy = false, changed = false, choice = '', done = false;
+  const valid = () => view.valid() && card.isConnected;
+
+  function notice(text, error = false) {
+    feedback.className = error ? 'alert alert-warning mt-3' : 'mt-3 hint';
+    feedback.setAttribute('role', error ? 'alert' : 'status');
+    feedback.textContent = text;
+    feedback.hidden = !text;
+    if (text) feedback.focus();
+  }
+
+  function controls() {
+    const online = current?.data.online;
+    for (const control of content.querySelectorAll('button')) control.disabled = busy || !current;
+    refresh.disabled = busy;
+    refresh.hidden = done;
+    choices.disabled = busy || !online;
+    draftBox.hidden = choice !== 'MERGE' && !changed;
+    draft.readOnly = busy || choice !== 'MERGE';
+    submit.disabled = busy || !choice || !online;
+    submit.textContent = message(choice === 'BOTH' ? 'save_separate' : 'resolve');
+    if (changed && !done) view.dirty.add(form);
+    else view.clean(form);
+  }
+
+  function decisions(data) {
+    choices.replaceChildren(node('legend', message('choose_version'), 'h5'));
+    choice = '';
+    for (const [value, key] of Object.entries(options)) {
+      const available = value === 'LOCAL' ? data.canUseLocal : value === 'CLOUD' ? data.canUseCloud
+        : value === 'MERGE' ? data.canUseCloud && data.local != null && data.reason !== 'LAYOUT' : data.online;
+      const row = node('label', undefined, 'form-check mb-2');
+      const radio = node('input', undefined, 'form-check-input');
+      radio.type = 'radio';
+      radio.name = 'decision';
+      radio.value = value;
+      radio.disabled = !available;
+      radio.addEventListener('change', () => {
+        choice = value;
+        controls();
+        if (value === 'MERGE') draft.focus();
+      });
+      row.append(radio, node('span', message(key), 'form-check-label'));
+      choices.append(row);
+    }
+    choices.append(node('p', message('both_help'), 'hint'));
+    if (!changed) draft.value = data.local ?? '';
+    form.hidden = false;
+  }
+
+  function paint(result, pageOnly = false) {
+    current = result;
+    const data = result.data;
+    card.querySelector('h2').textContent = message('compare_named', {name:data.name});
+    const intro = message(data.reason === 'LAYOUT' ? 'review_layout' :
+      data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
+    const columns = node('div', undefined, 'remarkable-sources');
+    columns.append(source('common_text', data.common), source('local_text', data.local), source('cloud_text', data.cloud));
+    content.replaceChildren(node('p', intro, 'mt-3'), columns);
+    if (data.updated) content.append(node('p', message('copies_changed'), 'hint'));
+    const index = data.page;
+    const total = Math.max(data.originalLayout.pages, data.cloudLayout.pages);
+    const displays = [data.originalLayout,data.cloudLayout];
+    if (total > 1 || displays.some(layout => layout.panels.length || layout.unavailable) || data.reason === 'LAYOUT') {
+      const layout = node('div', undefined, 'remarkable-layout');
+      const title = node('h3', message('page_number',{page:index + 1,total}), 'h5');
+      title.tabIndex = -1;
+      const navigation = node('div', undefined, 'd-flex flex-wrap gap-2 align-items-center mb-2');
+      navigation.append(title);
+      for (const [offset, key] of [[-1, 'previous_page'],[1, 'next_page']]) {
+        const next = index + offset;
+        if (next >= 0 && next < total) navigation.append(button(message(key),
+          () => void view.run(() => load(next)), 'btn btn-sm btn-outline-secondary'));
+      }
+      const panels = node('div', undefined, 'remarkable-sources');
+      panels.append(previews('common_text', displays[0], index), previews('cloud_text', displays[1], index));
+      layout.append(navigation, panels, node('p', message('preview_help'), 'hint'));
+      content.append(layout);
+      if (pageOnly) title.focus();
+    }
+    const downloads = node('div', undefined, 'd-flex flex-wrap gap-2 my-3');
+    for (const copy of ['base','retained','cloud']) {
+      if (copy === 'cloud' && !data.online) continue;
+      const action = button(message('download_' + copy), () => void view.run(() => download(copy)),
+        'btn btn-sm btn-outline-secondary');
+      action.prepend(icon('download'), ' ');
+      downloads.append(action);
+    }
+    content.append(downloads);
+    if (!data.online) content.append(node('p', message('review_offline'), 'alert alert-warning'));
+    if (view.canWrite && !pageOnly) decisions(data);
+  }
+
+  async function reconcile(error) {
+    if (error.status === 401) throw error;
+    const reason = error.uncertain ? 'decision_unknown' : 'decision_stale';
+    current = undefined;
+    choice = '';
+    try {
+      const fresh = await view.session.request(resource,{timeout:210000});
+      if (!valid()) return;
+      paint(fresh);
+      notice(message(reason), true);
+    } catch (failure) {
+      if (!valid()) return;
+      if (failure.status === 401) throw failure;
+      content.replaceChildren();
+      notice(message(error.uncertain ? 'decision_unknown' : 'comparison_missing'), true);
+    }
+  }
+
+  async function load(page) {
+    if (busy || !valid() || done) return;
+    const paging = page != null;
+    busy = true;
+    controls();
+    try {
+      const result = await view.session.request(resource + (paging ? '?page=' + page : ''),
+        {etag:paging ? current.etag : undefined,timeout:210000});
+      if (!valid()) return;
+      paint(result, paging);
+      notice('');
+    } catch (error) {
+      if (!valid()) return;
+      if (error.status === 401) throw error;
+      if (error.status === 412) return await reconcile(error);
+      current = undefined;
+      content.replaceChildren();
+      notice(message([403,404,409].includes(error.status) ? 'comparison_missing' : 'progress_error'), true);
+    } finally {
+      if (valid()) { busy = false; controls(); }
+    }
+  }
+
+  async function download(copy) {
+    if (!current || busy || !valid()) return;
+    busy = true;
+    controls();
+    try {
+      const result = await view.session.request(resource + '/archive?copy=' + copy,
+        {etag:current.etag, binary:'application/octet-stream', timeout:210000});
+      if (!valid()) return;
+      const file = node('a');
+      const url = URL.createObjectURL(result.data);
+      file.href = url;
+      file.download = 'notebook-' + copy + '.rmdoc';
+      file.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (error) {
+      if (!valid()) return;
+      if (error.status === 401) throw error;
+      if (error.status === 412) return await reconcile(error);
+      notice(message('download_failed'), true);
+    } finally {
+      if (valid()) { busy = false; controls(); }
+    }
+  }
+
+  async function resolve() {
+    if (!valid() || busy || !current || !choice || !view.canWrite || submit.disabled) return;
+    if (changed && choice !== 'MERGE' && !window.confirm(t('ui.discard_unsaved_account_changes'))) return;
+    const body = {choice};
+    if (choice === 'MERGE') body.text = draft.value;
+    busy = true;
+    controls();
+    try {
+      const result = await view.session.request(resource, {method:'PUT',body,etag:current.etag,timeout:210000});
+      if (!valid()) return;
+      done = true;
+      current = undefined;
+      draft.value = '';
+      form.hidden = true;
+      content.replaceChildren();
+      notice(result.data.copyName ? message('saved_separate',{name:result.data.copyName}) : message('resolved'));
+    } catch (error) {
+      if (!valid()) return;
+      if (error.status === 401) throw error;
+      if (error.status === 412 || error.uncertain || [404,409].includes(error.status)) return await reconcile(error);
+      const key = [413,507].includes(error.status) ? 'review_quota' : error.status === 422 ? 'merge_rejected' : 'decision_error';
+      notice(message(key), true);
+    } finally {
+      if (valid()) { busy = false; controls(); }
+    }
+  }
+
+  draft.addEventListener('input', () => { changed = true; controls(); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void view.run(resolve,{write:true});
+  });
+  view.cleanup.add(() => { draft.value = ''; current = undefined; });
+  await load();
+}
