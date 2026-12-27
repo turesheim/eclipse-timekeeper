@@ -41,10 +41,14 @@ def main():
     parser.add_argument('--distribution', type=Path, required=True)
     parser.add_argument('--images', type=Path)
     parser.add_argument('--rmfakecloud', type=Path, help='Optional offline copy of the pinned release')
+    parser.add_argument('--application', action='store_true', help='Also exercise the packaged server and encrypted storage')
+    parser.add_argument('--evidence', type=Path, help='Include the application and its Chromium UI with synthetic evidence')
     args = parser.parse_args()
     # Keep the socket path below the Linux sockaddr_un limit even on long CI workspace paths.
     with tempfile.TemporaryDirectory(prefix='dv-rig-', dir='/tmp') as home:
         env = dict(os.environ, HOME=home)
+        if args.evidence:
+            env.setdefault('PLAYWRIGHT_BROWSERS_PATH', str(Path.home() / '.cache/ms-playwright'))
         prepare = [*LAUNCHER, 'prepare']
         if args.rmfakecloud:
             prepare.extend(['--rmfakecloud', args.rmfakecloud])
@@ -66,6 +70,11 @@ def main():
                 raise SystemExit('Unexpected result from repeated initialization')
             subprocess.run([*probe, '--persistent'], env=env, check=True)
             print('PASS repeat setup, restart, device reuse and refusal to reseed', flush=True)
+            if args.application or args.evidence:
+                app = [sys.executable, '-B', HERE / 'check_application.py', '--distribution', args.distribution]
+                if args.evidence:
+                    app.extend(['--evidence', args.evidence])
+                subprocess.run(app, env=env, check=True)
         subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images], env=env, check=True)
 
 

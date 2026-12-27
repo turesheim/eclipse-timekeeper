@@ -1,5 +1,6 @@
 """Exercise provisioning failure modes offline, without installing a unit or starting the server."""
 
+import asyncio
 import hashlib
 import importlib.util
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'The rmfakecloud rig uses Linux namespaces')
@@ -69,3 +70,24 @@ class CloudRigTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'owner-only'):
             self.prepare()
         self.assertEqual((moved / 'data').read_bytes(), b'existing data')
+
+    def test_application_endpoint_refuses_other_destinations_before_tls(self):
+        path = Path(self.rig.__file__).with_name('check_application.py')
+        spec = importlib.util.spec_from_file_location('check_application', path)
+        app = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, cloud_rig=self.rig):
+            spec.loader.exec_module(app)
+
+        async def request(address, port):
+            reader = asyncio.StreamReader()
+            reader.feed_data(bytes([5, 2, 0, 2, 5, 1, 0, 1, *address]) + port.to_bytes(2))
+            reader.feed_eof()
+            writer = MagicMock(spec=asyncio.StreamWriter)
+            with patch.object(app, 'forward', new_callable=AsyncMock) as forward:
+                await app.fixture_connection(reader, writer, None)
+                writer.close.assert_called_once()
+                writer.start_tls.assert_not_called()
+                forward.assert_not_awaited()
+
+        asyncio.run(request((127, 0, 0, 1), 443))
+        asyncio.run(request((192, 0, 2, 1), 8080))
