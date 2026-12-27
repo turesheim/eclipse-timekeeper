@@ -1408,6 +1408,29 @@ class VaultRemarkableWorkerTest {
         assertEquals(reads, f.service.reads.rootReads);
     }
 
+    @Test void anAppendedTaskAndAnIndependentCompletionKeepTheOriginalTaskAndOnlyPublishOnce() throws Exception {
+        var f = new Fixture(false);
+        String body = "\ufeff---\r\nkeep: untouched\r\n---\r\n- [ ] Review\r\n";
+        f.write(body.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var task = store.transaction(f.owner, () -> store.service().tasks().stream().findFirst().orElseThrow().id());
+        String checked = body.replace("[ ]", "[x]");
+        f.tablet(body.getBytes(UTF_8), checked.getBytes(UTF_8));
+        String suffix = "- [ ] Deliver 🐦\r\n";
+        f.write((body + suffix).getBytes(UTF_8));
+        f.service.puts.clear();
+        assertEquals(new RemarkableSync.Result(1, 2, 0, 0), f.run());
+        assertEquals(3, f.run().unchanged());
+        assertEquals(1, java.util.Collections.frequency(f.service.puts, "root"));
+        byte[] merged = (checked + suffix).getBytes(UTF_8);
+        assertArrayEquals(merged, f.read());
+        assertArrayEquals(merged, f.accepted(f.note).source());
+        var tasks = store.transaction(f.owner, () -> store.service().tasks());
+        assertEquals(2, tasks.size());
+        assertEquals(TaskStatus.COMPLETED, tasks.stream().filter(item -> item.id().equals(task))
+                .findFirst().orElseThrow().planning().status());
+    }
+
     @Test void mergesIndependentOfflineEditsAndRetainsAnOverlapWhileAnotherNoteProgresses() throws Exception {
         var f = new Fixture(false);
         assertEquals(3, f.run().accepted());

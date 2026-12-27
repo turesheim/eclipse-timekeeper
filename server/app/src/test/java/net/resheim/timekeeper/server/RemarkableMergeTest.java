@@ -98,6 +98,41 @@ class RemarkableMergeTest {
         assertArrayEquals(append.getBytes(UTF_8), RemarkableText.read(local.cloudEdit()).initialSource(note).orElseThrow());
     }
 
+    @Test void appendingAfterAFinalNewlineReusesTheBlankAnchorAndPreservesIndependentPeerEdits() throws Exception {
+        String header = "\ufeff---\r\nkeep: yes\r\n---\r\n";
+        String appended = header + BODY.replace("\n", "\r\n") + "- [ ] 🫐 Øya\r\nNext\n";
+        byte[] local = appended.getBytes(UTF_8);
+        var peer = edit(BODY.replaceFirst("Same", "Strand 🏝"));
+        var result = merge(local, peer);
+        assertEquals(Issue.NONE, result.issue());
+        byte[] accepted = appended.replaceFirst("Same", "Strand 🏝").getBytes(UTF_8);
+        assertArrayEquals(accepted, result.localEdit());
+        var updated = result.cloudEdit();
+        var map = RemarkableText.read(updated).bind(note, accepted);
+        assertEquals(baseline.spans().size() + 2, map.spans().size());
+        for (int i = 0; i < baseline.spans().size(); i++)
+            assertEquals(baseline.spans().get(i).anchor(), map.spans().get(i).anchor());
+        noWrites(compare(note, accepted, updated, map, accepted, updated, UUID.randomUUID()), Issue.NONE);
+    }
+
+    @Test void aPeerAppendFillsTheLastEmptyParagraphWithoutAddingABlankLine() throws Exception {
+        String suffix = "Ny 🫐\nNext\n";
+        var appended = edit(BODY + suffix);
+        var local = BODY.replace("[ ]", "[x]").replace("\n", "\r\n");
+        var merged = merge(local.getBytes(UTF_8), appended);
+        assertEquals(Issue.NONE, merged.issue());
+        var expected = (local + suffix.replace("\n", "\r\n")).getBytes(UTF_8);
+        assertArrayEquals(expected, merged.localEdit());
+        RemarkableText.read(merged.cloudEdit()).bind(note, expected);
+        var same = merge((BODY + suffix).getBytes(UTF_8), appended);
+        assertEquals(Issue.NONE, same.issue());
+        assertNull(same.localEdit());
+        assertNull(same.cloudEdit());
+        noWrites(merge((BODY + "Local\n").getBytes(UTF_8), appended), Issue.OVERLAP);
+        noWrites(merge((BODY + "Local\n").getBytes(UTF_8), edit(BODY + "Peer")), Issue.OVERLAP);
+        noWrites(merge((BODY.replaceFirst("Same", "Rewritten") + "Local\n").getBytes(UTF_8), book), Issue.STRUCTURE);
+    }
+
     @Test void aBatchOfTaskChangesPreservesAnchorsThroughPeerEditsAndAnotherRoundTrip() throws Exception {
         String header = "\ufeff---\r\nprivate: yes\r\n---\r\n";
         String body = "# Work 🫐\r\n- [ ] Start [[Øya]]  \r\n  - [X] Finish\r\n- [ ] Send\r\n";

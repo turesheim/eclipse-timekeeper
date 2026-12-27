@@ -221,8 +221,12 @@ The generated format 2 manifest still needs a tablet import test.
 
 For an existing document the writer first binds the retained scene to
 the exact source map. It can change one paragraph or append paragraphs
-after an unchanged final text page. An extra blank page makes an append
-ambiguous. A changed span uses the longest unchanged scalar prefix and
+at the end of the final text page. A trailing newline already starts
+an empty paragraph. An append can fill it, preserving its native ID
+and assigning new IDs only to the new separators. Independent edits
+to earlier paragraphs on the other side can merge with the append.
+Different concurrent appends, a split or an extra blank page require
+review. A changed span uses the longest unchanged scalar prefix and
 suffix, tombstones the removed IDs and assigns an unused author slot to
 insertions. A stable operation UUID makes a retry reproducible. The
 writer retains the other runs, styles, geometry, non-text records and

@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -97,6 +98,37 @@ final class RemarkableSource {
                 new String(source, span.start(), span.end() - span.start(), UTF_8))).toList();
     }
 
+    private static boolean matchesPrefix(List<Line> prior, int index, String text) {
+        String original = prior.get(index).text();
+        // A final newline already owns an empty paragraph. Typing there retains its anchor.
+        return original.equals(text) || index == prior.size() - 1 && original.isEmpty();
+    }
+
+    static boolean appendOnly(List<Line> prior, List<String> after) {
+        if (after.size() <= prior.size()) return false;
+        for (int i = 0; i < prior.size(); i++)
+            if (!matchesPrefix(prior, i, after.get(i))) return false;
+        return true;
+    }
+
+    /** Preserve an unanchored local suffix byte for byte while patching the already mapped lines. */
+    static byte[] patchBeforeAppend(Identity identity, byte[] local, List<Line> merged) {
+        int remaining = merged.size();
+        for (int i = bodyStart(identity, local); i < local.length; i++) {
+            if (local[i] != '\n' || --remaining != 0) continue;
+            int end = i > 0 && local[i - 1] == '\r' ? i - 1 : i;
+            byte[] prefix = Arrays.copyOf(local, end);
+            var map = bind(identity, prefix, merged.stream().map(Line::anchor).toList());
+            var update = patch(identity, prefix, map, merged);
+            if (update.isEmpty()) return local;
+            var out = new ByteArrayOutputStream();
+            out.writeBytes(update.get());
+            out.write(local, end, local.length - end);
+            return out.toByteArray();
+        }
+        throw new Conflict(identity, "missing appended paragraphs");
+    }
+
     /** Returns no candidate for an exact no-op. A split, join or reorder requires review. */
     static Optional<byte[]> patch(Identity identity, byte[] source, Baseline baseline, List<Line> remote) {
         var original = project(identity, source, baseline);
@@ -104,12 +136,18 @@ final class RemarkableSource {
         if (original.equals(remote)) return Optional.empty();
         var output = new ByteArrayOutputStream();
         if (remote.size() > original.size()) {
-            if (!original.equals(remote.subList(0, original.size())))
-                throw new Conflict(identity, "append changed existing paragraphs");
+            for (int i = 0; i < original.size(); i++) {
+                var prior = original.get(i);
+                var next = remote.get(i);
+                if (next == null || !prior.anchor().equals(next.anchor()) || !matchesPrefix(original, i, next.text()))
+                    throw new Conflict(identity, "append changed existing paragraphs");
+            }
             // Match the last source separator, falling back to LF for a single line.
             int last = baseline.spans().getLast().start();
             boolean crlf = last >= 2 && source[last - 2] == '\r' && source[last - 1] == '\n';
             output.writeBytes(source);
+            if (original.getLast().text().isEmpty())
+                output.writeBytes(encodeLine(identity, remote.get(original.size() - 1).text()));
             for (Line line : remote.subList(original.size(), remote.size())) {
                 if (line == null || line.anchor() == null
                         || !line.anchor().page().equals(original.getLast().anchor().page()))
