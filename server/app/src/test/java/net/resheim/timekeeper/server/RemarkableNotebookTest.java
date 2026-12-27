@@ -125,6 +125,138 @@ class RemarkableNotebookTest {
         return ImageIO.read(new ByteArrayInputStream(bytes));
     }
 
+    @Test void createsTheIndependentPlainSceneAndKeepsPrivateFrontmatterOutOfItsMembers() throws Exception {
+        var author = UUID.fromString("01638b7d-7cba-45cc-b86a-f54f3cc860dc");
+        var parent = UUID.randomUUID();
+        var literal = "aÆ\nAb😄\n";
+        var source = ("\ufeff---\r\nprivate: true\r\n---\r\n" + literal.replace("\n", "\r\n")).getBytes(UTF_8);
+        var book = RemarkableNewNotebook.create(note, A, author, parent, "Blå «dag»", 123, source);
+        var scene = book.member(FIRST + ".rm");
+        var raw = new byte[scene.remaining()];
+        scene.get(raw);
+        // SHA-256 of rmscene 0.8.0 simple_text_document(literal, AUTHOR), encoded as in probe.py.
+        assertEquals("4fe3f5154207060b3b6470f5bafb53647d9329be70ed522af15d40f42dd87819",
+                JournalMarkdown.hash(raw));
+        assertEquals(book.original(), RemarkableNewNotebook.create(note, A, author, parent,
+                "Blå «dag»", 123, literal.getBytes(UTF_8)).original());
+        var metadata = JsonValues.MAPPER.readTree(UTF_8.decode(book.member(DOC + ".metadata")).toString());
+        assertEquals(parent.toString(), metadata.path("parent").asText());
+        assertEquals("Blå «dag»", metadata.path("visibleName").asText());
+        var read = RemarkableText.read(book);
+        assertArrayEquals(literal.getBytes(UTF_8), read.initialSource(note).orElseThrow());
+        assertEquals(author, read.bind(note, source).spans().get(1).anchor().author());
+        assertTrue(RemarkablePreview.render(book, A).isEmpty());
+        byte[] revised = ("\ufeff---\r\nprivate: true\r\n---\r\naÆ\r\n- [x] [[Øya]] 😄\r\n").getBytes(UTF_8);
+        var changed = RemarkableTextEdit.propose(book, note, source, read.bind(note, source), revised,
+                UUID.randomUUID()).orElseThrow();
+        assertArrayEquals(revised, RemarkableText.read(changed).patch(note, source, read.bind(note, source)).orElseThrow());
+    }
+
+    @Test void appendsParagraphsOnlyAfterAllExistingLinesOnAnUnambiguousLastPage() throws Exception {
+        byte[] source = "Same\r\nSame".getBytes(UTF_8);
+        var book = RemarkableNewNotebook.create(note, A, UUID.randomUUID(), UUID.randomUUID(), "Draft", 0, source);
+        var baseline = RemarkableText.read(book).bind(note, source);
+        var operation = UUID.randomUUID();
+        byte[] revised = "Same\r\nSame\r\nØy😀\r\n\r\nSame".getBytes(UTF_8);
+        var changed = RemarkableTextEdit.propose(book, note, source, baseline, revised, operation).orElseThrow();
+        var read = RemarkableText.read(changed);
+        assertArrayEquals(revised, read.patch(note, source, baseline).orElseThrow());
+        var map = read.bind(note, revised);
+        assertEquals(new RemarkableSource.Anchor(A, operation, 5), map.spans().get(3).anchor());
+        var more = "Same\r\nSame\r\nØy😀\r\n\r\nSame!".getBytes(UTF_8);
+        assertTrue(RemarkableTextEdit.propose(changed, note, revised, map, more, UUID.randomUUID()).isPresent());
+        var ambiguous = withText(TEXT);
+        var prior = PLAIN.getBytes(UTF_8);
+        assertThrows(RemarkableSource.Conflict.class, () -> RemarkableTextEdit.propose(ambiguous, note, prior,
+                RemarkableText.read(ambiguous).bind(note, prior), (PLAIN + "\nextra").getBytes(UTF_8), operation));
+    }
+
+    @Test void refusesInvalidOrOversizedNewTextWithoutPublishingAnEmptyNotebook() {
+        for (byte[] source : List.of(new byte[0], "---\nowner: private\n---\n".getBytes(UTF_8),
+                new byte[]{(byte) 0xff}, "x".repeat(1_048_577).getBytes(UTF_8), "\n".repeat(65_536).getBytes(UTF_8)))
+            assertThrows(RemarkableSource.Conflict.class, () -> RemarkableNewNotebook.create(note, A, UUID.randomUUID(),
+                    UUID.randomUUID(), "Draft", 123, source));
+    }
+
+    private static byte[] unchangedRecords(RemarkableNotebook book) throws IOException {
+        var records = new ByteArrayOutputStream();
+        RemarkableScene.visit(book.member(FIRST + ".rm"), (tag, body) -> {
+            if (tag >>> 24 == 7 || tag >>> 24 == 9 || tag >>> 24 == 10) return;
+            records.writeBytes(ByteBuffer.allocate(8).putInt(tag).putInt(body.remaining()).array());
+            while (body.hasRemaining()) records.write(body.get());
+        });
+        return records.toByteArray();
+    }
+
+    @Test void proposesTwoIndependentTextEditsWithoutRebuildingInkOrReplacingTheOriginal() throws Exception {
+        String info = "140000000000010a1401000000240200000034110000004405000000";
+        var book = graphics(ROOT + LAYER + CHILD + STROKE + TEXT + info, TABLE);
+        var bytes = ByteBuffer.wrap(Files.readAllBytes(directory.resolve("private.rmdoc")));
+        String header = "\ufeff---\r\ncustom: preserve\r\n---\r\n";
+        String original = header + PLAIN.replace("\n", "\r\n");
+        byte[] source = original.getBytes(UTF_8);
+        var baseline = RemarkableText.read(book).bind(note, source);
+        UUID operation = UUID.randomUUID();
+        byte[] headerOnly = original.replace("preserve", "changed").getBytes(UTF_8);
+        assertTrue(RemarkableTextEdit.propose(book, note, source, baseline, headerOnly, operation).isEmpty());
+        String first = original.replace("Øy😀", "Øya 😀 **[[før]]**");
+        byte[] edited = first.getBytes(UTF_8);
+        var changed = RemarkableTextEdit.propose(book, note, source, baseline, edited, operation).orElseThrow();
+        // An interrupted attempt can recreate the identical candidate without inventing another identity.
+        assertEquals(changed.original(),
+                RemarkableTextEdit.propose(book, note, source, baseline, edited, operation).orElseThrow().original());
+        assertArrayEquals(edited, RemarkableText.read(changed).patch(note, source, baseline).orElseThrow());
+        var resumed = RemarkableText.read(changed).bind(note, edited);
+        byte[] second = first.replace("A\r\nSame", "A\r\nSærlig").getBytes(UTF_8);
+        assertThrows(RemarkableSource.Conflict.class,
+                () -> RemarkableTextEdit.propose(changed, note, edited, resumed, second, operation));
+        var again = RemarkableTextEdit.propose(changed, note, edited, resumed, second, UUID.randomUUID()).orElseThrow();
+        assertArrayEquals(second, RemarkableText.read(again).patch(note, source, baseline).orElseThrow());
+        assertTrue(RemarkableTextEdit.propose(again, note, second, RemarkableText.read(again).bind(note, second),
+                second, UUID.randomUUID()).isEmpty());
+        assertArrayEquals(unchangedRecords(book), unchangedRecords(again));
+        assertEquals(book.pages(), again.pages());
+        assertEquals(RemarkablePreview.render(book, A), RemarkablePreview.render(again, A));
+        for (String member : members().keySet())
+            if (!member.equals(FIRST + ".rm")) assertEquals(book.member(member), again.member(member));
+        assertEquals(bytes, book.original());
+    }
+
+    @Test void tombstonesCharactersAndKeepsTheActualNewlinesOfBlankAndRepeatedParagraphs() throws Exception {
+        var book = withText(TEXT);
+        byte[] original = PLAIN.getBytes(UTF_8);
+        var map = RemarkableText.read(book).bind(note, original);
+        for (String value : List.of(PLAIN.replace("A\nSame", "\nSame"), PLAIN.replace("Øy😀", "Ø😀"),
+                "Start " + PLAIN, PLAIN + "Last", PLAIN.replace("Øy😀", "👨‍👩‍👧‍👦"),
+                PLAIN.replace("Øy😀", "æ".repeat(60_000)))) {
+            byte[] target = value.getBytes(UTF_8);
+            var result = RemarkableTextEdit.propose(book, note, original, map, target, UUID.randomUUID()).orElseThrow();
+            assertArrayEquals(target, RemarkableText.read(result).patch(note, original, map).orElseThrow());
+            assertEquals(map.spans().stream().map(RemarkableSource.Span::anchor).toList(),
+                    RemarkableText.read(result).bind(note, target).spans().stream().map(RemarkableSource.Span::anchor).toList());
+        }
+    }
+
+    @Test void declinesStaleAmbiguousAndUnknownNativeEdits() throws Exception {
+        var book = withText(TEXT);
+        byte[] original = PLAIN.getBytes(UTF_8);
+        var map = RemarkableText.read(book).bind(note, original);
+        for (String value : List.of(PLAIN.replace("Øy", "Ø\ny"), PLAIN.replace("A\n", ""),
+                PLAIN.replace("Øy😀\nA", "A\nØy😀"), PLAIN.replace("A\n", "\r"))) {
+            assertThrows(RemarkableSource.Conflict.class, () -> RemarkableTextEdit.propose(book, note, original,
+                    map, value.getBytes(UTF_8), UUID.randomUUID()));
+        }
+        byte[] target = PLAIN.replace("A", "EDIT").getBytes(UTF_8);
+        assertThrows(RemarkableSource.Conflict.class,
+                () -> RemarkableTextEdit.propose(book, note, target, map, original, UUID.randomUUID()));
+        for (var extra : List.of("06000000000203fa6f7061717565", "140000000000010a1401000000240200000034100000004405000000")) {
+            var unsupported = withText(TEXT + extra);
+            assertThrows(RemarkableSource.Conflict.class,
+                    () -> RemarkableTextEdit.propose(unsupported, note, original, map, target, UUID.randomUUID()));
+            assertEquals(ByteBuffer.wrap(Files.readAllBytes(directory.resolve("private.rmdoc"))), unsupported.original());
+        }
+    }
+
     @Test void rendersInkAndPlacedPixelsInOneGroupWithoutInventingText() throws Exception {
         var book = graphics(ROOT + LAYER + CHILD + STROKE, TABLE);
         var panels = RemarkablePreview.render(book, A);

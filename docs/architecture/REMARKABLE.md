@@ -209,6 +209,43 @@ yielded no new edit. The source archives retained their original digests.
 These observations cover tablet-to-server reads only. Neither export nor
 any private identifiers are test resources.
 
+## Offline typed notebook proposals on 2026-12-21
+
+The Java writer accepts a stable document ID, page ID, author ID,
+destination folder, title and timestamp to create a single scrolling
+page. It projects literal UTF-8 Markdown, hides the BOM and frontmatter
+and maps CRLF to LF on the page. The original source remains the common
+base. The generated scene for a synthetic Unicode and trailing newline
+case matched `rmscene` 0.8.0 byte for byte. This check covers a scene.
+The generated format 2 manifest still needs a tablet import test.
+
+For an existing document the writer first binds the retained scene to
+the exact source map. It can change one paragraph or append paragraphs
+after an unchanged final text page. An extra blank page makes an append
+ambiguous. A changed span uses the longest unchanged scalar prefix and
+suffix, tombstones the removed IDs and assigns an unused author slot to
+insertions. A stable operation UUID makes a retry reproducible. The
+writer retains the other runs, styles, geometry, non-text records and
+unrelated ZIP members. It updates known page counts for characters and
+lines, then reopens the proposal and checks the complete mapping.
+
+- No visible change produces no proposal. A new empty projection, a
+  split, a join, changes to multiple existing paragraphs and an edit
+  across inline formatting or deletion records require review.
+- The source is bounded to 4 MiB on either side. The reader limits
+  above still apply, including deleted IDs. An unknown record version
+  on an edited page or exhaustion of its 255 author slots blocks insertion.
+- Two successive word edits on each of the two private Paper Pro
+  exports passed a local comparison against the pinned experimental
+  reader. The edited text matched. Newline IDs, styles, geometry,
+  opaque tails, strokes and PNG members were unchanged. Both input
+  archives kept their original digests.
+
+No private notebook or candidate was uploaded. An unchanged ink record
+does not prove it will align with reflowed text. The writer only builds
+offline proposals. Publication, safe layout, concurrent author allocation
+and reopening edited content on the tablet remain unverified.
+
 ## Derived group previews on 2026-12-21
 
 Java 21 with the `java.desktop` module in headless mode can render v6

@@ -102,14 +102,15 @@ final class RemarkableText {
         var position = nested(root, 0x3c);
         require(Double.isFinite(position.getDouble()) && Double.isFinite(position.getDouble()));
         require(!position.hasRemaining() && root.get() == 0x44 && Float.isFinite(root.getFloat()));
-        // The Paper Pro adds an opaque tail after the width. Never reserialize this root.
+        // The Paper Pro adds an opaque tail after the width. Preserve the tail verbatim.
 
         int size = count(sequence);
         require(size <= remainingItems);
         remainingItems -= size;
         var runs = new ArrayList<Run<String>>();
         for (int i = 0; i < size; i++) {
-            var run = readRun(nested(sequence, 0x0c));
+            var run = readRun(nested(sequence, 0x0c), remainingCharacters);
+            remainingCharacters -= Math.toIntExact(run.last.counter() - run.first.counter() + 1);
             require(records.authors.containsKey(run.first.author()));
             runs.add(run);
         }
@@ -139,7 +140,7 @@ final class RemarkableText {
         lines.add(new Line(anchor, line.toString()));
     }
 
-    private Run<String> readRun(ByteBuffer data) throws IOException {
+    static Run<String> readRun(ByteBuffer data, int remainingCharacters) throws IOException {
         var first = id(data, 0x2f);
         var left = id(data, 0x3f);
         var right = id(data, 0x4f);
@@ -162,7 +163,6 @@ final class RemarkableText {
             require(!value.hasRemaining() && !data.hasRemaining());
         }
         require(length > 0 && length <= remainingCharacters && first.counter() <= Long.MAX_VALUE - (length - 1));
-        remainingCharacters -= length;
         return new Run<>(first, new Item(first.author(), first.counter() + (length - 1)), left, right, text);
     }
 }

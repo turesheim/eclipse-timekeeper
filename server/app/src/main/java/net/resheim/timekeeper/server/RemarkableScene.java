@@ -21,6 +21,8 @@ final class RemarkableScene {
     private static final byte[] HEADER = "reMarkable .lines file, version=6          "
             .getBytes(StandardCharsets.US_ASCII);
 
+    static byte[] header() { return HEADER.clone(); }
+
     static final Item END = new Item(0, 0);
     static final UUID SYSTEM_AUTHOR = new UUID(0, 0);
     record Item(int author, long counter) {}
