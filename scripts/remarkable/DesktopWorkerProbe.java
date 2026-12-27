@@ -144,6 +144,11 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
+        if (args.length == 1 && args[0].equals("resume")) {
+            check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");
+            resume(peer, original, key, exchange);
+            return;
+        }
         boolean publish = args.length == 1 && args[0].equals("publish");
         check(publish || args.length == 1 && args[0].equals("reconcile"), "Expected a worker stage");
         if (publish) {
@@ -260,6 +265,43 @@ public final class DesktopWorkerProbe {
             check(work.plan(OWNER).known().get(pending).pending() && peer.root().generation() == generation + 1,
                     "Expected a lost receipt after acceptance");
             System.out.println("PASS unconfirmed creation retained for account recovery");
+        }
+    }
+
+    /** Only the second, freshly restored database may be opened here. */
+    private static void resume(RemarkableCloud peer, RemarkableLibrary library, Optional<String> key,
+            CloudProbe.Writer exchange) throws Exception {
+        // This separate JVM has no Quarkus preboot. Use the verified recovery bindings for the normal restore fence.
+        var restored = InstanceRestoreMaterial.active(Path.of("/tmp/destination-restore"));
+        var settings = new java.util.Properties();
+        try (var input = Files.newInputStream(restored.configuration())) {
+            settings.load(input);
+        }
+        for (var name : Set.of("timekeeper.instance-restore.storage", "timekeeper.instance-restore.generation"))
+            System.setProperty(name, settings.getProperty(name));
+        var url = WorkerProbe.POSTGRES ? "jdbc:postgresql://127.0.0.1:5433/postgres?user=fixture"
+                : "jdbc:h2:file:/tmp/destination;IFEXISTS=TRUE;USER=sa";
+        var store = new ServerStore();
+        var limits = new VaultLimits();
+        try (var schema = WorkerProbe.open(url, 0, store, limits); var datasource = store.datasource) {
+            var vault = new VaultCollection(store, limits);
+            var binding = store.transaction(OWNER, () -> new RemarkableConnections(store, key).workerBinding());
+            check(binding.account().equals(library.account()), "Wrong recovered account");
+            var work = new RemarkableWork(store, limits, key);
+            var pending = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Return.md"))));
+            var route = store.transaction(OWNER, () -> VaultCollection.id(vault.get(FOLDER.resolve("Route.md"))));
+            var retained = work.plan(OWNER).known().get(pending);
+            check(retained.pending(), "Pending receipt did not survive restore");
+            var existing = library.metadata(retained.remote()).revision();
+            reconcile(store, limits, binding, new RemarkableSchedule(store, limits, key, exchange));
+            var current = work.plan(OWNER).known();
+            var confirmed = current.get(pending);
+            check(!confirmed.pending() && confirmed.problem() == null && retained.remote().equals(confirmed.remote())
+                    && existing.equals(confirmed.revision()) && exchange.mutations == 0 && peer.root().equals(library.root()),
+                    "Restored worker failed to confirm the original write by readback");
+            check(current.get(route).conflict() && "LAYOUT".equals(current.get(route).problem()),
+                    "Instance recovery lost the unresolved layout");
+            System.out.println("PASS accepted the existing cloud revision without replay and retained the layout conflict");
         }
     }
 }

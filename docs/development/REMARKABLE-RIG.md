@@ -45,6 +45,7 @@ The options determine which additional checks run.
 | `--offline` | Both pinned downloads and both Python wheels match their required hashes. |
 | `--postgres DIR` | A disposable PostgreSQL 17 or 18 cluster starts and stops inside the isolated namespace. |
 | `--postgres-desktop` | Both `--postgres` and `--evidence` are present. The rehearsal checks the server profile at startup. |
+| `--instance-restore` | A disposable Desktop run with `--evidence` is requested. Only the full rehearsal restores data. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
 | `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can launch the locked Chromium inside the namespace. |
 | `--exports` | The new output path has an existing parent and is separate from screenshots and downloads. |
@@ -80,6 +81,8 @@ temporary library when finished.
 - Add `--application` for the packaged HTTPS and account tests or
   `--evidence /new/directory` for the [Desktop check](#exercise-the-packaged-application)
   and its extra prerequisites.
+- With `--evidence`, add [`--instance-restore`](#restore-a-new-instance) to
+  test recovery of an encrypted backup in a separate empty database.
 - Add `--exports /new/directory` to keep both
   [synthetic device samples](REMARKABLE-DEVICE.md) after a successful
   rehearsal. This works offline. No tablet connection is required.
@@ -374,12 +377,45 @@ This handoff is limited to the new home and socket created by
 HTTP client cannot publish, even in the test. The standalone application
 check and the installed user service never run this worker.
 
+### Restore a new instance
+
+```sh
+python3.13 -B scripts/remarkable/provision_rig.py \
+  --distribution server/target/distribution/timekeeper-server.zip \
+  --evidence /path/to/new-evidence --instance-restore
+```
+
+This option needs the Desktop prerequisites above. It uses two H2
+databases. With a PostgreSQL-profile package and both
+[`--postgres` and `--postgres-desktop`](#keep-desktop-running-on-postgresql),
+the test uses two private clusters with separate passwords instead.
+The destination database, administrator, restore storage and device key
+are created inside the test namespace. The rig accepts no external
+target or backup file.
+
+The synthetic administrator signs in with a password and downloads an
+encrypted backup while the conflict and creation above are unresolved.
+The target accepts the upload through the administration API, validates
+it and stages it. Confirmation must block ordinary requests until the
+packaged server restarts and completes recovery.
+
+The recovered account must export the same private notebook data and
+have no paired device. Re-pairing with the same synthetic library must
+leave the original rules paused. Chromium records the paused selection,
+then explicitly resumes it. Two test worker passes must confirm the
+previously accepted upload by reading its revision, make no cloud
+mutations and preserve the open layout comparison. Both databases,
+the encrypted backup and the private recovery files are temporary.
+
+### Desktop evidence
+
 The full Desktop rehearsal writes these synthetic screenshots.
 
 | Client | Viewport | Files |
 | --- | --- | --- |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |
+| Desktop with `--instance-restore` | 1440 × 1250 px | `instance-paused.png` |
 
 Inspect the screenshots before attaching them to a PR. Keep them outside the checkout. A failed run
 prints the failing stage and discards the screenshots. No browser traces

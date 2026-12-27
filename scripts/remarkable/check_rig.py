@@ -46,6 +46,7 @@ def main():
     parser.add_argument('--application', action='store_true', help='Also exercise the packaged server and encrypted storage')
     parser.add_argument('--postgres', type=Path, help='Repeat the disposable worker scenario on PostgreSQL')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
+    parser.add_argument('--instance-restore', action='store_true', help='Recover a fresh synthetic Desktop instance')
     parser.add_argument('--evidence', type=Path, help='Include the application and its Chromium UI with synthetic evidence')
     args = parser.parse_args()
     check_desktop(parser, args)
@@ -86,6 +87,8 @@ def main():
                     app.extend(['--evidence', args.evidence, *sample])
                 if args.postgres_desktop:
                     app.extend(['--postgres', args.postgres])
+                if args.instance_restore:
+                    app.append('--instance-restore')
                 subprocess.run(app, env=env, check=True)
 
 

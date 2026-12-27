@@ -145,6 +145,7 @@ def main():
     parser.add_argument('--application', action='store_true', help='Also run the packaged application with synthetic owners')
     parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
+    parser.add_argument('--instance-restore', action='store_true', help='Restore an encrypted backup in the disposable Desktop test')
     parser.add_argument('--evidence', type=Path, help='Include the Chromium Desktop test in a new screenshot directory')
     parser.add_argument('--exports', type=Path, help='Keep verified synthetic device samples in a new directory')
     parser.add_argument('--install', action='store_true', help='After rehearsal, install or restart the systemd user service')
@@ -198,6 +199,8 @@ def main():
             extra.extend(['--postgres', args.postgres.resolve()])
         if args.postgres_desktop:
             extra.append('--postgres-desktop')
+        if args.instance_restore:
+            extra.append('--instance-restore')
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve()])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
