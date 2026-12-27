@@ -611,7 +611,8 @@ Common copies and unconfirmed proposals remain independent of note
 revision cleanup. They count toward attachment bytes and the owner's
 Notes quota. Replacing a copy and applying inbound Markdown through
 the normal vault writer are atomic. Quota failure rolls back both.
-Portable export of these records is a separate delivery requirement.
+The [portable recovery files](#portable-recovery) preserve these copies
+without enabling outbound work on the receiving account.
 
 The three-way comparison uses native line identities and byte ranges.
 Independent paragraph edits can combine. An overlap, reordered page,
@@ -666,6 +667,17 @@ The destination must remain selected. A journal rename cannot silently
 change its day or week. If both sides choose different destinations,
 retain their names and request review. Neither a move out of scope nor
 an exclusion deletes anything.
+
+After a rejected update or a successful write followed by another
+client's change, check the confirmed folders against the new cloud
+index. A changed or missing ancestor invalidates its whole branch for
+the rest of the pass, even when a child's own parent ID is unchanged.
+Finish checks in unrelated branches and restart at the top on the next
+pass. If a move would take a note outside its selection or move excluded
+children, preserve the local tree and show the folder for review. A held
+folder alone does not put all its descendants on a five-second retry
+loop. Their queued edits remain visible and the ordinary poll can pick
+them up again when the folder returns.
 
 ### Newly discovered notebooks
 

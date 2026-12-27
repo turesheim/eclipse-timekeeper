@@ -210,6 +210,8 @@ final class RemarkableWork {
 
     record Moved(Lease lease, Location location) {}
 
+    static final class MoveOutsideSelection extends RuntimeException {}
+
     /** Let the vault validate bindings and paths, including every descendant of a moved directory. */
     Moved relocate(Lease lease, UUID destination, Place observed) {
         if (lease.pending != null || lease.revision == null || lease.note.entry().equals(VaultIndex.ROOT)) throw stale();
@@ -226,7 +228,7 @@ final class RemarkableWork {
                 throw stale();
             var subtree = index.subtree(lease.note.entry());
             // Refuse to move unselected siblings, assets or an excluded subtree along with a folder.
-            if (!subtree.stream().allMatch(scope::active)) throw ApiFailure.conflict();
+            if (!subtree.stream().allMatch(scope::active)) throw new MoveOutsideSelection();
             var prior = VaultCollection.path(current.entry);
             var path = VaultCollection.path(directory);
             if (destination.equals(VaultIndex.ROOT)) {
@@ -237,7 +239,8 @@ final class RemarkableWork {
             var target = RemarkableNames.destination(index, vault, path, observed.title(), lease.folder,
                     lease.note.notebook(), lease.note.entry());
             var moved = vault.move(current.entry, target, vault.tag(current.entry));
-            for (var member : subtree) if (!scope.active(index.get(VaultCollection.id(member)))) throw ApiFailure.conflict();
+            for (var member : subtree)
+                if (!scope.active(index.get(VaultCollection.id(member)))) throw new MoveOutsideSelection();
             var name = lease.folder ? target.name() : NoteTitles.filenameTitle(target.name());
             var updated = new Lease(lease.note, lease.account, lease.job, lease.token, etag(moved), lease.revision,
                     lease.folder, true, null, null);

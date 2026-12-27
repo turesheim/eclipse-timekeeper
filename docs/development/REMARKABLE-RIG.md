@@ -556,8 +556,22 @@ Two passes must leave the cloud root unchanged and upload no files.
 Desktop shows a message about the linked image beside the three
 unrelated comparisons. After restart, the test replaces just the PNG.
 It verifies one new notebook with the reserved ID, the original note
-validator and the exact repaired image bytes. Desktop must clear just
-that warning.
+validator and the exact repaired image bytes. Desktop must clear the
+attachment warning and retain the three comparisons.
+
+### Move a folder between two notebook updates
+
+The restored instance creates two ordinary notes under `Studio/Hill`.
+As soon as rmfakecloud accepts the first update, a separate client moves
+`Hill` out of `Studio` into the Dagsverk root. The worker reads the new
+index before it can send the second edit. Desktop must show one queued
+change and a location warning for `Hill`. The local `Snow.md` still has
+the edit and its cloud notebook still has the original text.
+
+After restart, the peer returns the same folder to `Studio`. The queued
+edit must reach the original notebook exactly once. The two attachment
+screenshots also show the folder warning appear and clear. The other
+three comparisons must stay open.
 
 ### Follow a pen mark through three restarts
 
