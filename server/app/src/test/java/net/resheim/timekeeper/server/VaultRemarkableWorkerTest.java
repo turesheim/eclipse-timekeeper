@@ -611,6 +611,26 @@ class VaultRemarkableWorkerTest {
         assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(paused.etag())).status);
     }
 
+    @Test void versionFourRetainsTheAcceptedNativeCopyAndAppliesTheNextTabletEdit() throws Exception {
+        var f = new Fixture(false);
+        f.service.versionFour();
+        f.run();
+        var lease = f.claim();
+        var accepted = f.work.baseline(lease).orElseThrow().open();
+        assertArrayEquals(SOURCE, accepted.source());
+        assertEquals(lease.revision(), f.library().metadata(lease.note().notebook()).revision());
+        f.work.release(lease);
+        f.tablet(SOURCE, source("Tablet"));
+        f.service.puts.clear();
+        f.run();
+        assertArrayEquals(source("Tablet"), f.read());
+        assertTrue(f.service.puts.isEmpty());
+        f.write(source("Desktop"));
+        f.run();
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals(4, f.library().root().schema());
+    }
+
     @Test void onlyAPublisherCanRunAndTwoSchedulersCoalesceLocalWritesAndManualRequests() throws Exception {
         assertFalse(refresh.capable(), "An ordinary read-only exchange cannot start the worker");
         var f = new Fixture(false);
@@ -1927,7 +1947,7 @@ class VaultRemarkableWorkerTest {
         var expected = new String(tablet, UTF_8).replace("Første", "Andre").getBytes(UTF_8);
         assertArrayEquals(expected, copy.source());
         assertArrayEquals(expected, f.read());
-        assertEquals(meta.revision(), fingerprint(copy.notebook()).revision());
+        assertEquals(meta.revision(), fingerprint(copy.notebook()).legacyRevision());
         f.work.release(lease);
         assertEquals(4, f.run().unchanged());
         f.moveLocal(archive, "Studio/Filed");
@@ -2402,7 +2422,7 @@ class VaultRemarkableWorkerTest {
         var edited = RemarkableTextEdit.propose(before.notebook(), lease.note(), SOURCE, before.baseline(),
                 incoming, UUID.randomUUID()).orElseThrow();
         var copy = RemarkableCopy.prepare(lease.note(), incoming, edited);
-        var hash = fingerprint(edited).revision();
+        var hash = fingerprint(edited).legacyRevision();
         assertThrows(ApiFailure.class, () -> f.work.accept(lease, hash, copy, "Mismatch".getBytes(UTF_8)));
         assertArrayEquals(SOURCE, f.work.source(lease));
         f.work.accept(lease, hash, copy, incoming);

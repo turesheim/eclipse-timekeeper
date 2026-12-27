@@ -16,10 +16,11 @@ import java.util.UUID;
 
 import net.resheim.timekeeper.server.RemarkableLibrary.Entry;
 
-/** One schema 3 publication against a complete, pinned root. The live exchange is read-only. */
+/** One publication in the format of the complete, pinned cloud index. */
 final class RemarkablePublication {
     private static final int MIB = 1024 * 1024;
-    private static final int DIRECTORY = 80_000_000;
+
+    private static int itemKind(Root root) { return root.schema() == 3 ? 80_000_000 : 0; }
 
     /** A null item revision explicitly means create-if-absent. Names never locate an existing object. */
     record Target(String owner, String account, UUID local, UUID item, UUID operation, Root root, String revision) {
@@ -69,11 +70,15 @@ final class RemarkablePublication {
 
     Receipt receipt() { return receipt; }
 
-    record Fingerprint(String revision, String manifest) {
+    record Fingerprint(String legacyRevision, String legacyManifest, String versionFour) {
+        boolean matches(String revision, String manifest) {
+            if (versionFour.equals(revision)) return manifest == null || versionFour.equals(manifest);
+            return legacyRevision.equals(revision) && (manifest == null || legacyManifest.equals(manifest));
+        }
         @Override public String toString() { return "Fingerprint[]"; }
     }
 
-    /** Bind retained bytes to both the schema 3 address and the full set of member names and sizes. */
+    /** Retained notebooks carry their members, not the account's index. Bind both supported encodings. */
     static Fingerprint fingerprint(RemarkableNotebook notebook) {
         var files = new TreeMap<String, Entry>();
         for (var name : notebook.memberNames()) {
@@ -82,8 +87,9 @@ final class RemarkablePublication {
             data.get(bytes);
             files.put(name, new Entry(JournalMarkdown.hash(bytes), 0, name, 0, bytes.length));
         }
-        var manifest = index(notebook.document().toString(), files, 2 * MIB);
-        return new Fingerprint(manifest.hash, JournalMarkdown.hash(manifest.data));
+        var name = notebook.document().toString();
+        var legacy = index(3, name, files, 2 * MIB);
+        return new Fingerprint(legacy.hash, JournalMarkdown.hash(legacy.data), index(4, name, files, 2 * MIB).hash);
     }
 
     private static void checkTarget(RemarkableLibrary base, Target target) {
@@ -93,7 +99,7 @@ final class RemarkablePublication {
         var current = base.entries().get(target.item.toString());
         if (current == null ? target.revision != null : !current.hash().equals(target.revision))
             throw new Failure(Problem.STALE);
-        if (current != null && current.kind() != DIRECTORY) throw new Failure(Problem.UNSUPPORTED);
+        if (current != null && current.kind() != itemKind(base.root())) throw new Failure(Problem.UNSUPPORTED);
     }
 
     private static void requireFolder(RemarkableLibrary base, UUID id) {
@@ -214,15 +220,16 @@ final class RemarkablePublication {
             files.put(name, new Entry(hash, 0, name, 0, bytes.length));
             uploads.add(new Blob(name, hash, bytes));
         }
-        var manifest = index(item, files, 2 * MIB);
+        int schema = base.root().schema();
+        var manifest = index(schema, item, files, 2 * MIB);
         // Schema 3 omits names from the address. Do not alias a different live manifest under that address.
         if (manifest.hash.equals(base.root().hash())
                 || base.entries().values().stream().anyMatch(ref -> ref.hash().equals(manifest.hash)))
             throw new Failure(Problem.UNSAFE);
         var root = new TreeMap<>(base.entries());
-        root.put(item, new Entry(manifest.hash, DIRECTORY, item, files.size(), size(files)));
+        root.put(item, new Entry(manifest.hash, itemKind(base.root()), item, files.size(), size(files)));
         if (root.size() > 20_000 || files.size() > 4096) throw new Failure(Problem.UNSUPPORTED);
-        var next = index("root", root, 4 * MIB);
+        var next = index(schema, "root", root, 4 * MIB);
         if (next.hash.equals(base.root().hash()) || next.hash.equals(manifest.hash)
                 || base.entries().values().stream().anyMatch(ref -> ref.hash().equals(next.hash)))
             throw new Failure(Problem.UNSAFE);
@@ -241,16 +248,26 @@ final class RemarkablePublication {
         return total;
     }
 
-    private static Blob index(String name, Map<String, Entry> entries, int limit) {
-        var body = new StringBuilder("3\n");
+    private static Blob index(int schema, String name, Map<String, Entry> entries, int limit) {
+        var body = new StringBuilder().append(schema).append('\n');
+        if (schema == 4) {
+            long total = 0;
+            for (var entry : entries.values()) {
+                if (entry.size() > Long.MAX_VALUE - total) throw new Failure(Problem.UNSUPPORTED);
+                total += entry.size();
+            }
+            body.append("0:").append(name.equals("root") ? "." : name).append(':')
+                    .append(entries.size()).append(':').append(total).append('\n');
+        } else if (schema != 3) throw new Failure(Problem.UNSUPPORTED);
         var digests = new ByteArrayOutputStream();
         for (var ref : new TreeMap<>(entries).values()) {
-            digests.writeBytes(HexFormat.of().parseHex(ref.hash()));
+            if (schema == 3) digests.writeBytes(HexFormat.of().parseHex(ref.hash()));
             body.append(ref.hash()).append(':').append(ref.kind()).append(':').append(ref.name()).append(':')
                     .append(ref.children()).append(':').append(ref.size()).append('\n');
             if (body.length() > limit) throw new Failure(Problem.UNSUPPORTED);
         }
-        return new Blob(name + ".docSchema", JournalMarkdown.hash(digests.toByteArray()), body.toString().getBytes(UTF_8));
+        var bytes = body.toString().getBytes(UTF_8);
+        return new Blob(name + ".docSchema", JournalMarkdown.hash(schema == 3 ? digests.toByteArray() : bytes), bytes);
     }
 
     /** Blob staging is repeatable. After dispatch begins, resolve the outcome by observation only. */
@@ -275,13 +292,15 @@ final class RemarkablePublication {
     static Outcome observe(RemarkableLibrary fresh, Receipt receipt) {
         var target = receipt.target;
         if (!fresh.account().equals(target.account)) throw new Failure(Problem.UNSAFE);
-        if (fresh.root().schema() != 3) throw new Failure(Problem.UNSUPPORTED);
+        fresh.requireMatchingSchema();
+        if (fresh.root().schema() != target.root.schema()) throw new Failure(Problem.UNSUPPORTED);
         if (fresh.root().generation() <= target.root.generation()) return Outcome.UNRESOLVED;
         var current = fresh.entries().get(target.item.toString());
-        if (current == null || current.kind() != DIRECTORY || !current.hash().equals(receipt.itemHash))
+        if (current == null || current.kind() != itemKind(fresh.root()) || !current.hash().equals(receipt.itemHash))
             return Outcome.DIVERGED;
         var files = fresh.files(target.item, true);
-        if (!JournalMarkdown.hash(index(target.item.toString(), files, 2 * MIB).data).equals(receipt.manifest))
+        var canonical = index(fresh.root().schema(), target.item.toString(), files, 2 * MIB);
+        if (!JournalMarkdown.hash(canonical.data).equals(receipt.manifest))
             return Outcome.DIVERGED;
         size(files);
         for (var file : files.values()) fresh.read(file, 32 * MIB);

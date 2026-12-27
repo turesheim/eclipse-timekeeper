@@ -160,7 +160,8 @@ final class RemarkableCloud {
     /** One attempt. A success still requires a separate readback before moving the common baseline. */
     void publish(Root observed, String candidate) {
         requirePublication();
-        if (session == null || observed.schema != 3 || observed.generation < 0 || observed.hash.equals(candidate))
+        if (session == null || (observed.schema != 3 && observed.schema != 4)
+                || observed.generation < 0 || observed.hash.equals(candidate))
             throw new Failure(Problem.UNSAFE);
         var body = JsonValues.object().put("generation", observed.generation).put("hash", digest(candidate))
                 .put("broadcast", true).toString().getBytes(UTF_8);

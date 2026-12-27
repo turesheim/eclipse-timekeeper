@@ -30,7 +30,7 @@ class RemarkablePublicationTest {
         final RemarkableCloudTest.Provider reads = new RemarkableCloudTest.Provider();
         final List<String> puts = new ArrayList<>();
         String root = JournalMarkdown.hash(HexFormat.of().parseHex(UNRELATED));
-        int generation = 1;
+        int generation = 1, schema = 3;
         boolean lose;
         Function<Request, Reply> intercept = request -> null;
 
@@ -40,9 +40,15 @@ class RemarkablePublicationTest {
                 if (request.url().toString().equals(SYNC + "v3/files/" + UNRELATED))
                     return new Reply(404, null, new byte[0]);
                 if (!request.url().toString().equals(SYNC + "v4/root")) return null;
-                return new Reply(200, null, JsonValues.object().put("schemaVersion", 3).put("generation", generation)
+                return new Reply(200, null, JsonValues.object().put("schemaVersion", schema).put("generation", generation)
                         .put("hash", root).toString().getBytes(UTF_8));
             };
+        }
+
+        void versionFour() {
+            schema = 4;
+            root = reads.put(("4\n0:.:2:4\n" + UNRELATED + ":0:" + OTHER + ":1:4\n"
+                    + "c".repeat(64) + ":0:opaque:0:0\n").getBytes(UTF_8));
         }
 
         @Override public Reply send(Request request) throws IOException {
@@ -57,7 +63,7 @@ class RemarkablePublicationTest {
             if (name != null) {
                 assertTrue(url.startsWith(SYNC + "v3/files/"));
                 String hash = url.substring((SYNC + "v3/files/").length());
-                if (!name.endsWith(".docSchema")) assertEquals(JournalMarkdown.hash(request.payload()), hash);
+                if (schema == 4 || !name.endsWith(".docSchema")) assertEquals(JournalMarkdown.hash(request.payload()), hash);
                 assertTrue(request.checksum().startsWith("crc32c="));
                 var prior = reads.blobs.putIfAbsent(hash, request.payload());
                 if (prior != null) assertArrayEquals(prior, request.payload());
@@ -113,6 +119,49 @@ class RemarkablePublicationTest {
     }
 
     @Test void stagesEveryMemberThenRecoversALostResponseAfterRestartAndPatchesOnlyTheScene() throws Exception {
+        recoverAndEdit();
+    }
+
+    @Test void schemaFourUsesExactBytesAndPreservesUnrelatedAndOpaqueEntriesAcrossAnEdit() throws Exception {
+        service.versionFour();
+        recoverAndEdit();
+        var library = open();
+        var root = new String(service.reads.blobs.get(service.root), UTF_8);
+        var entries = library.entries();
+        assertTrue(root.startsWith("4\n0:.:4:" + entries.values().stream().mapToLong(RemarkableLibrary.Entry::size).sum() + "\n"));
+        assertTrue(root.contains("c".repeat(64) + ":0:opaque:0:0\n"));
+        assertFalse(root.contains(":80000000:"));
+        var entry = entries.get(DOC.toString());
+        var item = new String(service.reads.blobs.get(entry.hash()), UTF_8);
+        assertTrue(item.startsWith("4\n0:" + DOC + ":4:" + entry.size() + "\n"));
+    }
+
+    @Test void schemaFourCannotAcknowledgeADifferentManifestOrAFormatSwitch() throws Exception {
+        service.versionFour();
+        var base = setup();
+        var book = create();
+        var plan = notebook(base, target(base, DOC, null), book).orElseThrow();
+        var receipt = plan.receipt();
+        var prepared = RemarkableCopy.prepare(note, SOURCE, book);
+        assertTrue(prepared.matches(note, receipt.itemHash(), receipt.manifest()));
+        assertFalse(prepared.matches(note, receipt.itemHash(), fingerprint(book).legacyManifest()));
+        plan.send(new Lease());
+        var other = new Receipt(receipt.target(), receipt.itemHash(), UNRELATED, receipt.rootHash());
+        assertEquals(Outcome.DIVERGED, observe(open(), other));
+        service.schema = 3;
+        fails(Problem.UNSUPPORTED, () -> observe(open(), receipt));
+    }
+
+    @Test void schemaFourRejectsAggregateOverflowBeforeAnyUpload() {
+        service.versionFour();
+        service.root = service.reads.put(("4\n0:.:1:" + Long.MAX_VALUE + "\n" + UNRELATED
+                + ":0:" + OTHER + ":1:" + Long.MAX_VALUE + "\n").getBytes(UTF_8));
+        var base = open();
+        fails(Problem.UNSUPPORTED, () -> folder(base, target(base, FOLDER, null), null, "Dagsverk", 1));
+        assertTrue(service.puts.isEmpty());
+    }
+
+    private void recoverAndEdit() throws Exception {
         var base = setup();
         var plan = notebook(base, target(base, DOC, null), create()).orElseThrow();
         service.puts.clear();
@@ -230,6 +279,15 @@ class RemarkablePublicationTest {
     }
 
     @Test void stopsOnPartialStagingAndDoesNotRetargetACompetingGeneration() throws Exception {
+        loseRace();
+    }
+
+    @Test void schemaFourCannotReplaceACompetingRootDuringStagingOrPublication() throws Exception {
+        service.versionFour();
+        loseRace();
+    }
+
+    private void loseRace() throws Exception {
         var base = setup();
         var plan = notebook(base, target(base, DOC, null), create()).orElseThrow();
         var lease = new Lease();
@@ -262,13 +320,14 @@ class RemarkablePublicationTest {
         assertFalse(open().ids().contains(DOC));
     }
 
-    @Test void rejectsAnUnsupportedSchemaAndTreatsServerFailureDuringCommitAsUnknown() {
+    @Test void rejectsMixedSchemasAndTreatsServerFailureDuringCommitAsUnknown() {
         var readOnly = RemarkableLibrary.open(new RemarkableCloudTest.Provider().connected());
         fails(Problem.UNSAFE, () -> folder(readOnly, target(readOnly, FOLDER, null), null, "Dagsverk", 1));
-        var provider = new RemarkableCloudTest.Provider();
-        PublicationExchange staged = provider::send;
-        var future = RemarkableLibrary.open(connect(staged, pair(staged, "abcdefgh")));
-        fails(Problem.UNSUPPORTED, () -> folder(future, target(future, FOLDER, null), null, "Dagsverk", 1));
+        service.schema = 4;
+        var mixed = open();
+        fails(Problem.UNSUPPORTED, () -> folder(mixed, target(mixed, FOLDER, null), null, "Dagsverk", 1));
+        assertTrue(service.puts.isEmpty());
+        service.schema = 3;
         var base = open();
         var plan = folder(base, target(base, FOLDER, null), null, "Dagsverk", 1);
         service.intercept = request -> request.filename() == null ? new Reply(503, "300", new byte[0]) : null;

@@ -26,7 +26,7 @@ final class RemarkableLibrary {
     private final RemarkableCloud cloud;
     private final Root root;
     private final Map<String, Entry> entries;
-    private final boolean legacyRoot;
+    private final boolean matchingRoot;
 
     record Entry(String hash, int kind, String name, int children, long size) {
         @Override public String toString() { return "Entry[]"; }
@@ -40,7 +40,7 @@ final class RemarkableLibrary {
         this.cloud = cloud;
         this.root = root;
         this.entries = index(input, root.hash(), ".", 20_000);
-        this.legacyRoot = root.schema() == 3 && input[0] == '3';
+        this.matchingRoot = root.schema() == input[0] - '0';
     }
 
     static RemarkableLibrary open(RemarkableCloud cloud) {
@@ -85,15 +85,19 @@ final class RemarkableLibrary {
 
     RemarkableCloud publisher() {
         cloud.requirePublication();
-        if (!legacyRoot) throw new Failure(Problem.UNSUPPORTED);
+        requireMatchingSchema();
         return cloud;
     }
 
-    Map<String, Entry> files(UUID id, boolean requireLegacy) {
+    void requireMatchingSchema() {
+        if (!matchingRoot) throw new Failure(Problem.UNSUPPORTED);
+    }
+
+    Map<String, Entry> files(UUID id, boolean requireMatching) {
         var entry = revision(id);
         var data = cloud.blob(id + ".docSchema", entry.hash, 2 * MIB);
         var files = index(data, entry.hash, id.toString(), 4096);
-        if (requireLegacy && data[0] != '3') throw new Failure(Problem.UNSUPPORTED);
+        if (requireMatching && root.schema() != data[0] - '0') throw new Failure(Problem.UNSUPPORTED);
         if (entry.children != files.size()) throw new Failure(Problem.INCOMPLETE);
         long remaining = entry.size;
         for (var file : files.values()) {
