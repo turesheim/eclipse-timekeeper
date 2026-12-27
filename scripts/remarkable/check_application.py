@@ -63,11 +63,15 @@ def fixture_tls():
 
 
 @contextmanager
-def server(key, *, destination=False):
+def server(key=None, *, destination=False):
     env = dict(os.environ, DAGSVERK_SERVER_DB_URL='jdbc:h2:/tmp/test', DAGSVERK_SERVER_TOKENS_FILE='/tmp/tokens.json',
                DAGSVERK_SERVER_SETUP_FILE='/tmp/setup.json' if Path('setup.json').exists() else 'NONE',
-               DAGSVERK_REMARKABLE_DEVICE_KEY=key, TIMEKEEPER_CONNECT_SHARED='false',
+               TIMEKEEPER_CONNECT_SHARED='false',
                TIMEKEEPER_PUBLIC_ORIGIN='https://127.0.0.1:8443' if PANEL.exists() else 'NONE')
+    if key is None:
+        env.pop('DAGSVERK_REMARKABLE_DEVICE_KEY', None)
+    else:
+        env['DAGSVERK_REMARKABLE_DEVICE_KEY'] = key
     command = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx768m',
                '-DsocksProxyHost=127.0.0.1', '-DsocksProxyPort=1080',
                '-Djdk.net.hosts.file=/tmp/hosts', '-Djavax.net.ssl.trustStore=/tmp/fixture.p12',
@@ -168,12 +172,11 @@ def webdav_change(tokens):
 def exercise():
     registry = []
     tokens = {}
-    for role, owner in [('writer', 'owner-a'), ('reader', 'owner-a'), ('other', 'owner-b')]:
+    for role, owner in [('writer', 'owner-a'), ('reader', 'owner-a'), ('other', 'owner-b'), ('member', 'owner-c')]:
         tokens[role] = secrets.token_urlsafe(32)
         registry.append(dict(ownerId=owner, sha256=hashlib.sha256(tokens[role].encode()).hexdigest(),
                              permissions=['read'] if role == 'reader' else ['read', 'write']))
     Path('tokens.json').write_text(json.dumps(registry))
-    key = base64.b64encode(secrets.token_bytes(32)).decode()
     password = secrets.token_urlsafe(32)
     passphrase = secrets.token_urlsafe(32)
     preserved = None
@@ -216,8 +219,11 @@ def exercise():
                 and not state['automaticWrites'], 'Expected the seeded read-only library')
         return tag
 
-    def worker(stage, device_key=key):
+    def worker(stage, device_key=None):
         # Only the disposable test exchange can publish. Both processes open the same database.
+        if device_key is None:
+            # Read only the throwaway installation's wrapping key inside this private namespace.
+            device_key = base64.b64encode(Path('/tmp/account-archives/.remarkable/device.key').read_bytes()).decode()
         command = ['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true']
         if POSTGRES:
             command.extend(['-Duser.home=/tmp', '-Ddagsverk.rig.postgres=true'])
@@ -251,9 +257,13 @@ def exercise():
     if PANEL.exists():
         from configure_accounts import create_challenge
         setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
-    with server(key):
+    with server():
         if PANEL.exists():
             desktop(setup=setup, password=password, code=code(), checklist=WORKER.is_dir())
+        member, tag = call(role='member')
+        require(member['available'] and not member['paired'], 'Regular account cannot pair by default')
+        member, _ = call('POST', API + '/pair', role='member', tag=tag, body=dict(code=code()))
+        require(member['paired'], 'Regular account pairing failed')
         state, before = call()
         require(state['available'] and not state['paired'], 'Unexpected initial state')
         tag = scan(pair(before))
@@ -266,7 +276,13 @@ def exercise():
         call('PUT', selection, tag=validator, body=rules)
         call('PUT', selection, tag=validator, body=rules, status=412)
         print('PASS packaged pairing, rejected replay, index, access control and guarded selection', flush=True)
-    with server(key):
+    with server():
+        member, tag = call(role='member')
+        require(member['paired'] and not member['reconnect'], 'Regular account lost pairing on restart')
+        member, tag = call('POST', API + '/check', role='member', tag=tag)
+        require(member['lastCheck'] and member['itemCount'] == 2, 'Regular account could not check the library')
+        call('DELETE', role='member', tag=tag)
+        print('PASS non-admin pairing and restart without a configured key, isolated disconnect', flush=True)
         state, tag = call()
         require(state['paired'] and not state['reconnect'], 'Encrypted device did not survive restart')
         tag = scan(tag)
@@ -315,7 +331,7 @@ def exercise():
     if WORKER.is_dir():
         if not POSTGRES:
             worker('publish')
-        with server(key):
+        with server():
             webdav_change(tokens)
             desktop(complete=True)
             if POSTGRES:
@@ -324,7 +340,7 @@ def exercise():
                 print('PASS Desktop, WebDAV, worker and review on one running PostgreSQL application', flush=True)
         if not POSTGRES:
             worker('reconcile')
-            with server(key):
+            with server():
                 review_layout()
     with server(base64.b64encode(secrets.token_bytes(32)).decode()):
         state, tag = call()

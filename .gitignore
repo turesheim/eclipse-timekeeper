@@ -1,6 +1,7 @@
 *.class
 server/deploy/.env
 server/deploy/state/
+account-archives/.remarkable/
 
 # Mobile Tools for Java (J2ME)
 .mtj.tmp/

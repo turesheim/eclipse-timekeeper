@@ -90,12 +90,23 @@ async function fixture(page, paired = false, automaticWrites = false) {
   return calls;
 }
 
-test('packaged server with no device key exposes status without collecting a code', async ({page,request}) => {
-  await login(page,request);
-  const card = await open(page);
-  await expect(card).toContainText('Pairing is off on this server');
-  await expect(card.locator('input,button')).toHaveCount(0);
-});
+for (const [language,width,height,label] of [
+  ['en-GB',1440,1000,'One-time code'], ['nb-NO',390,844,'Engangskode']
+]) {
+  test('packaged server offers pairing without administrator configuration in ' + language, async ({page,request}) => {
+    await page.setViewportSize({width,height});
+    await login(page,request,{language});
+    if (width === 390) await setTheme(page,'timekeeper-dark');
+    const card = await open(page);
+    await captureScreenshot(page,{path:'test-results/remarkable-default-' + language + '.png',fullPage:true});
+    const reply = await browserRequest(page).get('/api/v1/remarkable');
+    expect(await reply.json()).toMatchObject({available:true,paired:false,automaticWrites:false});
+    const code = card.getByLabel(label,{exact:true});
+    await expect(code).toHaveAttribute('type','password');
+    await expect(code).toBeVisible();
+    await expect(card.locator('button[type=submit]')).toBeVisible();
+  });
+}
 
 test('keyboard pairing, rejected code, read-only listing and local disconnect', async ({page,request}) => {
   await page.setViewportSize({width:1440,height:1000});

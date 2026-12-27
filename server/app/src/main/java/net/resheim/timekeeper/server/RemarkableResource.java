@@ -1,8 +1,6 @@
 package net.resheim.timekeeper.server;
 
-import java.util.Optional;
 import java.util.function.Supplier;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.smallrye.common.annotation.Blocking;
@@ -22,12 +20,12 @@ public class RemarkableResource {
     @Inject VaultLimits limits;
     @Inject RemarkableCloud.Exchange http;
     @Inject RemarkableRefresh refresh;
-    @ConfigProperty(name = "timekeeper.remarkable.device-key") Optional<String> key;
+    @Inject RemarkableDeviceKey keys;
     @Context UriInfo uri;
 
     private RemarkableConnections connections() {
         ContractInputs.queries(uri.getQueryParameters());
-        return new RemarkableConnections(store, key);
+        return new RemarkableConnections(store, keys.value());
     }
 
     private <T> T tx(Supplier<T> work) {
@@ -39,12 +37,12 @@ public class RemarkableResource {
     }
 
     private RemarkableSelection selection() {
-        var auth = new RemarkableConnections(store, key);
+        var auth = new RemarkableConnections(store, keys.value());
         return new RemarkableSelection(store, limits, auth.binding());
     }
 
     private RemarkableStatus sync() {
-        return new RemarkableStatus(store, limits, new RemarkableConnections(store, key).binding(), refresh.scheduler());
+        return new RemarkableStatus(store, limits, new RemarkableConnections(store, keys.value()).binding(), refresh.scheduler());
     }
 
     @GET @Path("/sync")
@@ -78,7 +76,7 @@ public class RemarkableResource {
             @HeaderParam("If-Match") String match) {
         ContractInputs.queries(uri.getQueryParameters(), "page");
         int index = ContractInputs.number(page, 0, 0, 4095);
-        var reviews = new RemarkableReviews(store, limits, key);
+        var reviews = new RemarkableReviews(store, limits, keys.value());
         var view = comparison(reviews, id);
         var result = view.page(index, match);
         return tx(() -> {
@@ -93,7 +91,7 @@ public class RemarkableResource {
         ContractInputs.queries(uri.getQueryParameters(), "copy");
         if (copy == null || !java.util.Set.of("base", "retained", "cloud").contains(copy)) throw ApiFailure.validation();
         if (match == null) throw new ApiFailure(428, "PRECONDITION_REQUIRED");
-        var reviews = new RemarkableReviews(store, limits, key);
+        var reviews = new RemarkableReviews(store, limits, keys.value());
         var view = comparison(reviews, id);
         var bytes = view.review().archive(copy, match);
         return tx(() -> {
@@ -109,7 +107,7 @@ public class RemarkableResource {
         ContractInputs.queries(uri.getQueryParameters());
         if (match == null) throw new ApiFailure(428, "PRECONDITION_REQUIRED");
         var input = inputs.validate("RemarkableDecision", body);
-        var reviews = new RemarkableReviews(store, limits, key);
+        var reviews = new RemarkableReviews(store, limits, keys.value());
         var view = comparison(reviews, id);
         var decision = view.review().choose(input, match);
         view.confirm();

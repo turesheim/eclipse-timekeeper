@@ -1,7 +1,7 @@
 # Check a reMarkable connection in Desktop
 
-**Document transfers are off.** On a server with the connection test
-enabled, you can pair an account, check the cloud index and save a
+**Document transfers are off.** You can pair your own account,
+check the cloud index and save a
 selection. These actions leave your notes and attachments in place.
 A successful check shows what the cloud reported at that time. It
 cannot tell you whether an offline tablet has received an edit.
@@ -14,8 +14,8 @@ not restrict the credential to that folder.
 ## Pair and check
 
 1. Sign in to Dagsverk at its HTTPS address with an account that can
-   make changes. Open **My Account → reMarkable**. If pairing is off,
-   a server administrator can [enable the connection test](../operations/SERVER.md#optional-remarkable-compatibility-testing).
+   make changes. Open **My Account → reMarkable**. You can pair
+   without administrator access. Read-only sessions can view status.
 2. Choose **Get a one-time code**. Sign in on reMarkable's own site
    with the account shown under **Settings → General → Account** on the
    test tablet. If the site cannot identify the account, check that
