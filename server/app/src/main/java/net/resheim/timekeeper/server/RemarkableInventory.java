@@ -34,7 +34,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
         static Location same(Place value) { return new Location(value, value); }
     }
 
-    record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location,
+    record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location, Location sentLocation,
             String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged) {
         @Override public String toString() { return "Known[]"; }
         boolean current(Item item, String remoteRevision, Place requested) {
@@ -63,9 +63,10 @@ record RemarkableInventory(String owner, String account, String collection, Stri
                 throw ApiFailure.conflict();
             JsonNode placement = row.get("location");
             var location = placement == null ? null : MAPPER.convertValue(placement, Location.class);
+            var sent = row.hasNonNull("sentLocation") ? MAPPER.convertValue(row.get("sentLocation"), Location.class) : null;
             boolean changed = !RemarkableImages.current(store, scope, local, RemarkableImages.tracked(row));
             mappings.put(local, new Known(remote, row.path("version").asLong(), row.path("revision").textValue(), row.path("acceptedTag").textValue(),
-                    row.hasNonNull("receipt"), location, row.path("problem").textValue(), row.path("problemTag").textValue(),
+                    row.hasNonNull("receipt"), location, sent, row.path("problem").textValue(), row.path("problemTag").textValue(),
                     row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed));
         });
         var items = scope.plan();

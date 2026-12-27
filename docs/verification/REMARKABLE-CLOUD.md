@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–24 December 2026
+# reMarkable cloud verification on 21–25 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -451,6 +451,49 @@ updates. Erasure restored the original PNG bytes. Desktop reopened the
 note after each worker run and checked the Markdown and every pixel.
 The synthetic move uses a new stroke and a deletion record. Real pen
 gestures, firmware behavior and delivery to a tablet remain untested.
+
+## Packaged verification on 25 December 2026
+
+The following checks used Linux x86-64, JDK 21, Python 3.13, Node 24
+and synthetic accounts. The isolated service was rmfakecloud v0.0.34.
+The Desktop runs used Chromium 156.0.8078.4 or Linux WebKit 27.2. Each
+server ZIP was checked against its adjacent digest before use.
+
+| Check | Observed result |
+| --- | --- |
+| [Paragraph order](../development/REMARKABLE-RIG.md#check-repeated-and-reordered-paragraphs), `97a05df9`, H2 and PostgreSQL 18.7 | Desktop reopened both comparisons after restore. Two passes preserved the common, local and cloud versions without guessing which repeated line had changed. Only the equal-length case allowed a manual text choice. |
+| [Attachment repair](../development/REMARKABLE-RIG.md#repair-a-linked-png-without-editing-the-note), `6ef82739`, H2 and PostgreSQL 18.7 | A truncated PNG stopped the first publication. Replacing the PNG alone published the reserved notebook once. The Markdown stayed identical and three unrelated conflicts remained. |
+| Device rejection, test scripts `15fe481c`, server `6ef82739` | Chromium and WebKit on H2 and Chromium on PostgreSQL 17.12 repeated the key rotation and recovery check. A fresh pairing recovered the same index and the paused selection. |
+| [Persistent console](../development/REMARKABLE-RIG.md#inspect-the-synthetic-account) | A private loopback bridge to the Unix socket let both browsers sign in, open Documents and reload the two seeded entries. A separate process used the saved synthetic device to read the index, text, pen mark and two images. |
+| [Image placement](../development/REMARKABLE-RIG.md#compare-a-moved-and-a-missing-image), `1e24aa28`, H2 and PostgreSQL 18.7 | A moved picture with an identical crop and a deleted placement with its PNG still present looked ambiguous in the old client. Desktop identified the change on page two in each case. All 24 reMarkable browser cases also passed in Linux WebKit. |
+| [Paragraph before an image](../development/REMARKABLE-RIG.md#continue-writing-before-a-separate-image-page), `87e02d37`, H2 and PostgreSQL 17.12 | Appending text kept the picture in place. A second pass left the index unchanged. Desktop still offered review for the subsequent resize. |
+| [Folder move during a pass](../development/REMARKABLE-RIG.md#move-a-folder-between-two-notebook-updates), `4cdb11de`, H2 and PostgreSQL 17.12 | A peer moved Hill after the first write. The second edit stayed local. After restart, returning Hill delivered the edit to the same notebook. The folder warning cleared and three independent conflicts stayed open. |
+| [Desktop guide](../user/REMARKABLE.md), `fff267c2` | Both browsers opened the packaged guide over HTTPS. Keyboard activation requested the expected GitHub page without a referrer or authorization header. The test intercepted the request locally. |
+| [Pinned selection](../development/REMARKABLE-RIG.md#keep-one-note-when-excluding-a-folder), `4e3c9427`, H2 and PostgreSQL 18.7 | Desktop kept Tide selected after excluding Coast. A restarted worker moved and renamed Tide with one update. Wind stayed excluded and no other entry changed. |
+| Direct worker tests, `4e3c9427` | 57 cases passed on each of H2 2.4.240, PostgreSQL 17.12 and PostgreSQL 18.7. They included the move of a pinned note, both possible locations after a lost response, a stale parent and independent replica claims. The direct harness omitted the HTTP and account archive tests. |
+
+Chromium ran the image, append, folder and pinned selection checks on
+both databases listed for each row. WebKit repeated those checks on H2.
+The pinned selection run produced 29 Desktop screenshots per browser
+and database combination. The two private Paper Pro browser exports
+were checked separately offline with the `4e3c9427` reader. The 33 strokes,
+placed image and three previews still matched. Both proposals preserved
+the native records and required review. The input digests did not change.
+
+The [clean setup](../development/REMARKABLE-RIG.md#start-from-a-clean-checkout)
+used a Git archive of `4e3c9427`, an empty home, a cleared environment,
+the four pinned offline downloads and a prebuilt server ZIP. It had the
+documented system prerequisites but no checkout metadata, project
+virtual environment, installed web modules or saved pairing. The
+prerequisite check created no exports. Running the application rehearsal
+without installation then exercised pairing, restart, rejection, recovery
+and disconnect. All eight synthetic notebook exports and the server ZIP
+passed their checksum checks. Only the owner could access the exports.
+The rehearsal left no fixture credentials or service sockets behind.
+
+The console check did not exercise a remote SSH client. The WebKit
+checks ran on Linux. Safari on macOS, delivery to an offline tablet,
+individual device revocation and the official service remain unverified.
 
 ## Provider attempt
 

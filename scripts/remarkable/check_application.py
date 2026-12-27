@@ -503,6 +503,7 @@ def main():
             captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',
                              'pen-added.png', 'pen-moved.png', 'pen-erased.png',
                              'route-moved.png', 'route-missing.png',
+                             'pin-saved.png', 'pin-moved.png',
                              'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client
