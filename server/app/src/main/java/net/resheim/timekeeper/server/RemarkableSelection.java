@@ -261,6 +261,7 @@ final class RemarkableSelection {
                     .put("restore", store.restoreGeneration())
                     .put("modifiedAt", store.now().toString());
             row.save(state);
+            RemarkableSchedule.cancel(store);
             rules = next;
         }
         return page(null, null, null, 0, limits.pageSize());

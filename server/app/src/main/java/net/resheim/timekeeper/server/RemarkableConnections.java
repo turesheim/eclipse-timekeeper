@@ -132,6 +132,7 @@ final class RemarkableConnections {
         state.put("credential", encrypt(state, device.token())).put("reconnect", false);
         state.remove(java.util.List.of("lastCheck", "itemCount", "schemaVersion"));
         auth.save(state);
+        RemarkableSchedule.cancel(store);
         return status(state);
     }
 
@@ -167,6 +168,7 @@ final class RemarkableConnections {
         var cleared = object().put("id", ID.toString()).put("ownerId", store.owner())
                 .put("version", state.path("version").asLong());
         auth.save(cleared);
+        RemarkableSchedule.cancel(store);
         return status(cleared);
     }
 

@@ -32,7 +32,7 @@ function reviewItem(item) {
 }
 
 /** Keep refresh independent from the one-time code form. Only an explicit click may request work. */
-export function remarkableProgress(view, parent, timeZone, {enabled, blocked = () => false} = {}) {
+export function remarkableProgress(view, parent, timeZone, {automatic, blocked = () => false} = {}) {
   const panel = node('div', undefined, 'remarkable-progress');
   const phase = node('h3', message('loading'), 'h5 mb-0');
   const details = node('div');
@@ -49,7 +49,7 @@ export function remarkableProgress(view, parent, timeZone, {enabled, blocked = (
   const sync = button(message('sync_now'), () => run('sync'), 'btn btn-primary');
   sync.prepend(icon('refresh'), ' ');
   const refresh = button(message('refresh'), () => run('refresh'));
-  if (enabled && view.canWrite) actions.append(sync);
+  if (view.canWrite) actions.append(sync);
   actions.append(refresh);
   panel.append(live, notice, list, more, actions);
   parent.append(panel);
@@ -59,6 +59,7 @@ export function remarkableProgress(view, parent, timeZone, {enabled, blocked = (
   const valid = () => !closed && view.valid() && panel.isConnected;
 
   function controls() {
+    sync.hidden = !current || ['NOT_SELECTED','UNAVAILABLE'].includes(current.data.phase);
     sync.disabled = pending || blocked() || !current?.data.canRequest;
     refresh.disabled = more.disabled = pending;
     panel.setAttribute('aria-busy', String(pending));
@@ -66,7 +67,8 @@ export function remarkableProgress(view, parent, timeZone, {enabled, blocked = (
 
   function run(action) {
     const write = action === 'sync';
-    if (pending || !valid() || (write && (sync.disabled || blocked() || !enabled))) return;
+    if (pending || !valid() || (write && (!view.canWrite || sync.disabled || blocked()))) return;
+    if (write && !automatic && !window.confirm(message('confirm_sync'))) return;
     void view.run(() => load(action), {write});
   }
 
@@ -76,7 +78,8 @@ export function remarkableProgress(view, parent, timeZone, {enabled, blocked = (
     const key = phases[data.phase] || 'off';
     const issue = key === 'attention' || key === 'retry';
     const glyph = issue ? 'warning' : key === 'current' ? 'check' : key === 'running' ? 'refresh' : 'clock';
-    phase.replaceChildren(icon(glyph), ' ', message('progress_' + key));
+    const ready = !automatic && key === 'queued' && data.canRequest;
+    phase.replaceChildren(icon(glyph), ' ', message(ready ? 'progress_ready' : 'progress_' + key));
     phase.classList.toggle('text-warning-emphasis', issue);
     details.replaceChildren();
     const line = text => details.append(node('p', text, 'mt-2 mb-0'));
@@ -94,7 +97,9 @@ export function remarkableProgress(view, parent, timeZone, {enabled, blocked = (
       item.tabIndex = -1;
       item.focus();
     }
-    if (enabled && !append && ['running','queued','retry'].includes(key)) {
+    const inProgress = key === 'running' || key === 'retry'
+      || (key === 'queued' || key === 'attention') && !data.canRequest;
+    if (!append && (inProgress || automatic && key === 'queued')) {
       const wait = data.retryAt ? Math.max(5000, Math.min(60000, Date.parse(data.retryAt) - Date.now())) : 5000;
       timer = setTimeout(function poll() {
         if (!valid()) return;

@@ -77,8 +77,11 @@ final class RemarkableCloud {
         Reply send(Request request) throws IOException;
     }
 
-    /** The production HTTPS exchange deliberately has no publication capability. */
+    /** Document writes require a separate capability and a claimed selection. */
     interface PublicationExchange extends Exchange {}
+
+    /** Only the isolated compatibility fixtures currently run unattended passes. */
+    interface PeriodicExchange extends PublicationExchange {}
 
     private final Exchange http;
     private final Device device;
@@ -148,11 +151,15 @@ final class RemarkableCloud {
         if (!(http instanceof PublicationExchange)) throw new Failure(Problem.UNSAFE);
     }
 
+    static boolean validUpload(String name, byte[] data) {
+        return name != null && !name.isBlank() && name.length() <= 512
+                && name.chars().noneMatch(c -> c < 32 || c > 126 || c == ':' || c == '\\')
+                && data != null && data.length <= 32 * 1024 * 1024;
+    }
+
     void upload(String name, String hash, byte[] data) {
         requirePublication();
-        if (session == null || name == null || name.isBlank() || name.length() > 512
-                || name.chars().anyMatch(c -> c < 32 || c > 126) || data.length > 32 * 1024 * 1024)
-            throw new Failure(Problem.UNSAFE);
+        if (session == null || !validUpload(name, data)) throw new Failure(Problem.UNSAFE);
         success(send(http, new Request(Method.PUT, URI.create(SYNC + "v3/files/" + digest(hash)),
                 "Bearer " + session, name, data, 4096)));
     }

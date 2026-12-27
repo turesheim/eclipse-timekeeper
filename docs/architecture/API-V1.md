@@ -1324,6 +1324,21 @@ visible while paused. An explicit opt-in follows a valid move, while an
 inherited selection changes with the parent. Saving, pausing and removing
 rules leave both copies intact. `automaticWrites` stays false.
 
+### Request a manual sync
+
+Read `GET /remarkable/sync` and present the current selection to the
+owner. When `canRequest` is true, a user with write access can authorize
+one bounded two-way pass by sending `POST /remarkable/sync` with the
+progress ETag in `If-Match`. The request has no body. The worker uses
+the entire saved scope, including linked images. A pending request
+expires after five minutes and cannot follow a different connection,
+selection, restore generation or vault snapshot.
+
+Read progress again after a lost response. Never retry the POST
+automatically. `QUEUED` with `canRequest` true means the selection
+is ready for another manual pass. `UP_TO_DATE` refers to the last
+verified cloud observation. It cannot establish delivery to a tablet.
+
 In `GET /remarkable/sync`, an issue with reason `ATTACHMENT` and
 `comparison: false` means that a linked local PNG could not be included
 in the first publication. Show the note and a link to review its selection.

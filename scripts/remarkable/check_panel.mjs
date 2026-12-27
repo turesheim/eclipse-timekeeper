@@ -75,6 +75,12 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
+  if (data.manual) {
+    await manualSync(page,api,headers,card);
+    await api.dispose();
+    return;
+  }
+
   if (data.exclusion) {
     const folder = data.local_move ? 'Port' : 'Quay';
     const scenario = data.local_move ? 'local-move' : 'exclusion';
@@ -310,6 +316,68 @@ async function setupAccount(context) {
   stage = 'first administrator sign-out';
   const logout = await setup.post('/api/v1/auth/logout',{headers:{Origin:origin,'X-CSRF-Token':(await created.json()).csrf}});
   if (logout.status() !== 204) throw new Error();
+}
+
+async function manualSync(page,api,headers,card) {
+  const sending = data.manual === 'send';
+  const ids = '/tmp/manual-notes.json';
+  const url = '/api/v1/remarkable/sync';
+  let target = card;
+  if (sending) {
+    stage = 'create an ordinary user’s test document and private control note';
+    const selected = await createNote(api,headers,'Trip log.md','# Fieldwork\nTake the map.\n');
+    const privateNote = await createNote(api,headers,'Keep local.md');
+    writeFileSync(ids,JSON.stringify([(await selected.json()).id,(await privateNote.json()).id]),{flag:'wx',mode:0o600});
+    const code = card.getByLabel('One-time code',{exact:true});
+    await code.fill(data.code);
+    await code.press('Enter');
+    await card.getByRole('link',{name:'Choose notes and folders'}).click();
+    target = page.locator('.remarkable-selection');
+    await target.getByLabel('Include Trip log.md').check();
+    await target.getByRole('button',{name:'Save selection'}).click();
+    await expect(target.getByRole('status')).toContainText('Selection saved');
+    await expect(target.getByLabel('Include Keep local.md')).not.toBeChecked();
+    await expect(target).toContainText('Ready to sync');
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/manual-selection.png',fullPage:true});
+  }
+  stage = sending ? 'request one HTTPS upload' : 'request the peer edit after restart';
+  const sync = target.getByRole('button',{name:'Sync now'});
+  await expect(sync).toBeEnabled();
+  const before = await resource(api,headers,url);
+  expect(before.value.canRequest).toBe(true);
+  expect(before.value.queued).toBe(sending ? 1 : 0);
+  if (sending) {
+    page.once('dialog',dialog=>dialog.dismiss());
+    await sync.press('Enter');
+    expect((await resource(api,headers,url)).tag).toBe(before.tag);
+  }
+  const queued = page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname===url);
+  page.once('dialog',dialog=>dialog.accept());
+  await sync.press('Enter');
+  expect((await queued).status()).toBe(200);
+  await expect.poll(async()=>{
+    const {value} = await resource(api,headers,url);
+    return value.canRequest && value.lastSuccess !== before.value.lastSuccess && value.phase;
+  },{timeout:90000,intervals:[500,1000,2000]}).toBe('UP_TO_DATE');
+  await expect(target).toContainText('Up to date in the cloud',{timeout:30000});
+  await expect(sync).toBeEnabled();
+  expect((await api.post(url,{headers:{...headers,'If-Match':before.tag}})).status()).toBe(412);
+  const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
+  const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
+  expect(await content(document)).toBe(sending ? '# Fieldwork\nTake the map.\n' : '# Fieldwork\nTake the compass.\n');
+  expect(await content(control)).toBe('# Test note\n');
+  await page.mouse.move(1,1);
+  if (sending) {
+    await page.screenshot({path:'/evidence/manual-synced.png',fullPage:true});
+    console.log('PASS ordinary user selected one note, cancelled once and confirmed one packaged HTTPS sync');
+  } else {
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+    await expect(page.locator('#notes-panel')).toContainText('Take the compass.');
+    await page.screenshot({path:'/evidence/manual-returned.png',fullPage:true});
+    console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');
+  }
 }
 
 async function prepareNotes(api,headers) {

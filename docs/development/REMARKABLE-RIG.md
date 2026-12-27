@@ -218,9 +218,9 @@ checks the exact number of cloud changes. Later fixture steps request
 extra passes for deterministic peer edits.
 
 The same server process that accepts both edits serves the resulting
-layout comparison and the final note. Its own transport stays read-only.
-Only the test worker has a publisher, and it requires a disposable home,
-fixture and private socket. The temporary database is independent of the
+layout comparison and the final note. The periodic worker requires a
+disposable home, fixture and private socket. The separate manual test
+uses the packaged HTTP client. The temporary database is independent of the
 worker recovery cluster and is discarded when the test ends.
 
 ## Compare native exports locally
@@ -342,11 +342,21 @@ result separate from a physical edit and reopen test.
 
 With the same checkout, Python environment, distribution and OpenSSL 3
 installed under `/usr`, add `--application` to the clean test. This starts
-the packaged Dagsverk server using H2, a temporary key and synthetic
+the packaged Dagsverk server using H2, an automatically generated key and synthetic
 owners. It checks pairing, rejected code reuse, a read-only index check,
 account isolation and selection validators. Two server restarts exercise
 credential reuse, disconnect, re-pairing and a changed key. No browser or
 running user service is required.
+
+With Desktop evidence enabled, a regular user also creates **Trip log.md**
+and **Keep local.md**. The browser selects only the first note, cancels
+one request, then confirms **Sync now**. The packaged server makes the
+HTTPS requests inside the private namespace. A separate client checks
+that the only additions are a Dagsverk folder and one editable notebook,
+then edits its typed text. After restart, the browser requests a second
+pass. The test checks the same local ID, the unchanged control note,
+the cloud generation and all unrelated entries. It saves
+`manual-selection.png`, `manual-synced.png` and `manual-returned.png`.
 
 The disposable rehearsal also restarts rmfakecloud once with a new
 signing key. Dagsverk keeps its encryption key and its database. The
@@ -792,8 +802,8 @@ before opening the socket. Registration stays closed. A separate
 namespace for [CloudProbe](../../scripts/remarkable/CloudProbe.java)
 contains only loopback, the fixture mounts and the test runtime. The probe
 loads the client from the checked distribution, checks allowed requests
-and adapts them to local HTTP. The disposable probe alone supplies the
-write-capable exchange for the packaged publisher. The persistent read
-check and the application's HTTP adapter cannot publish documents.
+and adapts them to local HTTP. The persistent check only reads the library.
+The disposable application test routes the packaged HTTPS client's uploads
+to the private synthetic service without changing its endpoint allowlist.
 Neither the upstream binary, the experimental image reader nor these test
 adapters ship with Dagsverk.

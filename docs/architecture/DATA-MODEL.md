@@ -574,6 +574,14 @@ so an old editor cannot silently apply stale directory or account decisions.
 Rules retained for trashed entries are dormant until the same ID returns.
 Selection alone neither queues a publication nor grants a cloud permission.
 
+The owner singleton `RM_REQUEST` holds a five-minute manual request
+bound to the selection fence and the vault snapshot. Enqueuing advances
+the private `RM_SCHEDULE` version. Claiming consumes the request in the
+same owner transaction that grants a lease. A fresh pairing, disconnect
+or selection change clears the request. The restore generation prevents
+an old request authorizing a pass after recovery. No portable export
+includes this queue.
+
 ## Server day notes and WebDAV
 
 The canonical HTTP collection `/dav/notes/` addresses the same owner-scoped

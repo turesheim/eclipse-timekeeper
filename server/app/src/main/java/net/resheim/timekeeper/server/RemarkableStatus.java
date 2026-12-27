@@ -39,10 +39,11 @@ final class RemarkableStatus {
         boolean current = fence.equals(state.path("fence").textValue());
         boolean running = RemarkableSchedule.running(state, fence, now);
         boolean waiting = state.hasNonNull("retryAt") && Instant.parse(state.path("retryAt").textValue()).isAfter(now);
-        boolean requested = state.path("requested").asBoolean();
+        boolean requested = scheduler.isPresent() && scheduler.get().requested(scope);
         var issues = array();
         var validator = object().put("fence", fence).put("vault", scope.snapshot()).put("running", running)
-                .put("waiting", waiting).put("available", scheduler.isPresent()).put("schedule", state.path("version").asLong());
+                .put("waiting", waiting).put("requested", requested)
+                .put("available", scheduler.isPresent()).put("schedule", state.path("version").asLong());
         var versions = validator.putObject("versions");
         int queued = 0;
         boolean active = scope.configured() && !scope.paused();

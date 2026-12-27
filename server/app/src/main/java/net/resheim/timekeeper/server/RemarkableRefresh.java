@@ -17,7 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
-/** Two in-flight owners per replica. A live read-only exchange never starts a background worker. */
+/** Two in-flight owners per replica. The packaged server scans only explicit sync requests. */
 @ApplicationScoped
 class RemarkableRefresh {
     private static final Logger LOG = Logger.getLogger(RemarkableRefresh.class);
@@ -44,7 +44,8 @@ class RemarkableRefresh {
     }
 
     void start(@Observes StartupEvent event) {
-        if (capable()) timer.scheduleWithFixedDelay(this::sweep, 5, 5, TimeUnit.SECONDS);
+        if (exchange instanceof RemarkableCloud.PublicationExchange)
+            timer.scheduleWithFixedDelay(this::sweep, 5, 5, TimeUnit.SECONDS);
     }
 
     @PreDestroy void close() {
@@ -61,14 +62,15 @@ class RemarkableRefresh {
     }
 
     private void sweep() {
-        if (!capable() || capacity.availablePermits() == 0) return;
+        if (closed || capacity.availablePermits() == 0) return;
         var owners = new ArrayList<String>();
         String sql = "SELECT r.owner_id FROM tk_resource r JOIN tk_account a ON a.owner_id=r.owner_id "
                 + "WHERE r.entity_type=? AND r.id=? AND a.state<>'DISABLED' "
                 + (cursor == null ? "" : "AND r.owner_id>? ") + "ORDER BY r.owner_id FETCH FIRST " + BATCH + " ROWS ONLY";
         try (var connection = datasource.getConnection(); var held = restoreFence.enter(connection);
                 var query = connection.prepareStatement(sql)) {
-            query.setString(1, RemarkableConnections.AUTH);
+            query.setString(1, exchange instanceof RemarkableCloud.PeriodicExchange
+                    ? RemarkableConnections.AUTH : RemarkableSchedule.REQUEST);
             query.setObject(2, RemarkableConnections.ID);
             if (cursor != null) query.setString(3, cursor);
             try (var rows = query.executeQuery()) {
@@ -79,6 +81,10 @@ class RemarkableRefresh {
             return;
         }
 
+        if (owners.isEmpty()) {
+            cursor = null;
+            return;
+        }
         var scheduler = scheduler();
         if (scheduler.isEmpty()) return;
         var schedule = scheduler.get();

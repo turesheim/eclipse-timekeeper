@@ -631,6 +631,69 @@ class VaultRemarkableWorkerTest {
         assertEquals(4, f.library().root().schema());
     }
 
+    @Test void aManualExchangeRequiresAFreshOwnerRequestAndConsumesItExactlyOnce() throws Exception {
+        var f = new Fixture(false);
+        var first = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        var second = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        assertTrue(first.claim(f.owner).isEmpty(), "Saving a selection must not queue a transfer");
+        var initial = f.progress();
+        assertTrue(initial.body().path("canRequest").asBoolean());
+        assertFalse(f.syncNow(initial.etag()).body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(initial.etag())).status);
+        var pass = second.claim(f.owner).orElseThrow();
+        assertTrue(first.claim(f.owner).isEmpty());
+        second.execute(pass);
+        assertEquals(3, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+        f.service.puts.clear();
+        f.write(source("Desktop"));
+        assertTrue(second.claim(f.owner).isEmpty(), "The next edit needs a new request");
+        assertTrue(f.service.puts.isEmpty());
+        f.request();
+        first.execute(first.claim(f.owner).orElseThrow());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertTrue(second.claim(f.owner).isEmpty());
+    }
+
+    @Test void aQueuedManualRequestCannotFollowAChangedSelectionSnapshotOrConnection() {
+        var f = new Fixture(false);
+        var schedule = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        f.request();
+        f.select(true, false);
+        f.select(false, false);
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertTrue(f.progress().body().path("canRequest").asBoolean());
+        f.request();
+        f.write(source("Later"));
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        f.request();
+        f.pairAgain();
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertTrue(f.progress().body().path("canRequest").asBoolean());
+        f.request();
+        var claim = schedule.claim(f.owner).orElseThrow();
+        f.write(source("After claim"));
+        schedule.execute(claim);
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals("STALE", f.progress().body().path("problem").asText());
+    }
+
+    @Test void anExpiredManualRequestCannotWakeUpLaterOrRestoreAnOldValidator() {
+        var f = new Fixture(false);
+        var schedule = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        var prior = f.progress().etag();
+        f.syncNow(prior);
+        store.transaction(f.owner, () -> {
+            var intent = new RemarkableState(store, RemarkableSchedule.REQUEST, RemarkableConnections.ID);
+            intent.save(intent.read().put("until", store.now().minusSeconds(1).toString()));
+            return null;
+        });
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertTrue(f.progress().body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(prior)).status);
+        assertTrue(f.service.puts.isEmpty());
+    }
+
     @Test void onlyAPublisherCanRunAndTwoSchedulersCoalesceLocalWritesAndManualRequests() throws Exception {
         assertFalse(refresh.capable(), "An ordinary read-only exchange cannot start the worker");
         var f = new Fixture(false);

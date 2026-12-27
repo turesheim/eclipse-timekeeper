@@ -20046,7 +20046,7 @@
       "post": {
         "operationId": "requestRemarkableSync",
         "summary": "Request a background pass for the current selection",
-        "description": "Queues work after checking the status ETag. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. This never enables publishing.",
+        "description": "Authorizes one background pass for the saved selection after checking the status ETag. This can publish notes and linked images and apply cloud changes locally. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. Automatic transfers stay off.",
         "x-required-permission": "write",
         "parameters": [
           {

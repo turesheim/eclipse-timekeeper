@@ -123,7 +123,7 @@ public final class CloudProbe {
             return new Reply(response.statusCode(), response.headers().firstValue("Retry-After").orElse(null), response.body());
         }
 
-        // Deliberately separate fixture writes from the read-only server adapter.
+        // Prepare the synthetic baseline independently of the server's selected-document writer.
         private void upload(String hash, String filename, byte[] bytes) throws IOException {
             if (!uploaded.add(hash)) return;
             var crc = new CRC32C();
@@ -212,7 +212,7 @@ public final class CloudProbe {
     private record Reference(String hash, int children, long size) {}
 
     /** Only instantiated for the separate, disposable server. Deliberately lose one accepted root response. */
-    static final class Writer extends Local implements PublicationExchange {
+    static final class Writer extends Local implements PeriodicExchange {
         boolean lose;
         Runnable afterRootUpload = () -> {};
         Runnable afterAcceptance = () -> {};
@@ -220,7 +220,7 @@ public final class CloudProbe {
         volatile int uploads;
         @Override public Reply send(Request original) throws IOException {
             if (original.method() != Method.PUT) return super.send(original);
-            check(!RemarkableHttp.allowed(original), "Live transport allowed a mutation");
+            check(RemarkableHttp.allowed(original), "Publication did not pass the HTTPS request checks");
             var endpoint = original.url().toString();
             var local = request(original.url().getPath()).header("Authorization", original.authorization());
             boolean root = original.filename() == null;

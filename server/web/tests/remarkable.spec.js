@@ -98,6 +98,7 @@ for (const [language,width,height,label] of [
     await login(page,request,{language});
     if (width === 390) await setTheme(page,'timekeeper-dark');
     const card = await open(page);
+    await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
     await captureScreenshot(page,{path:'test-results/remarkable-default-' + language + '.png',fullPage:true});
     const reply = await browserRequest(page).get('/api/v1/remarkable');
     expect(await reply.json()).toMatchObject({available:true,paired:false,automaticWrites:false});
@@ -233,7 +234,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   const {writes,team,grouped,privateFile} = await selectionFixture(page);
   await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
   const card = page.locator('.remarkable-selection');
-  await expect(card).toContainText('No notes or attachments are copied or deleted');
+  await expect(card).toContainText('Saving only stores your selection');
   const save = card.getByRole('button',{name:'Save selection'});
   await expect(save).toBeDisabled();
   await card.getByLabel('Include Studio').press('Space');
@@ -340,7 +341,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, issue} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue, ready} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
@@ -350,6 +351,7 @@ async function progressFixture(page, {failure, retry, paused, issue} = {}) {
   const tag = () => '"pass-' + version + '"';
   let state = {...progress, phase:'ATTENTION', queued:2, review:3, canRequest:true,
     lastSuccess:'2026-12-20T09:42:00Z', issues:[first,second], nextOffset:2};
+  if (ready) state = {...progress,phase:'QUEUED',queued:1,canRequest:true};
   if (paused) state = {...progress, phase:'PAUSED'};
   if (issue) state = {...progress, phase:'ATTENTION', canRequest:true, review:1,
     issues:[{...first, ...issue, comparison:false}]};
@@ -377,6 +379,77 @@ async function progressFixture(page, {failure, retry, paused, issue} = {}) {
   });
   return {changes, first, complete() {state = {...progress,phase:'UP_TO_DATE',canRequest:true};version++;}};
 }
+
+for (const [language,width,height,include,save,saved,action,running,done] of [
+  ['en-GB',1440,1000,'Include Studio','Save selection','Selection saved','Sync now','Synchronizing','Up to date in the cloud'],
+  ['nb-NO',390,844,'Ta med Studio','Lagre utvalg','Utvalget er lagret','Synkroniser nå','Synkroniserer','Oppdatert i skyen']
+]) {
+  test('manual document sync sends only a confirmed, saved selection in ' + language, async ({page,request}) => {
+    await page.setViewportSize({width,height});
+    await login(page,request,{language});
+    if (width === 390) await setTheme(page,'timekeeper-dark');
+    await fixture(page,true);
+    const {team,writes} = await selectionFixture(page);
+    await (await open(page)).locator('a[href="#account/remarkable/selection"]').click();
+    const card = page.locator('.remarkable-selection');
+    await card.getByLabel(include,{exact:true}).check();
+    const {changes,complete} = await progressFixture(page,{ready:true});
+    await card.getByRole('button',{name:save}).click();
+    await expect(card.getByRole('status')).toContainText(saved);
+    expect(writes).toEqual([{included:[team.id],excluded:[],paused:false}]);
+    expect(changes).toEqual([]);
+    const panel = card.locator('.remarkable-progress');
+    if (await panel.count()) await expect(panel).toHaveAttribute('aria-busy','false');
+    await card.evaluate(element => element.scrollIntoView({block:'end',behavior:'instant'}));
+    await captureScreenshot(page,{path:'test-results/remarkable-manual-' + language + '.png',fullPage:true});
+    const sync = card.getByRole('button',{name:action,exact:true});
+    await expect(sync).toBeEnabled();
+    await expect(sync).toBeInViewport({ratio:1});
+    expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+    await card.getByLabel(include,{exact:true}).uncheck();
+    await expect(sync).toBeDisabled();
+    await card.getByLabel(include,{exact:true}).check();
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).toContain('Dagsverk');
+      await dialog.dismiss();
+    });
+    await sync.press('Enter');
+    expect(changes).toEqual([]);
+    page.once('dialog',dialog => dialog.accept());
+    await sync.press('Enter');
+    await expect(panel).toContainText(running);
+    await expect(sync).toBeDisabled();
+    complete();
+    await expect(panel).toContainText(done,{timeout:15000});
+    expect(changes).toEqual(['POST']);
+  });
+}
+
+test('manual sync is unavailable to a read-only session with a paired account', async ({page,request}) => {
+  await login(page,request,{readOnly:true});
+  await fixture(page,true);
+  const {changes} = await progressFixture(page,{ready:true});
+  const card = await open(page);
+  await expect(card).toContainText('Ready to sync');
+  await expect(card.getByRole('button',{name:'Sync now'})).toHaveCount(0);
+  expect(changes).toEqual([]);
+});
+
+test('a replacement code blocks manual sync until cleared', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true);
+  const {changes} = await progressFixture(page,{ready:true});
+  const card = await open(page);
+  const sync = card.getByRole('button',{name:'Sync now'});
+  const code = card.getByLabel('One-time code',{exact:true});
+  await expect(sync).toBeEnabled();
+  await card.locator('.remarkable-pair summary').click();
+  await code.fill('abcdefgh');
+  await expect(sync).toBeDisabled();
+  await code.clear();
+  await expect(sync).toBeEnabled();
+  expect(changes).toEqual([]);
+});
 
 test('cloud progress, review pagination and a keyboard Sync now request use the current status', async ({page,request}) => {
   await page.setViewportSize({width:1440,height:1000});

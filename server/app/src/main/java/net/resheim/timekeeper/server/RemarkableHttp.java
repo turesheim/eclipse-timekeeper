@@ -18,9 +18,9 @@ import net.resheim.timekeeper.server.RemarkableCloud.Reply;
 import net.resheim.timekeeper.server.RemarkableCloud.Request;
 import jakarta.enterprise.context.ApplicationScoped;
 
-/** No redirects, cookies, content decoding, automatic retries or document mutation on the live path. */
+/** Fixed HTTPS endpoints only. Never redirect, forward cookies, decompress or automatically retry a write. */
 @ApplicationScoped
-class RemarkableHttp implements RemarkableCloud.Exchange {
+class RemarkableHttp implements RemarkableCloud.PublicationExchange {
     private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1,
             Thread.ofPlatform().daemon().name("remarkable-request-deadline").factory());
 
@@ -43,7 +43,10 @@ class RemarkableHttp implements RemarkableCloud.Exchange {
             call.setHeader("Accept-Encoding", "identity");
             call.setHeader("Authorization", request.authorization());
             if (request.filename() != null) call.setHeader("rm-filename", request.filename());
-            if (request.payload() != null) call.setEntity(new ByteArrayEntity(request.payload(), ContentType.APPLICATION_JSON));
+            boolean file = request.method() == Method.PUT && request.filename() != null;
+            if (file) call.setHeader("x-goog-hash", request.checksum());
+            if (request.payload() != null) call.setEntity(new ByteArrayEntity(request.payload(),
+                    file ? ContentType.APPLICATION_OCTET_STREAM : ContentType.APPLICATION_JSON));
             var cancel = DEADLINES.schedule(call::cancel, 30, TimeUnit.SECONDS);
             try {
                 return client.execute(call, response -> {
@@ -81,7 +84,27 @@ class RemarkableHttp implements RemarkableCloud.Exchange {
             case GET -> address.equals(RemarkableCloud.SYNC + "v4/root")
                     || (address.startsWith(RemarkableCloud.SYNC)
                             && address.substring(RemarkableCloud.SYNC.length()).matches("v3/files/[0-9a-f]{64}"));
-            case PUT -> false;
+            case PUT -> request.payload() != null && request.authorization() != null
+                    && request.authorization().startsWith("Bearer ")
+                    && (request.filename() == null
+                            ? address.equals(RemarkableCloud.SYNC + "v3/root") && conditionalRoot(request.payload())
+                            : address.startsWith(RemarkableCloud.SYNC)
+                                    && address.substring(RemarkableCloud.SYNC.length()).matches("v3/files/[0-9a-f]{64}")
+                                    && RemarkableCloud.validUpload(request.filename(), request.payload()));
         };
+    }
+
+    private static boolean conditionalRoot(byte[] payload) {
+        if (payload.length > 4096) return false;
+        try {
+            var update = RemarkableCloud.json(payload);
+            var generation = update.path("generation");
+            return update.size() == 3 && generation.isIntegralNumber() && generation.canConvertToLong()
+                    && generation.longValue() >= 0 && update.path("hash").isTextual()
+                    && update.path("hash").textValue().matches("[0-9a-f]{64}")
+                    && update.path("broadcast").isBoolean() && update.path("broadcast").booleanValue();
+        } catch (RemarkableCloud.Failure malformed) {
+            return false;
+        }
     }
 }

@@ -1,12 +1,12 @@
-# Check a reMarkable connection in Desktop
+# Sync a test note with reMarkable in Desktop
 
-**Document transfers are off.** You can pair your own account,
-check the cloud index and save a
-selection. These actions leave your notes and attachments in place.
-A successful check shows what the cloud reported at that time. It
-cannot tell you whether an offline tablet has received an edit.
+Use **Sync now** to send a saved selection to the Dagsverk folder in
+your reMarkable cloud account and bring changes back into Notes.
+Pairing, checking the connection and saving your selection leave your
+documents untouched. Automatic transfers are off.
 
-Use a disposable reMarkable account linked to a test tablet. This
+**Tablet compatibility is still being tested.** Start with a disposable
+note and keep a backup. Use a reMarkable account linked to a test tablet. This
 unofficial connection gives Dagsverk access at the account level.
 Dagsverk enforces your selection. Choosing a single folder does
 not restrict the credential to that folder.
@@ -42,8 +42,24 @@ Provider-side revocation has not been verified.
 
 After pairing, open **Choose notes and folders** under the connection,
 or use **reMarkable selection** in Notes. Select a note or a folder
-and choose **Save selection**. You can review these choices even though
-automatic transfers are disabled.
+and choose **Save selection**. Review the whole selection before syncing.
+The same rules apply from either screen.
+
+### Try a round trip
+
+1. Create a short Markdown note in Dagsverk, select just that note
+   and save the selection.
+2. Choose **Sync now** and confirm. Wait for **Up to date in the cloud**.
+   The tablet needs its own connection to receive the change. If more
+   items are queued after this pass, choose **Sync now** again.
+3. Open the notebook under **Dagsverk** on the tablet. Change one line
+   of typed text, close the notebook and let the tablet sync.
+4. In Dagsverk choose **Sync now** again. Reopen the same note in Notes
+   and check the line. If you see **Needs attention**, review the
+   affected document before making another change.
+
+**Refresh status** reads Dagsverk's progress. **Check connection**
+reads only the cloud index. Neither starts a sync.
 
 | What you want | What to do |
 | --- | --- |
@@ -58,7 +74,7 @@ a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
 
-In the isolated test, a directly selected note can move to the top of
+During a sync, a directly selected note can move to the top of
 the Dagsverk folder when you exclude its previous folder. Check the old
 location first if another device has changed it.
 
@@ -86,15 +102,15 @@ it is.
 - **The selection changed while you were editing.** Review the draft
   before choosing **Reload selection**. Reapply your changes to the
   latest list.
-- **Sync unavailable on this server.** This is expected during the
-  read-only test. It does not mean the account has lost its connection.
+- **Sync now is missing or disabled.** Sign in with write access, save
+  your selection, clear any unfinished pairing code and check that the
+  selection is active. If reMarkable asks you to wait, try again after
+  the time shown. After an interruption, refresh status before retrying.
 
-## If you have test data to recover
+## Review changes and recover test data
 
 The [isolated rehearsal](../development/REMARKABLE-RIG.md) uses synthetic
-notebooks. Its background worker copies selected notes and required
-images under a dedicated Dagsverk folder and checks for independent edits.
-Ordinary saves need no manual approval. A missing or deleted notebook
+notebooks. A missing or deleted notebook
 stops the affected update and leaves the other copy intact.
 
 Markdown remains the text source. The worker maps editable paragraphs
