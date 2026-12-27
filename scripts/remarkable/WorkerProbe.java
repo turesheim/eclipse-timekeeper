@@ -20,6 +20,7 @@ import java.sql.DriverManager;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -270,6 +271,8 @@ final class WorkerProbe implements AutoCloseable {
         if (Files.isDirectory(output)) {
             Files.write(output.resolve("note.md"), source, StandardOpenOption.CREATE_NEW);
             Files.write(output.resolve("panel.png"), asset, StandardOpenOption.CREATE_NEW);
+            for (String scene : List.of("original.rm", "pen-added.rm", "pen-moved.rm", "pen-erased.rm"))
+                Files.copy(Path.of("/notebook", scene), output.resolve(scene));
         }
         System.out.println("PASS mixed notebook import, original members, portable Markdown, PNG and repeat pass");
     }

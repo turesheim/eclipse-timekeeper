@@ -34,6 +34,14 @@ async function exercise() {
   await page.locator('#token').fill(data.token);
   await page.locator('#login-form [type="submit"]').click();
   await page.locator('#workspace').waitFor();
+  if (data.pen) {
+    stage = 'reopen the native pen edit after restart';
+    await page.locator('[data-tab=notes]').click();
+    const navigation = page.locator('#notes-navigation');
+    await navigation.getByRole('button',{name:'Studio',exact:true}).click();
+    await verifyDrawing(page,navigation,api,headers);
+    await page.setViewportSize({width:1440,height:1000});
+  }
   if (data.reopen || data.complete || data.restored) {
     await page.locator('[data-tab=notes]').click();
     const navigation = page.locator('#notes-navigation');
@@ -451,15 +459,6 @@ async function checkTasks(page,navigation,api,headers) {
 }
 
 async function verifyImportedNotes(page,navigation,api,headers) {
-  const source = readFileSync('/desktop-fixture/note.md');
-  const png = readFileSync('/desktop-fixture/panel.png');
-  const name = 'remarkable-' + createHash('sha256').update(png).digest('hex') + '.png';
-  if (!source.toString('utf8').endsWith('![[' + name + ']]')) throw new Error();
-  stage = 'locate imported note';
-  const path = 'Studio/Ink and images.md';
-  const note = await api.get('/api/v1/notes/resolve?' + new URLSearchParams({path}),{headers});
-  if (!note.ok()) throw new Error('HTTP ' + note.status());
-  const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
   stage = 'reopen peer text edit';
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Workshop\.md$/}).click();
   await expect(page.locator('#notes-formatted')).toContainText('Field notes');
@@ -471,6 +470,23 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   if (!data.restored) await page.screenshot({path:'/evidence/peer-append.png',fullPage:true});
+  await verifyDrawing(page,navigation,api,headers);
+}
+
+async function verifyDrawing(page,navigation,api,headers) {
+  const filename = png=>'remarkable-' + createHash('sha256').update(png).digest('hex') + '.png';
+  const original = readFileSync('/desktop-fixture/panel.png');
+  const png = data.pen ? readFileSync('/tmp/' + data.pen + '.png') : original;
+  const name = filename(png);
+  const baseline = readFileSync('/desktop-fixture/note.md','utf8');
+  const link = '![[' + filename(original) + ']]';
+  if (!baseline.endsWith(link)) throw new Error();
+  const source = Buffer.from(baseline.slice(0,-link.length) + '![[' + name + ']]');
+  stage = 'locate imported note';
+  const path = 'Studio/Ink and images.md';
+  const note = await api.get('/api/v1/notes/resolve?' + new URLSearchParams({path}),{headers});
+  if (!note.ok()) throw new Error('HTTP ' + note.status());
+  const content = '/api/v1/notes/entries/' + (await note.json()).id + '/content';
   stage = 'open imported drawing in Notes';
   await page.setViewportSize({width:1440,height:1550});
   await navigation.getByRole('button',{name:/(?:^| · )Studio\/Ink and images\.md$/}).click();
@@ -515,9 +531,9 @@ async function verifyImportedNotes(page,navigation,api,headers) {
   stage = 'capture drawing';
   await expect(image).toBeInViewport({ratio:1});
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  const capture = data.restored ? 'restored-drawing.png' : 'remarkable-drawing.png';
+  const capture = data.pen ? data.pen + '.png' : data.restored ? 'restored-drawing.png' : 'remarkable-drawing.png';
   await page.screenshot({path:'/evidence/' + capture,fullPage:true});
-  console.log('PASS Desktop rendered every worker PNG pixel, stored PNG and Markdown bytes unchanged');
+  console.log('PASS Desktop verified the Markdown bytes, stored PNG and every rendered pixel in ' + capture);
 }
 
 async function resolveLayout(page,api,headers) {

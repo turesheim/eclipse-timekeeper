@@ -18,14 +18,17 @@ def fingerprint(path, limit):
         return hashlib.file_digest(stream, 'sha256').digest()
 
 
-def compare(classes, exports, source=None, expect=None, *, steps=None, quiet=False):
+def compare(classes, exports, source=None, expect=None, *, steps=None, ink_only=False, quiet=False):
+    if ink_only and any(item is not None for item in (source, expect, steps)):
+        raise ValueError('Ink-only comparison cannot validate Markdown')
     if steps is not None and (expect is not None or len(steps) != len(exports) - 1):
         raise ValueError('Supply one expected Markdown file per step or a single final expectation')
     inputs = [(path, 64 << 20) for path in exports]
     inputs.extend((path, 4 << 20) for path in (source, expect, *(steps or ())) if path)
     original = [fingerprint(*item) for item in inputs]
     # Keep private paths off process command lines and out of diagnostics.
-    data = json.dumps(dict(exports=exports, source=source, expect=expect, steps=steps), default=str).encode()
+    data = json.dumps(dict(exports=exports, source=source, expect=expect, steps=steps, inkOnly=ink_only),
+                      default=str).encode()
     result = subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx1g', '-cp', f'{classes}:{classes}/*',
                              'net.resheim.timekeeper.server.ExportCheck'], input=data, timeout=240, capture_output=True)
     if original != [fingerprint(*item) for item in inputs]:
@@ -45,6 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', type=Path, required=True, help='Trusted server ZIP with adjacent checksum')
     parser.add_argument('--source', type=Path, help='Exact starting Markdown, including any hidden frontmatter')
+    parser.add_argument('--ink-only', action='store_true', help='Compare handwriting without typed text or placed images')
     expectations = parser.add_mutually_exclusive_group()
     expectations.add_argument('--expect', type=Path, help='Require exact final Markdown bytes')
     expectations.add_argument('--expect-step', type=Path, action='append', metavar='FILE',
@@ -53,13 +57,15 @@ def main():
     args = parser.parse_args()
     if not 2 <= len(args.exports) <= 16:
         parser.error('Supply two to sixteen exports')
+    if args.ink_only and (args.source or args.expect or args.expect_step):
+        parser.error('--ink-only cannot be combined with Markdown options')
     if args.expect_step and len(args.expect_step) != len(args.exports) - 1:
         parser.error('Supply --expect-step once for every export after the first')
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as work:
         classes = client(Path(work), args.distribution, ('ExportCheck.java',))
         try:
-            return compare(classes, args.exports, args.source, args.expect, steps=args.expect_step)
+            return compare(classes, args.exports, args.source, args.expect, steps=args.expect_step, ink_only=args.ink_only)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             raise SystemExit('Cannot verify all local inputs. Keep every original.') from None
 

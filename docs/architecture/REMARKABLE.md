@@ -467,6 +467,11 @@ scene data or other archive members requires review. This includes
 metadata and unreferenced files. ZIP compression and entry timestamps
 are outside this comparison. Keep all originals.
 
+The separate ink-only comparison has no text mapping. It counts strokes
+in visible rendered groups and checks the entire scene bytes on every
+original page. A deletion can change history while restoring an earlier
+preview. The ordinary text check still requires a typed baseline.
+
 Keep the original exports immutable. Run this JDK 21 diagnostic locally on
 two exports of the same synthetic notebook after an intended text-only edit.
 

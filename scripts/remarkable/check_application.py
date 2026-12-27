@@ -364,13 +364,13 @@ def exercise():
                     require(any(item['reason'] == 'UNSUPPORTED' and not item['comparison']
                                 and item['name'] in ('Workshop', 'Workshop.md') for item in issues),
                             'Missing document-specific format warning')
-                desktop(format_check=True, compatible=compatible)
+                desktop(format_check=True, compatible=compatible, pen='pen-added' if compatible else None)
         worker('ambiguous', fresh)
         with server(fresh, destination=True):
-            desktop(ambiguous=True)
+            desktop(ambiguous=True, pen='pen-moved')
         worker('repair', fresh)
         with server(fresh, destination=True):
-            desktop(repaired=True)
+            desktop(repaired=True, pen='pen-erased')
 
 
 async def fixture_connection(reader, writer, tls):
@@ -501,13 +501,17 @@ def main():
         if args.instance_restore:
             command.extend(['--ro-bind', Path(__file__).with_name('instance_panel.mjs').resolve(), INSTANCE_PANEL])
             captures.extend(['instance-paused.png', 'format-held.png', 'format-recovered.png',
+                             'pen-added.png', 'pen-moved.png', 'pen-erased.png',
                              'repeated-end.png', 'reordered.png', 'attachment-held.png', 'attachment-repaired.png'])
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])
             classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'DesktopWorkerProbe.java'))
             command.extend(['--ro-bind', classes, WORKER])
-            for name in ('note.md', 'panel.png'):
+            samples = ['note.md', 'panel.png']
+            if args.instance_restore:
+                samples.extend(['original.rm', 'pen-added.rm', 'pen-moved.rm', 'pen-erased.rm'])
+            for name in samples:
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])

@@ -139,6 +139,16 @@ class CloudRigTest(unittest.TestCase):
                 check.main()
             self.assertEqual(2, error.exception.code)
 
+    def test_ink_only_cannot_ignore_requested_markdown_validation(self):
+        check = self.export_checker()
+        args = ['check', '--distribution', 'server.zip', '--ink-only', 'before.rmdoc', 'after.rmdoc']
+        for option in ('--source', '--expect', '--expect-step'):
+            with (self.subTest(option=option), patch.object(sys, 'argv', args + [option, 'note.md']),
+                  patch.object(sys, 'stderr'), patch.object(check, 'client', side_effect=AssertionError('started')),
+                  self.assertRaises(SystemExit) as error):
+                check.main()
+            self.assertEqual(2, error.exception.code)
+
     def test_changing_an_intermediate_expectation_invalidates_a_successful_comparison(self):
         check = self.export_checker()
         first = self.binary.with_name('private first edit.md')

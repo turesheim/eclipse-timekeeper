@@ -5,6 +5,9 @@ import static net.resheim.timekeeper.server.CloudProbe.check;
 import static net.resheim.timekeeper.server.RemarkableCloud.*;
 import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
+import java.awt.Rectangle;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.NetworkInterface;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +16,8 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+
+import javax.imageio.ImageIO;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -300,14 +305,17 @@ public final class DesktopWorkerProbe {
                 ambiguousEdit(store, vault, work, peer, exchange, passes, "Return.md", RETURN,
                         "Check supplies\nReturn to base\n", "Check supplies\nCheck supplies\n");
                 attachment(store, vault, work, peer, exchange, passes, false);
+                pen(store, vault, work, peer, exchange, other, passes, "pen-added", "pen-moved");
                 return;
             }
             if (stage.equals("repair")) {
                 attachment(store, vault, work, peer, exchange, passes, true);
+                pen(store, vault, work, peer, exchange, other, passes, "pen-moved", "pen-erased");
                 return;
             }
             if (stage.equals("compatible")) {
                 pageVersion(store, vault, work, peer, exchange, other, passes, true);
+                pen(store, vault, work, peer, exchange, other, passes, "original", "pen-added");
                 return;
             }
             var retained = work.plan(OWNER).known().get(pending);
@@ -441,6 +449,71 @@ public final class DesktopWorkerProbe {
         var placement = book.pages().get(1).placements().getFirst();
         check(book.member(placement.member()).equals(java.nio.ByteBuffer.wrap(png)), "Wrong repaired PNG");
         System.out.println("PASS repaired PNG published once with the original Markdown and reserved notebook identity");
+    }
+
+    /** A peer changes just the synthetic drawing across three separate worker and server restarts. */
+    private static void pen(ServerStore store, VaultCollection vault, RemarkableWork work, RemarkableCloud peer,
+            CloudProbe.Writer exchange, CloudProbe.Writer other, Runnable passes, String previous, String stage) throws Exception {
+        var folder = Path.of("/desktop-fixture");
+        var path = FOLDER.resolve("Ink and images.md");
+        var local = store.transaction(OWNER, () -> VaultCollection.id(vault.get(path)));
+        var known = work.plan(OWNER).known().get(local);
+        var before = RemarkableLibrary.open(peer);
+        var book = before.download(MIXED, known.revision());
+        var page = book.pages().getFirst();
+        var scene = MIXED + "/" + page.id() + ".rm";
+        var next = Files.readAllBytes(folder.resolve(stage + ".rm"));
+        int sent = exchange.uploads, roots = exchange.mutations;
+        other.fixturePage(before, MIXED, scene, Files.readAllBytes(folder.resolve(previous + ".rm")), next);
+        var observed = RemarkableLibrary.open(peer);
+        passes.run();
+        var current = work.plan(OWNER).known().get(local);
+        check(current.remote().equals(MIXED) && !current.pending() && current.problem() == null
+                && current.revision().equals(observed.metadata(MIXED).revision())
+                && observed.root().generation() == before.root().generation() + 1
+                && observed.root().equals(peer.root()) && exchange.uploads == sent && exchange.mutations == roots,
+                "Pen edit was missed or echoed");
+        var lease = work.claim(OWNER, local).orElseThrow();
+        var accepted = work.baseline(lease).orElseThrow().open();
+        work.release(lease);
+        var saved = accepted.notebook();
+        check(saved.memberNames().equals(book.memberNames()) && saved.member(scene).equals(java.nio.ByteBuffer.wrap(next)),
+                "Lost the peer's native history");
+        for (var name : saved.memberNames()) {
+            if (!scene.equals(name)) check(saved.member(name).equals(book.member(name)), "Changed another notebook member");
+        }
+        check(accepted.previews().size() == 1, "Missing or duplicate panel");
+        var link = accepted.previews().getFirst();
+        boolean erased = stage.equals("pen-erased");
+        check(link.strokes() == (erased ? 1 : 2) && link.images() == page.placements().size(), "Incorrect live objects");
+        var asset = store.transaction(OWNER, () -> JournalAssets.bytes(new JournalAssets(store).get(link.filename())));
+        var original = Files.readAllBytes(folder.resolve("panel.png"));
+        var prior = previous.equals("original") ? original : Files.readAllBytes(Path.of("/tmp/" + previous + ".png"));
+        var filename = "remarkable-" + JournalMarkdown.hash(prior) + ".png";
+        check(!Arrays.equals(asset, prior) && Arrays.equals(asset, original) == erased, "Wrong ink preview");
+        check(Arrays.equals(prior, store.transaction(OWNER, () -> JournalAssets.bytes(new JournalAssets(store).get(filename)))),
+                "Replacing the preview changed an earlier revision's PNG");
+        if (!erased && link.images() == 2) arrow(original, asset, stage.equals("pen-moved"));
+        Files.write(Path.of("/tmp/" + stage + ".png"), asset, java.nio.file.StandardOpenOption.CREATE_NEW);
+        System.out.println("PASS " + stage + " retained the exact page and all assets without an echo");
+    }
+
+    /** The two placed images and original check mark fix the bounds of this synthetic 727 × 1024 crop. */
+    private static void arrow(byte[] original, byte[] updated, boolean moved) throws IOException {
+        var before = ImageIO.read(new ByteArrayInputStream(original));
+        var after = ImageIO.read(new ByteArrayInputStream(updated));
+        check(after.getWidth() == 727 && after.getHeight() == 1024
+                && before.getWidth() == after.getWidth() && before.getHeight() == after.getHeight(), "Changed pen crop");
+        var area = moved ? new Rectangle(130, 525, 74, 100) : new Rectangle(293, 285, 74, 100);
+        int ink = 0;
+        for (int y = 0; y < after.getHeight(); y++) {
+            for (int x = 0; x < after.getWidth(); x++) {
+                if (before.getRGB(x, y) == after.getRGB(x, y)) continue;
+                check(area.contains(x, y), "Pen edit changed pixels outside the arrow");
+                ink++;
+            }
+        }
+        check(ink > 800, "Missing pen mark");
     }
 
     /** Only the peer's own synthetic v6 input. Never change an unreadable cloud page. */
