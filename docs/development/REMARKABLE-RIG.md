@@ -357,12 +357,16 @@ With Desktop evidence enabled, a regular user also creates **Trip log.md**
 and **Keep local.md**. The browser chooses **Sync with reMarkable**
 on the first note. The packaged server handles automatic transfers over
 HTTPS inside the private namespace. A separate client checks that the
-only additions are a Dagsverk folder and one editable notebook, then
-edits its typed text. After restart, the browser waits for that change
-to appear. The peer checks that receiving the edit caused no extra
-publication. After another restart, the user edits the same note in the
-Markdown editor and saves. The peer reads the edit in the original
-notebook. The browser never requests **Sync now**. The test checks the
+only additions are a Dagsverk folder and one editable notebook. The
+note starts with a sized wiki PNG beside a task and a separate image
+whose filename contains a space. The peer verifies the native heading,
+checkbox states and both pictures, then checks off the task. On restart,
+the browser verifies the exact updated Markdown, task and images. The
+peer checks that receiving the edit caused no extra publication. After
+another restart, the user edits the same note in the Markdown editor
+and saves. The peer reads the new prose in the original notebook and
+checks each page ID and PNG against the first upload.
+The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
 

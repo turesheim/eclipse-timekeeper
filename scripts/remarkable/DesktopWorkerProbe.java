@@ -140,11 +140,49 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS image placement retained and layout conflict ready for Desktop");
     }
 
+    private static final String TRIP = "# Fieldwork\n\nTake the map.\n\n"
+            + "* [ ] Check the route.![[Field kit/Schedule.png|200]]\n* [x] Pack the **blue** bag.\n"
+            + "* [ ] Ask _Ada_ about ==weather==.\n\n![Trail route](Trail%20route.drawio.png)\n";
+    private static final String TRIP_RETURNED = TRIP.replace("[ ] Check", "[x] Check");
+    private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the compass and the map.");
+
+    private static void tripFiles() throws IOException {
+        var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED);
+        Files.write(Path.of("/tmp/trip.json"), JsonValues.MAPPER.writeValueAsBytes(notes));
+        var graphics = RemarkableDiagram.render("| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
+                + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n\n"
+                + "```mermaid\nflowchart LR\nA[Measure] --> B[Check] --> C[Publish]\n```");
+        check(graphics.size() == 2, "Missing trip pictures");
+        Files.write(Path.of("/tmp/schedule.png"), graphics.getFirst().png());
+        Files.write(Path.of("/tmp/route.png"), graphics.getLast().png());
+    }
+
+    private static String checkTrip(RemarkableNotebook book, RemarkableSource.Identity note, boolean sent)
+            throws IOException {
+        var text = RemarkableText.read(book);
+        var map = text.bind(note, (sent ? TRIP : TRIP_UPDATED).getBytes(UTF_8));
+        check(text.style(map.spans().getFirst().anchor()) == RemarkableMarkup.HEADING
+                && text.style(map.spans().get(4).anchor()) == (sent ? RemarkableMarkup.OPEN : RemarkableMarkup.CHECKED)
+                && text.style(map.spans().get(5).anchor()) == RemarkableMarkup.CHECKED, "Missing native task or heading");
+        check(book.pages().size() == 3, "Expected a typed page and both picture pages");
+        var assets = new StringBuilder(book.pages().getFirst().id().toString());
+        for (int i = 1; i <= 2; i++) {
+            var page = book.pages().get(i);
+            check(page.placements().size() == 1, "Missing native picture");
+            var member = page.placements().getFirst().member();
+            byte[] expected = Files.readAllBytes(Path.of(i == 1 ? "/tmp/schedule.png" : "/tmp/route.png"));
+            check(ByteBuffer.wrap(expected).equals(book.member(member)), "Different picture or page order");
+            assets.append('/').append(page.id()).append('/').append(member);
+        }
+        return assets.toString();
+    }
+
     /** Inspect the ordinary HTTPS worker through a separate synthetic client, with no access to its session. */
     private static void automatic(RemarkableCloud peer, RemarkableLibrary cloud, Optional<String> key, String stage)
             throws Exception {
         var record = Path.of("/tmp/automatic-library.json");
         if (stage.equals("automatic-before")) {
+            tripFiles();
             var before = JsonValues.object().put("generation", cloud.root().generation());
             var entries = before.putObject("entries");
             cloud.entries().forEach((name, entry) -> entries.put(name, entry.hash()));
@@ -178,16 +216,16 @@ public final class DesktopWorkerProbe {
                     "Selected note outside Dagsverk");
             var identity = new RemarkableSource.Identity(owner, id, doc);
             var mapping = Path.of("/tmp/automatic-notebook");
+            var book = cloud.download(doc, cloud.metadata(doc).revision());
+            String ids = id + "/" + folder + "/" + doc + "/" + checkTrip(book, identity, sent);
             if (!sent) {
-                check(Files.readString(mapping).equals(id + "/" + folder + "/" + doc), "A stable identity changed");
-                var updated = cloud.download(doc, cloud.metadata(doc).revision());
-                RemarkableText.read(updated).bind(identity, "# Fieldwork\nTake the compass and the map.\n".getBytes(UTF_8));
-                System.out.println("PASS peer verified the saved Desktop edit in the original native notebook");
+                check(Files.readString(mapping).equals(ids), "A stable identity changed");
+                System.out.println("PASS peer verified the Desktop edit, native checkbox, page IDs and both original PNGs");
                 return;
             }
-            Files.writeString(mapping, id + "/" + folder + "/" + doc);
-            WorkerProbe.peerEdit(peer, identity, "# Fieldwork\nTake the map.\n", "# Fieldwork\nTake the compass.\n");
-            System.out.println("PASS peer opened the selected typed notebook under Dagsverk and edited it in place");
+            Files.writeString(mapping, ids);
+            WorkerProbe.peerEdit(peer, identity, TRIP, TRIP_RETURNED);
+            System.out.println("PASS peer checked off a task beside an inline PNG in the original native notebook");
         }
     }
 
