@@ -377,7 +377,13 @@ for (const [language,width,height,name,sync,remove] of [
     await expect(stop.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(item).toHaveCount(0);
     await stop.scrollIntoViewIfNeeded();
-    await expect(stop).toBeInViewport({ratio:1});
+    // WebKit rounds the intersection of the item and the scrolling menu to device pixels.
+    expect(await stop.evaluate(button => {
+      const item = button.getBoundingClientRect();
+      const menu = button.closest('[role=menu]').getBoundingClientRect();
+      return item.left >= Math.max(0,menu.left) && item.right <= Math.min(innerWidth,menu.right)
+        && item.top >= Math.max(0,menu.top) && item.bottom <= Math.min(innerHeight,menu.bottom);
+    })).toBe(true);
     await captureScreenshot(page,{path:'test-results/remarkable-remove-' + language + '.png'});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const [question] = await Promise.all([
