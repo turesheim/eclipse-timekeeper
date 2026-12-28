@@ -560,7 +560,10 @@ encrypted credential, optional bounded claim and the last index observation.
 The provider code and session are transient. No fields enter portable account
 exports or the change stream. Disconnect preserves the version fence and clears
 the credential. A full-instance restore changes the generation bound to the
-ciphertext so the account must pair again. No SQL layout change is required.
+ciphertext so the account must pair again. The installation's wrapping key
+is generated once on the shared private volume outside the export generations,
+unless supplied through [server configuration](../operations/SERVER.md#optional-remarkable-compatibility-testing).
+No SQL layout change is required.
 
 Private `RM_SCOPE` rows bind the owner's include and exclude rules and pause
 state to the verified cloud account digest and vault collection ID. The row

@@ -179,12 +179,20 @@ publication is disabled. The shipped adapter is limited to
 the [current European endpoints and tested protocol subset](../architecture/REMARKABLE.md).
 Client pairing is separate from Connect subscription eligibility.
 
-To enable the test, supply `DAGSVERK_REMARKABLE_DEVICE_KEY` as a base64-encoded
-random 32-byte secret through the server's secret configuration. Use the same
-key on each replica. Keep it outside the database, repository, logs and
-backups. It is local encryption material, independent of the one-time client
-code. An absent or invalid key disables pairing and provider requests.
-Disconnect remains available. The server uses AES-GCM with a fresh nonce and
+Every user with write access can pair their own account. On first use
+Dagsverk generates a random 32-byte key in `.remarkable/device.key` under
+`timekeeper.account-archive.storage` (default `account-archives`). This private
+directory is separate from all export generations. Persist this shared
+volume across restarts. Use a POSIX filesystem with hard links, mode 0700
+for the private directory and 0600 for the key. Exclude this directory
+from file backups. Dagsverk omits it from account and instance exports.
+
+An existing `DAGSVERK_REMARKABLE_DEVICE_KEY` takes precedence. To manage
+the key separately, supply the same base64-encoded random 32-byte secret
+to each replica through the server's secret configuration. Keep it
+outside the database, repository, logs and backups. An invalid override
+or inaccessible private storage prevents pairing and provider requests.
+Local disconnect remains available. The server uses AES-GCM with a fresh nonce and
 binds the credential to the owner, account, device, connection and restore
 generation. Losing or changing the key requires re-pairing.
 

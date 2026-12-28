@@ -1642,7 +1642,7 @@
   "remarkable.previous": "Previous page",
   "remarkable.loading": "Loading…",
   "remarkable.off": "Unavailable",
-  "remarkable.disabled": "Pairing is off on this server. A server administrator can enable the read-only test.",
+  "remarkable.disabled": "Dagsverk can’t securely store this connection right now. Try again later.",
   "remarkable.scope": "This unofficial connection gives Dagsverk access to your reMarkable cloud account. Dagsverk controls which notes and folders are included.",
   "remarkable.limits": "Read-only test. You can check the cloud index. No notes or attachments are copied, and the check cannot confirm what’s on an offline tablet.",
   "remarkable.connect": "Pair your account",

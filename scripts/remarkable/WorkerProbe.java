@@ -154,7 +154,7 @@ final class WorkerProbe implements AutoCloseable {
         refresh.restoreFence = store.restoreFence;
         refresh.limits = limits;
         refresh.exchange = writer;
-        refresh.key = key;
+        refresh.keys = new RemarkableDeviceKey(key, "account-archives");
         refresh.start(null);
         return refresh;
     }

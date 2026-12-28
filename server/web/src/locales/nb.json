@@ -1642,7 +1642,7 @@
   "remarkable.previous": "Forrige side",
   "remarkable.loading": "Laster …",
   "remarkable.off": "Utilgjengelig",
-  "remarkable.disabled": "Paring er slått av på denne serveren. En serveradministrator kan aktivere testen med lesetilgang.",
+  "remarkable.disabled": "Dagsverk kan ikke lagre tilkoblingen på en sikker måte nå. Prøv igjen senere.",
   "remarkable.scope": "Denne uoffisielle tilkoblingen gir Dagsverk tilgang til skykontoen din hos reMarkable. Dagsverk styrer hvilke notater og mapper som er med.",
   "remarkable.limits": "Test med lesetilgang. Du kan kontrollere indeksen i skyen. Ingen notater eller vedlegg kopieres, og kontrollen kan ikke bekrefte hva som finnes på et frakoblet nettbrett.",
   "remarkable.connect": "Koble til kontoen din",

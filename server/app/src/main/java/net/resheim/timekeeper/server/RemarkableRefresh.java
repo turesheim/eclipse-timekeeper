@@ -8,7 +8,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import io.agroal.api.AgroalDataSource;
@@ -28,7 +27,7 @@ class RemarkableRefresh {
     @Inject AgroalDataSource datasource;
     @Inject InstanceRestoreFence restoreFence;
     @Inject RemarkableCloud.Exchange exchange;
-    @ConfigProperty(name = "timekeeper.remarkable.device-key") Optional<String> key;
+    @Inject RemarkableDeviceKey keys;
 
     private final Semaphore capacity = new Semaphore(2);
     private final java.util.concurrent.ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
@@ -37,11 +36,11 @@ class RemarkableRefresh {
     private volatile boolean closed;
     private String cursor;
 
-    boolean capable() { return !closed && key.isPresent() && exchange instanceof RemarkableCloud.PublicationExchange; }
+    boolean capable() { return !closed && exchange instanceof RemarkableCloud.PublicationExchange && keys.value().isPresent(); }
 
     Optional<RemarkableSchedule> scheduler() {
         if (!capable()) return Optional.empty();
-        return Optional.of(new RemarkableSchedule(store, limits, key, (RemarkableCloud.PublicationExchange) exchange));
+        return Optional.of(new RemarkableSchedule(store, limits, keys.value(), (RemarkableCloud.PublicationExchange) exchange));
     }
 
     void start(@Observes StartupEvent event) {

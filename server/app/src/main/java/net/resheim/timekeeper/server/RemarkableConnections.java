@@ -43,7 +43,7 @@ final class RemarkableConnections {
         this.auth = new RemarkableState(store, AUTH, ID);
     }
 
-    private static SecretKeySpec key(String encoded) {
+    static SecretKeySpec key(String encoded) {
         try {
             byte[] bytes = Base64.getDecoder().decode(encoded);
             return bytes.length == 32 ? new SecretKeySpec(bytes, "AES") : null;
