@@ -18,7 +18,14 @@ function bootstrapIcon(name) {
   const node = document.createElement('span'); node.className = `icon bi bi-${name}`;
   node.setAttribute('aria-hidden', 'true'); return node;
 }
-export const icon = name => bootstrapIcon(actions[name] || (projectsByIcon.has(name) ? name : 'question-circle'));
+export function icon(name) {
+  if (name !== 'remarkable') return bootstrapIcon(actions[name] || (projectsByIcon.has(name) ? name : 'question-circle'));
+  const mark = document.createElement('span');
+  mark.className = 'icon remarkable-icon';
+  mark.textContent = 'rM';
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
 export function iconButton(node, name, label) {
   node.replaceChildren(icon(name)); node.classList.add('btn', 'icon-button');
   if (![...node.classList].some(value => /^btn-(primary|danger|outline-)/.test(value))) node.classList.add('btn-outline-secondary');

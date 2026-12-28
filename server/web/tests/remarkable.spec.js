@@ -98,6 +98,8 @@ for (const [language,width,height,label] of [
     await login(page,request,{language});
     if (width === 390) await setTheme(page,'timekeeper-dark');
     const card = await open(page);
+    const settings = page.locator('#account-navigation').getByRole('link',{name:'reMarkable',exact:true});
+    await expect(settings.locator('[aria-hidden=true]')).toHaveText('rM');
     await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
     await captureScreenshot(page,{path:'test-results/remarkable-default-' + language + '.png',fullPage:true});
     const reply = await browserRequest(page).get('/api/v1/remarkable');
@@ -359,6 +361,7 @@ for (const [language,width,height,name,sync,remove] of [
     const item = menu.getByRole('menuitem',{name:sync,exact:true});
     const stop = menu.getByRole('menuitem',{name:remove,exact:true});
     await expect(item).toBeVisible();
+    await expect(item.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(stop).toHaveCount(0);
     await item.scrollIntoViewIfNeeded();
     await captureScreenshot(page,{path:'test-results/remarkable-menu-' + language + '.png'});
@@ -371,6 +374,7 @@ for (const [language,width,height,name,sync,remove] of [
     expect(writes).toEqual([id]);
     await trigger.press('Enter');
     await expect(stop).toBeEnabled();
+    await expect(stop.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(item).toHaveCount(0);
     await stop.scrollIntoViewIfNeeded();
     await expect(stop).toBeInViewport({ratio:1});

@@ -7,8 +7,8 @@ const kinds = new Set(['MARKDOWN', 'DAY', 'WEEK', 'EVENT']);
 
 /** Keep note actions bound to the displayed document, including while an autosave is finishing. */
 export function remarkableNote(view, action) {
-  const sync = action(message('note_sync'), () => void change(false), 'tablet');
-  const remove = action(message('note_remove'), () => void change(true), 'tablet');
+  const sync = action(message('note_sync'), () => void change(false), 'remarkable');
+  const remove = action(message('note_remove'), () => void change(true), 'remarkable');
   sync.hidden = remove.hidden = true;
   view.documentTools.append(sync, remove);
   const feedback = document.createElement('p');
