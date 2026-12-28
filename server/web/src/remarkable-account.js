@@ -124,10 +124,7 @@ export async function renderRemarkable(view) {
     const submit = node('button', t('remarkable.pair'), 'btn btn-primary');
     submit.type = 'submit';
     row.append(submit);
-    const hint = node('p', t('remarkable.identity'), 'hint mb-0');
-    hint.id = 'remarkable-client';
-    code.setAttribute('aria-describedby', hint.id);
-    pairing.append(row, hint);
+    pairing.append(row);
     pairing.addEventListener('input', () => {
       if (code.value) view.dirty.add(pairing);
       else view.clean(pairing);
