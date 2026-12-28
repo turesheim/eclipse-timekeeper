@@ -398,8 +398,10 @@ for (const [language,width,height,name,sync,remove] of [
 test('removing an inherited note preserves the paused folder and other notes', async ({page,request}) => {
   const {id,team,writes} = await openNote(page,request,{name:'In the folder.md',inherited:true,paused:true});
   const panel = page.locator('#notes-panel');
-  page.once('dialog', dialog => dialog.dismiss());
-  await clickNoteAction(page,panel,'Remove from reMarkable');
+  await Promise.all([
+    page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
+    clickNoteAction(page,panel,'Remove from reMarkable')
+  ]);
   expect(writes).toEqual([]);
   page.once('dialog', dialog => dialog.accept());
   await clickNoteAction(page,panel,'Remove from reMarkable');
