@@ -81,6 +81,7 @@ export function remarkableProgress(view, parent, timeZone, {
   function render(result, append) {
     current = result;
     const data = result.data;
+    automatic = data.automaticWrites ?? automatic;
     onSelection?.(data.selectionRevision);
     const key = phases[data.phase] || 'off';
     const ready = !automatic && key === 'queued' && data.canRequest;

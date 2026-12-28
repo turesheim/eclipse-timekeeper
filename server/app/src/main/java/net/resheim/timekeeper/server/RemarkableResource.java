@@ -25,7 +25,7 @@ public class RemarkableResource {
 
     private RemarkableConnections connections() {
         ContractInputs.queries(uri.getQueryParameters());
-        return new RemarkableConnections(store, keys.value());
+        return new RemarkableConnections(store, keys.value(), refresh.automatic());
     }
 
     private <T> T tx(Supplier<T> work) {
@@ -38,7 +38,7 @@ public class RemarkableResource {
 
     private RemarkableSelection selection() {
         var auth = new RemarkableConnections(store, keys.value());
-        return new RemarkableSelection(store, limits, auth.binding());
+        return new RemarkableSelection(store, limits, auth.binding(), refresh.automatic());
     }
 
     private RemarkableStatus sync() {
@@ -141,7 +141,11 @@ public class RemarkableResource {
     public Response select(@HeaderParam("If-Match") String match, JsonNode body) {
         ContractInputs.queries(uri.getQueryParameters());
         var input = inputs.validate("RemarkableSelectionInput", body);
-        return tx(() -> selection().save(match, input)).response();
+        if (input.path("automatic").asBoolean() && !refresh.automatic())
+            throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
+        var result = tx(() -> selection().save(match, input));
+        if (result.body().path("automaticWrites").asBoolean()) refresh.wake();
+        return result.response();
     }
 
     @POST @Path("/pair") @Consumes("application/json")

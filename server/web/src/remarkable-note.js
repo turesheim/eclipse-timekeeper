@@ -81,7 +81,8 @@ export function remarkableNote(view, action) {
       if (data.selectionRevision !== revision || item.selected !== removing) return notice('sync_stale', true);
       if (!removing && data.paused) return notice('progress_paused', true);
       const name = noteTitle(view.note, view.note.path);
-      if (!window.confirm(message(removing ? 'confirm_note_remove' : 'confirm_note_sync', {name}))) return;
+      const prompt = removing ? 'confirm_note_remove' : data.automaticWrites ? 'confirm_note_auto' : 'confirm_note_sync';
+      if (!window.confirm(message(prompt, {name}))) return;
       notice('busy');
       if (removing) {
         const included = data.included.filter(entry => entry !== id);
@@ -93,7 +94,7 @@ export function remarkableNote(view, action) {
       }
       if (target === current) {
         target.selected = undefined;
-        notice(removing ? 'note_removed' : 'note_queued');
+        notice(removing ? 'note_removed' : data.automaticWrites ? 'note_automatic' : 'note_queued');
       }
     } catch (error) {
       if (target !== current) return;

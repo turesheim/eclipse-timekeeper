@@ -20046,7 +20046,7 @@
       "post": {
         "operationId": "requestRemarkableSync",
         "summary": "Request a background pass for the current selection",
-        "description": "Authorizes one background pass for the saved selection after checking the status ETag. This can publish notes and linked images and apply cloud changes locally. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. Automatic transfers stay off.",
+        "description": "Authorizes one background pass for the saved selection after checking the status ETag. This can publish notes and linked images and apply cloud changes locally. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. An automatic selection also syncs without an explicit request.",
         "x-required-permission": "write",
         "parameters": [
           {
@@ -20105,7 +20105,7 @@
       "post": {
         "operationId": "syncRemarkableNote",
         "summary": "Select and queue one note for reMarkable",
-        "description": "Require the selection ETag for an eligible unselected note. Atomically include the note and request a single two-way pass limited to its linked images and selected ancestor chain. No sibling notebooks or newly discovered documents are synced. Reject folders, a paused selection, pending transfers and provider backoff. A success reports the updated selection for this entry, without confirming cloud or tablet delivery.",
+        "description": "Require the selection ETag for an eligible unselected note. Atomically include the note and request a single two-way pass limited to its linked images and selected ancestor chain. The initial pass skips siblings and discovery. Future automatic passes follow the saved selection. Reject folders, a paused selection, pending transfers and provider backoff. A success reports the updated selection for this entry, without confirming cloud or tablet delivery.",
         "x-required-permission": "write",
         "parameters": [
           {
@@ -20274,7 +20274,7 @@
       "put": {
         "operationId": "updateRemarkableSelection",
         "summary": "Replace stable reMarkable selection rules or pause this selection",
-        "description": "Use disjoint lists of owner-scoped entry IDs. Saving cannot change a cloud document or delete either copy. Returns the first page at the vault root.",
+        "description": "Use disjoint lists of owner-scoped entry IDs. An active automatic selection queues transfers. Removing a rule keeps both copies. Returns the first page at the vault root.",
         "x-required-permission": "write",
         "parameters": [
           {
@@ -39842,7 +39842,8 @@
             "type": "boolean"
           },
           "automaticWrites": {
-            "const": false
+            "type": "boolean",
+            "description": "The paired connection supports automatic sync. Actual transfers also require an active automatic selection."
           },
           "lastCheck": {
             "type": [
@@ -40222,6 +40223,10 @@
           "nextOffset": {
             "type": "integer",
             "minimum": 1
+          },
+          "automaticWrites": {
+            "type": "boolean",
+            "description": "This selection syncs automatically when active. Paused, disconnected and blocked items do not transfer."
           }
         },
         "required": [
@@ -40258,6 +40263,10 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Automatically sync this selection when active. Omission retains an existing authorization and grants no new authorization."
           }
         },
         "required": [
@@ -40331,7 +40340,8 @@
             "type": "boolean"
           },
           "automaticWrites": {
-            "const": false
+            "type": "boolean",
+            "description": "Whether the selection syncs automatically when active. A new selection defaults to automatic on a supported connection."
           },
           "ancestors": {
             "type": "array",
@@ -40350,6 +40360,10 @@
           "nextOffset": {
             "type": "integer",
             "minimum": 0
+          },
+          "automaticAvailable": {
+            "type": "boolean",
+            "description": "The connection supports enabling automatic sync for this selection."
           }
         },
         "required": [

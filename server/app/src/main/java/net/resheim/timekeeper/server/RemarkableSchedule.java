@@ -15,7 +15,7 @@ import net.resheim.timekeeper.server.RemarkableCloud.Problem;
 import net.resheim.timekeeper.server.RemarkableCloud.PublicationExchange;
 import net.resheim.timekeeper.server.RemarkableConnections.Binding;
 
-/** Owner-level scheduling. Only a fresh user request can start an ordinary cloud pass. */
+/** Owner-level scheduling for automatic selections and one-time requests. */
 final class RemarkableSchedule {
     static final String TYPE = "RM_SCHEDULE";
     static final String REQUEST = "RM_REQUEST";
@@ -32,7 +32,7 @@ final class RemarkableSchedule {
     }
 
     record Claim(String owner, Binding binding, UUID id, UUID token, String fence, String snapshot,
-            UUID cursor, UUID resumeEntry, UUID entry) {
+            UUID cursor, UUID resumeEntry, UUID entry, boolean strictSnapshot) {
         @Override public String toString() { return "Claim[]"; }
     }
 
@@ -91,9 +91,10 @@ final class RemarkableSchedule {
                 store.owner(), REQUEST, RemarkableConnections.ID);
     }
 
+    boolean periodic() { return exchange instanceof RemarkableCloud.PeriodicExchange; }
+
     Optional<Claim> claim(String owner) {
         return store.transaction(owner, () -> {
-            boolean periodic = exchange instanceof RemarkableCloud.PeriodicExchange;
             var intent = pending().read();
             var now = store.now();
             boolean queued = intent.path("version").asLong() > 0;
@@ -101,13 +102,13 @@ final class RemarkableSchedule {
                 cancel(store);
                 queued = false;
             }
-            if (!periodic && !queued) return Optional.empty();
+            if (!periodic() && !queued) return Optional.empty();
             var auth = new RemarkableConnections(store, key);
             var binding = auth.workerBinding();
             var scope = new RemarkableSelection(store, limits, binding);
             boolean requested = matches(intent, scope, now);
             if (queued && !requested) cancel(store);
-            if (!periodic && !requested) return Optional.empty();
+            if (!requested && (!periodic() || !scope.automatic())) return Optional.empty();
             if (!scope.configured() || scope.paused()) return Optional.empty();
             var id = id(binding, scope);
             var row = new RemarkableState(store, TYPE, id);
@@ -128,7 +129,8 @@ final class RemarkableSchedule {
                     .put("fence", fence).put("lastAttempt", now.toString());
             row.save(state);
             var entry = requested && intent.hasNonNull("entry") ? uuid(intent.get("entry")) : null;
-            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry, entry));
+            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry, entry,
+                    requested && (entry != null || !periodic() || !scope.automatic())));
         });
     }
 
@@ -146,8 +148,7 @@ final class RemarkableSchedule {
         var work = new RemarkableWork(store, limits, key, scope -> active(claim, scope));
         try {
             var inventory = work.plan(claim.owner);
-            if ((claim.entry != null || !(exchange instanceof RemarkableCloud.PeriodicExchange))
-                    && !claim.snapshot.equals(inventory.snapshot()))
+            if (claim.strictSnapshot && !claim.snapshot.equals(inventory.snapshot()))
                 throw new Failure(Problem.STALE);
             var sync = new RemarkableSync(work, exchange);
             if (claim.entry != null) {

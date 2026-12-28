@@ -1321,15 +1321,27 @@ The closest explicit rule on the entry or an ancestor wins. A folder rule
 also covers future children. `inherited` describes the parent's effective
 selection and `selected` includes the entry's own rule. These values stay
 visible while paused. An explicit opt-in follows a valid move, while an
-inherited selection changes with the parent. Saving, pausing and removing
-rules leave both copies intact. `automaticWrites` stays false.
+inherited selection changes with the parent. Pausing and removing rules leave
+both copies intact.
+
+The connection's `automaticWrites` reports paired server capability.
+The selection's `automaticAvailable` controls whether to offer automatic
+sync. The selection and progress responses use `automaticWrites` for
+the current choice with that capability. Pause takes precedence.
+Send the optional boolean `automatic` with the rules to enable or
+disable periodic transfers. Omitting it preserves an existing setting
+and never grants recurring access to a legacy selection. A first PUT
+without this field saves manual rules. Unsupported servers reject
+`automatic: true` with 409.
 
 `POST /remarkable/selection/{entryId}` adds an unselected note and
 requests one two-way pass for that note in the same owner transaction.
 Send the selection ETag in `If-Match`, with no body. The response is the
 selection page for the note. An inherited exclusion is cleared when its
 parent already selects the note. Otherwise the note gets its own rule.
-The pass can create the selected parent folders and transfer linked images.
+On first use with a capable server this action also enables automatic
+sync. Existing selections retain their setting. The first pass can
+create the selected parent folders and transfer linked images.
 It skips siblings and discovery of new remote notebooks. Only a complete
 pass can report success for the entire selection.
 
@@ -1357,7 +1369,7 @@ selection, restore generation or vault snapshot.
 
 Read progress again after a lost response. Never retry the POST
 automatically. `QUEUED` with `canRequest` true means the selection
-is ready for another manual pass. `UP_TO_DATE` refers to the last
+can accept an immediate pass. Automatic selections continue in the background. `UP_TO_DATE` refers to the last
 verified cloud observation. It cannot establish delivery to a tablet.
 
 In `GET /remarkable/sync`, an issue with reason `ATTACHMENT` and

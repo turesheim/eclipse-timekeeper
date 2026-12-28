@@ -1,11 +1,10 @@
 # Sync a test note with reMarkable in Desktop
 
-Use **Sync with reMarkable** in a note’s menu to send that note to
-the Dagsverk folder in your reMarkable cloud account. **Sync now**
-in My Account sends the whole saved selection and brings changes back
-into Notes.
-Pairing, checking the connection and saving your selection leave your
-documents untouched. Automatic transfers are off.
+Use **Sync with reMarkable** in the note menu. Dagsverk sends the
+note and its linked images to the Dagsverk folder on reMarkable and
+automatically brings back supported changes. The server continues
+syncing while the browser is closed. Only selected notes and folders
+participate.
 
 **Tablet compatibility is still being tested.** Start with a disposable
 note and keep a backup. Use a reMarkable account linked to a test tablet. This
@@ -43,15 +42,21 @@ Provider-side revocation has not been verified.
 ## Choose notes and folders
 
 For a single note, open **Notes → Note tools (…) → Sync with reMarkable**.
-Dagsverk saves pending edits before asking for confirmation. Confirm to
-queue one sync of just this note and its linked images. The note stays
-selected for future syncs. The menu
-changes to **Remove from reMarkable**. This stops future syncs and keeps
+Dagsverk saves pending edits before asking for confirmation. The first
+transfer includes this note and its linked images. The menu changes to
+**Remove from reMarkable**. This stops future syncs and keeps
 both copies, even when a parent folder is selected.
 
 For multiple notes or a whole folder, open **My Account → reMarkable →
-Choose notes and folders**. Pick the items and choose **Save selection**.
-Review the whole selection before using **Sync now**.
+Choose notes and folders**. Review the items and choose **Save selection**.
+With **Sync changes automatically** checked, saving starts synchronization.
+Dagsverk checks saved edits on the next worker pass. An idle notebook can
+take up to ten minutes to refresh. **Sync now** requests an earlier pass.
+
+New selections start with automatic sync on. Selections saved in earlier
+versions stay manual. Check **Sync changes automatically** and save to
+switch the whole selection over. In manual mode, the note menu sends
+the chosen note once. Use **Sync now** for later changes.
 
 ### Try a round trip
 
@@ -59,14 +64,13 @@ Review the whole selection before using **Sync now**.
    menu and choose **Sync with reMarkable**. Confirm the request.
 2. Check the progress in **My Account → reMarkable**. With just this note
    selected, wait for **Up to date in the cloud**.
-   The tablet needs its own connection to receive the change. If more
-   items are queued after this pass, choose **Sync now** again.
+   The tablet needs its own connection to receive the change.
 3. Open the notebook under **Dagsverk** on the tablet. Change one line
    of typed text, close the notebook and let the tablet sync.
-4. In Dagsverk choose **Sync now** again. Reopen the same note in Notes
+4. After the next automatic sync, reopen the same note in Notes
    and check the line. If you see **Needs attention**, review the
    affected document before making another change.
-5. Edit the line in Dagsverk and save. Choose **Sync now** and check
+5. Edit the line in Dagsverk and save. After synchronization, check
    that the tablet receives the edit in the same notebook.
 
 **Refresh status** reads Dagsverk's progress. **Check connection**
@@ -165,5 +169,5 @@ Two Paper Pro exports from software 3.30.0.115 were read offline. The
 [verification record](../verification/REMARKABLE-CLOUD.md) separates those
 results from the disposable service tests. Live pairing with a linked
 test account, reopening edits on a physical tablet and the applicable
-Connect requirements remain unverified. No firmware and account
-combination is approved for automatic publishing.
+Connect requirements remain unverified in the test rig. Test with copies
+before selecting important notes.

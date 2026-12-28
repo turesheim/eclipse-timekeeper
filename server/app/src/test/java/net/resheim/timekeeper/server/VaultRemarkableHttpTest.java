@@ -144,6 +144,9 @@ class VaultRemarkableHttpTest {
             });
             var first = scope("?limit=1");
             String initial = first.header("ETag");
+            assertFalse(first.jsonPath().getBoolean("automaticAvailable"));
+            assertEquals(409, call("a", "PUT", "/selection", initial,
+                    rules(false, List.of(ids[2]), List.of()).replace("{", "{\"automatic\":true,")).statusCode());
             assertEquals(1, first.jsonPath().getInt("nextOffset"));
             assertEquals(428, call("a", "GET", "/selection?offset=1", null, null).statusCode());
             assertEquals(200, call("a", "GET", "/selection?offset=1", initial, null).statusCode());

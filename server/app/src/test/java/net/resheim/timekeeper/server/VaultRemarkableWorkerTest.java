@@ -55,7 +55,9 @@ class VaultRemarkableWorkerTest {
 
         Fixture(boolean seedFolder) { this(UUID.randomUUID().toString(), seedFolder); }
 
-        Fixture(String owner, boolean seedFolder) {
+        Fixture(String owner, boolean seedFolder) { this(owner, seedFolder, true); }
+
+        Fixture(String owner, boolean seedFolder, boolean selected) {
             this.owner = owner;
             pairAgain();
             var ids = store.transaction(owner, () -> {
@@ -66,7 +68,7 @@ class VaultRemarkableWorkerTest {
             });
             folder = ids[0];
             note = ids[1];
-            select(false, false);
+            if (selected) select(false, false);
             if (!seedFolder) {
                 parent = null;
                 return;
@@ -86,7 +88,7 @@ class VaultRemarkableWorkerTest {
         void select(boolean pause, boolean exclude) {
             store.transaction(owner, () -> {
                 var scope = new RemarkableSelection(store, limits, auth.binding());
-                var rules = object().put("paused", pause);
+                var rules = object().put("paused", pause).put("automatic", true);
                 rules.putArray("included").add(folder.toString());
                 var excluded = rules.putArray("excluded");
                 if (exclude) excluded.add(note.toString());
@@ -97,7 +99,7 @@ class VaultRemarkableWorkerTest {
         void selectOnlyNote() {
             store.transaction(owner, () -> {
                 var scope = new RemarkableSelection(store, limits, auth.binding());
-                var rules = object().put("paused", false);
+                var rules = object().put("paused", false).put("automatic", true);
                 rules.putArray("included").add(note.toString());
                 rules.putArray("excluded").add(folder.toString());
                 return scope.save(scope.page(null, null, null, 0, 20).etag(), rules);
@@ -111,8 +113,14 @@ class VaultRemarkableWorkerTest {
         ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
         ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
         ApiReplies selection(UUID entry) {
-            return store.transaction(owner, () -> new RemarkableSelection(store, limits, auth.binding())
+            return store.transaction(owner, () -> new RemarkableSelection(store, limits, auth.binding(), true)
                     .page(null, null, entry, 0, 1));
+        }
+        ApiReplies saveSelection(com.fasterxml.jackson.databind.JsonNode rules) {
+            return store.transaction(owner, () -> {
+                var scope = new RemarkableSelection(store, limits, auth.binding(), true);
+                return scope.save(scope.page(null, null, null, 0, 1).etag(), rules);
+            });
         }
         ApiReplies addNote(String match, UUID entry) {
             return store.transaction(owner, () -> status().addNote(match, entry));
@@ -636,6 +644,83 @@ class VaultRemarkableWorkerTest {
         f.run();
         assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
         assertEquals(4, f.library().root().schema());
+    }
+
+    @Test void aFirstNoteEnablesRecurringSyncAndStoppingItFencesAnOutstandingPass() throws Exception {
+        var f = new Fixture(UUID.randomUUID().toString(), false, false);
+        var first = f.selection(f.note);
+        assertTrue(first.body().path("automaticAvailable").asBoolean());
+        assertTrue(first.body().path("automaticWrites").asBoolean());
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        assertTrue(f.addNote(first.etag(), f.note).body().path("automaticWrites").asBoolean());
+        var schedule = f.schedule();
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+        f.service.puts.clear();
+        f.write(source("Desktop"));
+        var restarted = f.schedule();
+        restarted.execute(restarted.claim(f.owner).orElseThrow());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        f.tablet(source("Desktop"), source("Tablet"));
+        store.transaction(f.owner, () -> {
+            var binding = f.auth.binding();
+            var scope = new RemarkableSelection(store, limits, binding);
+            var state = new RemarkableState(store, RemarkableSchedule.TYPE, RemarkableSchedule.id(binding, scope));
+            state.save(state.read().put("nextAt", store.now().minusSeconds(1).toString()));
+            return null;
+        });
+        restarted.execute(restarted.claim(f.owner).orElseThrow());
+        assertArrayEquals(source("Tablet"), f.read());
+        f.service.puts.clear();
+        f.write(source("One more change"));
+        var pending = restarted.claim(f.owner).orElseThrow();
+        var rules = object().put("automatic", false);
+        rules.putArray("included").add(f.note.toString());
+        f.saveSelection(rules);
+        restarted.execute(pending);
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        assertTrue(f.service.puts.isEmpty());
+        assertFalse(f.progress().body().path("automaticWrites").asBoolean());
+        f.request();
+        restarted.execute(restarted.claim(f.owner).orElseThrow());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+    }
+
+    @Test void aLegacySelectionStaysManualUntilItsOwnerExplicitlyEnablesRecurringSync() {
+        var f = new Fixture(false);
+        store.transaction(f.owner, () -> {
+            var binding = f.auth.binding();
+            var scope = new RemarkableSelection(store, limits, binding);
+            var row = new RemarkableState(store, RemarkableSelection.SCOPE,
+                    ImportLedger.identifier("remarkable-scope", binding.account(), scope.collection()));
+            var prior = row.read();
+            prior.remove("automatic");
+            row.save(prior);
+            return null;
+        });
+        assertTrue(f.selection(f.note).body().path("automaticAvailable").asBoolean());
+        assertFalse(f.selection(f.note).body().path("automaticWrites").asBoolean());
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        var rules = object().put("paused", false);
+        rules.putArray("included").add(f.note.toString());
+        assertFalse(f.saveSelection(rules).body().path("automaticWrites").asBoolean());
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        assertTrue(f.saveSelection(rules.put("automatic", true)).body().path("automaticWrites").asBoolean());
+        var schedule = f.schedule();
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+        assertTrue(f.progress().body().path("automaticWrites").asBoolean());
+    }
+
+    @Test void aNewClientCanTurnOffAutomaticSyncBeforeSelectingAnyNotes() {
+        var f = new Fixture(UUID.randomUUID().toString(), false, false);
+        var initial = f.saveSelection(object().put("automatic", false));
+        assertFalse(initial.body().path("automaticWrites").asBoolean());
+        assertFalse(f.addNote(initial.etag(), f.note).body().path("automaticWrites").asBoolean());
+        var scheduler = f.schedule();
+        scheduler.execute(scheduler.claim(f.owner).orElseThrow());
+        f.write(source("Keep local"));
+        assertTrue(scheduler.claim(f.owner).isEmpty());
     }
 
     @Test void aManualExchangeRequiresAFreshOwnerRequestAndConsumesItExactlyOnce() throws Exception {
