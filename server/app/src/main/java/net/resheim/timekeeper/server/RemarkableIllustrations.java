@@ -71,6 +71,11 @@ final class RemarkableIllustrations {
     static Proposal create(Identity note, UUID page, UUID author, UUID parent, String title, long millis, byte[] source,
             List<RemarkableImages.Picture> attachments) throws IOException {
         var book = RemarkableNewNotebook.create(note, page, author, parent, title, millis, source, true);
+        return addFigures(note, book, author, source, attachments);
+    }
+
+    static Proposal addFigures(Identity note, RemarkableNotebook book, UUID author, byte[] source,
+            List<RemarkableImages.Picture> attachments) throws IOException {
         var images = new ArrayList<>(RemarkableDiagram.render(RemarkableSource.literalBody(note, source)));
         require(images.size() + attachments.size() <= 8);
         try {

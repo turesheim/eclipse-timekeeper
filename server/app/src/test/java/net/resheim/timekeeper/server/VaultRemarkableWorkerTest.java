@@ -1646,6 +1646,117 @@ class VaultRemarkableWorkerTest {
         assertFalse(f.library().entries().containsKey(item.remote().toString()));
     }
 
+    /** Seed a confirmed export from the literal writer, before inline/sized PNGs and presentation versions. */
+    private RemarkableCopy.Contents originalExport(Fixture f, byte[] markdown, boolean withLastImage) throws Exception {
+        f.write(markdown);
+        f.select(false, true);
+        assertEquals(2, f.run().accepted());
+        f.select(false, false);
+        var plan = f.current();
+        var parent = plan.known().get(f.folder).remote();
+        var title = plan.items().stream().filter(item -> item.local().equals(f.note)).findFirst().orElseThrow().title();
+        var lease = f.claim();
+        var plain = RemarkableNewNotebook.create(lease.note(), UUID.randomUUID(), lease.token(), parent, title, 2, markdown);
+        var links = RemarkableImages.references(lease.note(), markdown);
+        var attachments = f.work.images(lease, withLastImage ? java.util.List.of(links.getLast()) : java.util.List.of())
+                .orElseThrow();
+        var old = RemarkableIllustrations.addFigures(lease.note(), plain, lease.token(), markdown, attachments);
+        var copy = RemarkableCopy.prepare(lease.note(), markdown, old.notebook(), RemarkablePanels.EMPTY, old.figures());
+        var base = f.open(lease);
+        var target = lease.target(base.root());
+        var place = new RemarkableInventory.Place(parent, title);
+        f.work.publish(lease, notebook(base, target, old.notebook()).orElseThrow(), copy,
+                RemarkableInventory.Location.same(place), null);
+        assertEquals(Outcome.CONFIRMED, f.work.reconcile(lease, f.open(lease)));
+        clearPresentationVersion(f, f.note);
+        f.service.puts.clear();
+        return f.accepted(f.note);
+    }
+
+    private void clearPresentationVersion(Fixture f, UUID local) {
+        var lease = f.work.claim(f.owner, local).orElseThrow();
+        f.work.release(lease);
+        store.transaction(f.owner, () -> {
+            var row = new RemarkableState(store, RemarkableWork.TYPE, lease.job());
+            var state = row.read();
+            assertNotNull(state.remove("presentationVersion"));
+            row.save(state);
+            return null;
+        });
+    }
+
+    @Test void upgradesTheFirstExportInPlaceIncludingAnInlinePictureWithoutReplacingAnExistingPage() throws Exception {
+        var f = new Fixture(false);
+        var first = f.picture("Studio/Map.png");
+        var last = f.picture("Studio/Route plan.drawio.png");
+        String text = "# Hike\n* [ ] Pack the **blue** bag 🐦 ![[Map.png|200]]\n\n![Route](Route%20plan.drawio.png)";
+        var source = text.getBytes(UTF_8);
+        var old = originalExport(f, source, true);
+        assertEquals(1, old.figures().size());
+        assertEquals(1, f.run().accepted());
+        var saved = f.accepted(f.note);
+        assertEquals(old.notebook().document(), saved.notebook().document());
+        assertEquals(old.baseline(), saved.baseline());
+        assertEquals(3, saved.notebook().pages().size());
+        assertEquals(first, saved.figures().getFirst().sourceAsset());
+        assertEquals(last, saved.figures().getLast().sourceAsset());
+        assertEquals(old.figures().getFirst(), saved.figures().getLast());
+        assertEquals(1, f.service.puts.stream().filter(s -> s.endsWith(".png")).count());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        var screen = RemarkableText.read(saved.notebook());
+        assertEquals(6, screen.style(saved.baseline().spans().get(1).anchor()));
+        assertArrayEquals(source, f.read());
+        f.service.puts.clear();
+        assertEquals(3, new RemarkableSync(new RemarkableWork(store, limits, KEY), f.service).run(f.owner).unchanged());
+        assertTrue(f.service.puts.isEmpty());
+
+        var checked = text.replace("[ ]", "[x]").getBytes(UTF_8);
+        f.tablet(source, checked);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(checked, f.read());
+        assertEquals(saved.figures().getLast(), f.accepted(f.note).figures().getLast());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void missingInitialImageCanBeRestoredWithoutEditingTheNoteOrLosingTheOriginal() throws Exception {
+        var f = new Fixture(false);
+        var source = "* [ ] Bring ![[Map.png|200]]".getBytes(UTF_8);
+        var old = originalExport(f, source, false);
+        assertEquals(1, f.run().review());
+        assertEquals("ATTACHMENT", f.current().known().get(f.note).problem());
+        assertTrue(f.service.puts.isEmpty());
+        assertTrue(RemarkableMerge.sameMembers(old.notebook(), f.accepted(f.note).notebook()));
+        var picture = f.picture("Studio/Map.png");
+        assertEquals(1, f.run().accepted());
+        assertEquals(picture, f.accepted(f.note).figures().getFirst().sourceAsset());
+        assertArrayEquals(source, f.read());
+    }
+
+    @Test void anEditedOrImportedLiteralNotebookCannotRequestLocalPicturesDuringTheUpgrade() throws Exception {
+        var f = new Fixture(false);
+        f.picture("Studio/private.png");
+        var source = "Hike\n* [ ] See ![[private.png|200]]".getBytes(UTF_8);
+        originalExport(f, source, false);
+        var edited = "Walk\n* [ ] See ![[private.png|200]]".getBytes(UTF_8);
+        f.tablet(source, edited);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(edited, f.read());
+        assertTrue(f.accepted(f.note).figures().isEmpty());
+        assertTrue(f.service.puts.isEmpty());
+
+        var imported = f.addRemote(f.current().known().get(f.folder).remote(), "Peer", source);
+        assertEquals(1, f.discover(null).imported());
+        var local = f.local(imported);
+        clearPresentationVersion(f, local);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertTrue(f.accepted(local).figures().isEmpty());
+        assertEquals(4, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
     @Test void incomingMarkdownCannotInstructTheWorkerToSendAnOwnedImage() throws Exception {
         var f = new Fixture(false);
         f.picture("Studio/private.png");

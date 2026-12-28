@@ -176,7 +176,7 @@ final class RemarkableReviews {
             state.set("previousBase", state.remove("base"));
             var id = UUID.randomUUID();
             decision.next().put(store, limits, id, snapshot.note);
-            state.put("base", id.toString()).put("revision", view.revision);
+            state.put("base", id.toString()).put("revision", view.revision).put("presentationVersion", 1);
             if (decision.accepted()) {
                 if (!decision.next().matchesSource(entry)) throw stale();
                 state.put("acceptedTag", etag(entry)).put("acceptedAt", store.now().toString());

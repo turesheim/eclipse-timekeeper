@@ -108,6 +108,30 @@ final class RemarkablePublication {
             throw new Failure(Problem.UNSAFE);
     }
 
+    /** Only a verified pristine export may gain new figure pages. Check every member against this live manifest. */
+    static RemarkablePublication upgrade(RemarkableLibrary base, RemarkableUpgrade upgrade) {
+        var target = upgrade.lease.target(base.root());
+        checkTarget(base, target);
+        var prior = base.files(target.item, true);
+        var original = upgrade.original;
+        var next = upgrade.proposal.notebook();
+        if (target.revision == null || !target.item.equals(original.document()) || !prior.keySet().equals(original.memberNames()))
+            throw new Failure(Problem.UNSAFE);
+        var changes = new TreeMap<String, byte[]>();
+        for (var name : next.memberNames()) {
+            if (prior.containsKey(name)) {
+                var entry = prior.get(name);
+                byte[] old = RemarkableUpgrade.read(original, name);
+                if (old.length != entry.size() || !JournalMarkdown.hash(old).equals(entry.hash()))
+                    throw new Failure(Problem.UNSAFE);
+                if (original.member(name).equals(next.member(name))) continue;
+            }
+            changes.put(name, RemarkableUpgrade.read(next, name));
+        }
+        if (changes.isEmpty()) throw new Failure(Problem.UNSAFE);
+        return plan(base, target, prior, changes);
+    }
+
     /** The codec supplies a verified proposal. Refuse to omit or replace any other member of an existing notebook. */
     static Optional<RemarkablePublication> notebook(RemarkableLibrary base, Target target, RemarkableNotebook proposal) {
         return notebook(base, target, proposal, null, null);

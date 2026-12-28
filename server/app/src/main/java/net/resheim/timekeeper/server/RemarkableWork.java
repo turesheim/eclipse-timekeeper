@@ -170,6 +170,19 @@ final class RemarkableWork {
                 RemarkableImages.capture(store, limits, current.scope, current.entry, links, List.of()));
     }
 
+    /** Resolve only links proven to be in a pristine local export, under the same active selection and lease. */
+    Optional<List<RemarkableImages.Picture>> missingImages(Lease lease, RemarkableUpgrade.Original original) {
+        if (lease.folder || lease.revision == null || lease.pending != null || lease.dirty || !lease.equals(original.lease))
+            throw stale();
+        return checked(lease, true, current -> {
+            if (current.state.has("presentationVersion") || !original.author.equals(uuid(current.state.get("base")))
+                    || !original.previous.equals(RemarkableImages.tracked(current.state))
+                    || !RemarkableImages.current(store, current.scope, lease.note.entry(), original.previous))
+                throw stale();
+            return RemarkableImages.capture(store, limits, current.scope, current.entry, original.missing, List.of());
+        });
+    }
+
     /** Both the durable work row and the decoded common copy must authorize the same local files. */
     Optional<List<RemarkableImages.Picture>> changedImages(Lease lease, List<RemarkableImages.Link> links,
             List<RemarkableImages.Dependency> previous) {
@@ -368,7 +381,7 @@ final class RemarkableWork {
 
     private void replaceBase(ObjectNode state, UUID id, Identity note) {
         if (state.hasNonNull("base")) RemarkableCopy.release(store, limits, uuid(state.get("base")), note);
-        state.put("base", id.toString());
+        state.put("base", id.toString()).put("presentationVersion", 1);
     }
 
     /** Atomically apply inbound Markdown through the canonical writer and retain the accepted native version. */

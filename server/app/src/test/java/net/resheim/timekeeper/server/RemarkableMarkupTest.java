@@ -35,6 +35,22 @@ class RemarkableMarkupTest {
         return new String(RemarkableText.read(book).initialSource(note).orElseThrow(), UTF_8);
     }
 
+    @Test void upgradingTheFirstLiteralExportPreservesParagraphIdsAndFutureCheckmarks() throws Exception {
+        var source = SOURCE.getBytes(UTF_8);
+        var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
+        var before = RemarkableText.read(literal).bind(note, source);
+        var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID());
+        assertEquals(visible(book(SOURCE)), visible(upgraded));
+        var text = RemarkableText.read(upgraded);
+        assertEquals(before, text.bind(note, source));
+        assertTrue(text.patch(note, source, before, text).isEmpty());
+        var checked = SOURCE.replace("* [ ] Pack", "* [x] Pack");
+        var next = edit(upgraded, SOURCE, checked);
+        assertArrayEquals(checked.getBytes(UTF_8), RemarkableText.read(next).patch(note, source, before, text).orElseThrow());
+        for (String name : literal.memberNames())
+            if (!name.endsWith(".rm")) assertEquals(literal.member(name), next.member(name));
+    }
+
     @Test void nativeParagraphsAndInlineSpansKeepAnExactPrivateSourceMap() throws Exception {
         var book = book(SOURCE);
         assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
