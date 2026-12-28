@@ -568,7 +568,17 @@ concurrency have **not** been validated against a live account.
 
 ### Guarded publication in the disposable rig
 
-The schema 3 publisher requires an explicit write-capable exchange.
+Publication requires an explicit write-capable exchange. The writer
+preserves the pinned index format. Schema 3 hashes ordered child digests
+and uses the directory kind for items. Schema 4 hashes the exact bytes
+of the sorted manifest, declares the entry count and aggregate size,
+and uses kind zero throughout. The [reference implementation](https://github.com/hafacc/rmapi/blob/12feaaabce06a6eef94cca9d4f0e036b7bea39d6/rust/src/raw/index.rs#L885-L930)
+uses `.` for the root header and the document ID for the item header.
+The worker refuses to change an item whose index format differs from
+the account's root. A schema change during readback cannot confirm a write.
+
+The in-memory service exercises both formats, including unrelated
+entries, generation races and recovery from a lost commit response.
 The production HTTP adapter does not implement this capability. The
 [isolated probe](../development/REMARKABLE-RIG.md) exercises the following
 sequence on synthetic documents.

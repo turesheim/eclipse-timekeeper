@@ -111,8 +111,7 @@ final class RemarkableCopy {
     }
 
     boolean matches(Identity note, String revision, String manifest) {
-        return identity.equals(note) && prepared != null && prepared.revision().equals(revision)
-                && (manifest == null || prepared.manifest().equals(manifest));
+        return identity.equals(note) && prepared != null && prepared.matches(revision, manifest);
     }
 
     boolean matchesSource(JsonNode entry) {
