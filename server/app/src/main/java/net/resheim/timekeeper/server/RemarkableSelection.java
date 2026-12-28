@@ -252,12 +252,33 @@ final class RemarkableSelection {
         save(tag(), input);
     }
 
+    /** Add just this note, restoring inheritance when its folder already covers it. */
+    ApiReplies includeNote(String match, UUID local) {
+        RemarkableState.match(tag(), match);
+        var leaf = entry(local);
+        if (folder(leaf)) throw ApiFailure.validation();
+        if (rules.paused() || selected(leaf)) throw ApiFailure.conflict();
+        var include = new HashSet<>(rules.included);
+        var exclude = new HashSet<>(rules.excluded);
+        exclude.remove(local);
+        var parent = index.get(uuid(leaf.path("parentId")));
+        if (!selected(parent)) include.add(local);
+        if (include.size() > 2048) throw ApiFailure.conflict();
+        replace(new Rules(include, exclude, false));
+        return page(null, null, local, 0, 1);
+    }
+
     ApiReplies save(String match, JsonNode input) {
         RemarkableState.match(tag(), match);
         var next = Rules.read(input);
         // A tombstone may keep a prior rule for recovery. No new rule may target a hidden or missing ID.
         for (UUID id : next.included) if (!rules.included.contains(id)) entry(id);
         for (UUID id : next.excluded) if (!rules.excluded.contains(id)) entry(id);
+        replace(next);
+        return page(null, null, null, 0, limits.pageSize());
+    }
+
+    private void replace(Rules next) {
         if (!next.equals(rules)) {
             next.write(state);
             state.put("account", binding.account()).put("collection", collection)
@@ -267,6 +288,5 @@ final class RemarkableSelection {
             RemarkableSchedule.cancel(store);
             rules = next;
         }
-        return page(null, null, null, 0, limits.pageSize());
     }
 }

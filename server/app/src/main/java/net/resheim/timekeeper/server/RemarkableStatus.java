@@ -4,6 +4,7 @@ import static net.resheim.timekeeper.server.JsonValues.*;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -88,6 +89,20 @@ final class RemarkableStatus {
         for (int i = offset; i < end; i++) page.add(issues.get(i));
         if (end < issues.size()) body.put("nextOffset", end);
         return new ApiReplies(200, body, tag, null);
+    }
+
+    /** Inclusion and authorization share the owner's transaction. No half-saved selection on failure. */
+    ApiReplies addNote(String match, UUID entry) {
+        var state = new RemarkableState(store, RemarkableSchedule.TYPE, RemarkableSchedule.id(binding, scope)).read();
+        var now = store.now();
+        boolean busy = RemarkableSchedule.running(state, scope.fence(), now)
+                || state.hasNonNull("retryAt") && Instant.parse(state.path("retryAt").textValue()).isAfter(now)
+                || scheduler.isPresent() && scheduler.get().requested(scope);
+        var selection = scope.includeNote(match, entry);
+        if (scheduler.isEmpty()) throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
+        if (busy) throw new ApiFailure(409, "REMARKABLE_BUSY");
+        scheduler.get().request(binding, scope, entry);
+        return selection;
     }
 
     ApiReplies request(String match, int limit) {

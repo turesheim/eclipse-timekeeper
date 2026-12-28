@@ -1324,6 +1324,21 @@ visible while paused. An explicit opt-in follows a valid move, while an
 inherited selection changes with the parent. Saving, pausing and removing
 rules leave both copies intact. `automaticWrites` stays false.
 
+`POST /remarkable/selection/{entryId}` adds an unselected note and
+requests one two-way pass for that note in the same owner transaction.
+Send the selection ETag in `If-Match`, with no body. The response is the
+selection page for the note. An inherited exclusion is cleared when its
+parent already selects the note. Otherwise the note gets its own rule.
+The pass can create the selected parent folders and transfer linked images.
+It skips siblings and discovery of new remote notebooks. Only a complete
+pass can report success for the entire selection.
+
+Folders and already included notes are ineligible. A pause, a pending or
+running pass, provider backoff or a missing publisher prevents the change.
+Read the selection again after a lost response. Never replay the request
+automatically. Removing a note through the ordinary selection update keeps
+both copies.
+
 ### Request a manual sync
 
 Read `GET /remarkable/sync` and present the current selection to the

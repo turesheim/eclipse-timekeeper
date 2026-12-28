@@ -51,6 +51,24 @@ record RemarkableInventory(String owner, String account, String collection, Stri
 
     boolean valid(RemarkableSelection scope) { return collection.equals(scope.collection()) && fence.equals(scope.fence()); }
 
+    /** Keep all mappings for the move guards, but authorize only the note and its selected ancestor chain. */
+    RemarkableInventory forNote(UUID entry) {
+        var path = new java.util.ArrayDeque<Item>();
+        UUID next = entry;
+        for (var item : items.reversed()) {
+            if (!item.local().equals(next)) continue;
+            boolean leaf = path.isEmpty();
+            if (leaf ? item.folder() : !item.folder())
+                throw new RemarkableCloud.Failure(RemarkableCloud.Problem.STALE);
+            path.addFirst(item);
+            next = item.parent();
+            if (next == null) break;
+        }
+        if (next != null || !VaultIndex.ROOT.equals(path.getFirst().local()))
+            throw new RemarkableCloud.Failure(RemarkableCloud.Problem.STALE);
+        return new RemarkableInventory(owner, account, collection, fence, snapshot, List.copyOf(path), known, List.of());
+    }
+
     static RemarkableInventory read(ServerStore store, RemarkableConnections.Binding binding, RemarkableSelection scope) {
         var mappings = new HashMap<UUID, Known>();
         var reserved = new HashSet<UUID>();

@@ -116,6 +116,15 @@ public class RemarkableResource {
         return result.response();
     }
 
+    @POST @Path("/selection/{entryId}")
+    public Response syncNote(@PathParam("entryId") String id, @HeaderParam("If-Match") String match) {
+        ContractInputs.queries(uri.getQueryParameters());
+        var entry = ContractInputs.pathId(id);
+        var response = tx(() -> sync().addNote(match, entry));
+        refresh.wake();
+        return response.response();
+    }
+
     @GET @Path("/selection")
     public Response scope(@HeaderParam("If-Match") String match, @QueryParam("parentId") String parent,
             @QueryParam("entryId") String entry, @QueryParam("offset") String offset, @QueryParam("limit") String limit) {

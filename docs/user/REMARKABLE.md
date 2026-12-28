@@ -1,7 +1,9 @@
 # Sync a test note with reMarkable in Desktop
 
-Use **Sync now** to send a saved selection to the Dagsverk folder in
-your reMarkable cloud account and bring changes back into Notes.
+Use **Sync with reMarkable** in a note’s menu to send that note to
+the Dagsverk folder in your reMarkable cloud account. **Sync now**
+in My Account sends the whole saved selection and brings changes back
+into Notes.
 Pairing, checking the connection and saving your selection leave your
 documents untouched. Automatic transfers are off.
 
@@ -40,16 +42,23 @@ Provider-side revocation has not been verified.
 
 ## Choose notes and folders
 
-After pairing, open **Choose notes and folders** under the connection,
-or use **reMarkable selection** in Notes. Select a note or a folder
-and choose **Save selection**. Review the whole selection before syncing.
-The same rules apply from either screen.
+For a single note, open **Notes → Note tools (…) → Sync with reMarkable**.
+Dagsverk saves pending edits before asking for confirmation. Confirm to
+queue one sync of just this note and its linked images. The note stays
+selected for future syncs. The menu
+changes to **Remove from reMarkable**. This stops future syncs and keeps
+both copies, even when a parent folder is selected.
+
+For multiple notes or a whole folder, open **My Account → reMarkable →
+Choose notes and folders**. Pick the items and choose **Save selection**.
+Review the whole selection before using **Sync now**.
 
 ### Try a round trip
 
-1. Create a short Markdown note in Dagsverk, select just that note
-   and save the selection.
-2. Choose **Sync now** and confirm. Wait for **Up to date in the cloud**.
+1. Create a short Markdown note in Dagsverk. Open its **Note tools**
+   menu and choose **Sync with reMarkable**. Confirm the request.
+2. Check the progress in **My Account → reMarkable**. With just this note
+   selected, wait for **Up to date in the cloud**.
    The tablet needs its own connection to receive the change. If more
    items are queued after this pass, choose **Sync now** again.
 3. Open the notebook under **Dagsverk** on the tablet. Change one line

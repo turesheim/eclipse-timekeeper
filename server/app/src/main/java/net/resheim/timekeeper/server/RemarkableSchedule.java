@@ -32,7 +32,7 @@ final class RemarkableSchedule {
     }
 
     record Claim(String owner, Binding binding, UUID id, UUID token, String fence, String snapshot,
-            UUID cursor, UUID resumeEntry) {
+            UUID cursor, UUID resumeEntry, UUID entry) {
         @Override public String toString() { return "Claim[]"; }
     }
 
@@ -52,8 +52,14 @@ final class RemarkableSchedule {
         return new RemarkableState(store, REQUEST, RemarkableConnections.ID);
     }
 
+    // An older worker must reject a targeted request instead of broadening it to the entire selection.
+    private static String requestFence(RemarkableSelection scope, JsonNode intent) {
+        if (!intent.hasNonNull("entry")) return scope.fence();
+        return etag(object().put("scope", scope.fence()).put("entry", uuid(intent.get("entry")).toString()));
+    }
+
     private static boolean matches(JsonNode intent, RemarkableSelection scope, Instant now) {
-        return future(intent, "until", now) && scope.fence().equals(intent.path("fence").textValue())
+        return future(intent, "until", now) && requestFence(scope, intent).equals(intent.path("fence").textValue())
                 && scope.snapshot().equals(intent.path("snapshot").textValue());
     }
 
@@ -63,11 +69,17 @@ final class RemarkableSchedule {
 
     /** The singleton is also the durable work queue. Never infer permission from an old selection. */
     void request(Binding binding, RemarkableSelection scope) {
+        request(binding, scope, null);
+    }
+
+    void request(Binding binding, RemarkableSelection scope, UUID entry) {
         if (!scope.configured() || scope.paused()) throw ApiFailure.conflict();
         var row = pending();
         var intent = row.read();
         if (matches(intent, scope, store.now())) return;
-        row.save(intent.put("fence", scope.fence()).put("snapshot", scope.snapshot())
+        if (entry == null) intent.remove("entry");
+        else intent.put("entry", entry.toString());
+        row.save(intent.put("fence", requestFence(scope, intent)).put("snapshot", scope.snapshot())
                 .put("until", store.now().plusSeconds(300).toString()));
         // A consumed or expired request must never make a previous progress validator usable again.
         var schedule = new RemarkableState(store, TYPE, id(binding, scope));
@@ -115,7 +127,8 @@ final class RemarkableSchedule {
             state.put("lease", token.toString()).put("until", now.plusSeconds(360).toString())
                     .put("fence", fence).put("lastAttempt", now.toString());
             row.save(state);
-            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry));
+            var entry = requested && intent.hasNonNull("entry") ? uuid(intent.get("entry")) : null;
+            return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry, entry));
         });
     }
 
@@ -133,9 +146,19 @@ final class RemarkableSchedule {
         var work = new RemarkableWork(store, limits, key, scope -> active(claim, scope));
         try {
             var inventory = work.plan(claim.owner);
-            if (!(exchange instanceof RemarkableCloud.PeriodicExchange) && !claim.snapshot.equals(inventory.snapshot()))
+            if ((claim.entry != null || !(exchange instanceof RemarkableCloud.PeriodicExchange))
+                    && !claim.snapshot.equals(inventory.snapshot()))
                 throw new Failure(Problem.STALE);
-            var changes = new RemarkableSync(work, exchange).run(inventory, claim.resumeEntry);
+            var sync = new RemarkableSync(work, exchange);
+            if (claim.entry != null) {
+                var target = inventory.forNote(claim.entry);
+                var changes = sync.run(target, null);
+                // Only a sole note at the private root exhausts the selection without discovering new documents.
+                boolean complete = inventory.items().size() == 2 && inventory.deleted().isEmpty();
+                finish(claim, changes, complete ? new RemarkableIncoming.Result(0, 0, null) : null, null, 0);
+                return;
+            }
+            var changes = sync.run(inventory, claim.resumeEntry);
             var incoming = new RemarkableIncoming(store, limits, key, exchange, work).run(claim.owner, claim.cursor);
             finish(claim, changes, incoming, null, 0);
         } catch (Failure failure) {
@@ -167,6 +190,9 @@ final class RemarkableSchedule {
                     long delay = Math.max(retrySeconds, Math.min(1800, 15L << (failures - 1)));
                     state.put("failures", failures).put("retryAt", now.plusSeconds(delay).toString());
                 }
+            } else if (incoming == null) {
+                // A partial pass cannot attest to the freshness of other notes or advance their cursors.
+                state.put("more", true).put("failures", 0);
             } else {
                 int blocked = (claim.cursor == null ? 0 : state.path("blocked").asInt()) + incoming.blocked();
                 state.put("snapshot", claim.snapshot).put("blocked", blocked).put("failures", 0);

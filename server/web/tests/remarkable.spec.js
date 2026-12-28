@@ -190,14 +190,15 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
   expect(calls).toEqual([]);
 });
 
-async function selectionFixture(page, {entry, failure, automaticWrites = false, selectionRevision = progress.selectionRevision} = {}) {
+async function selectionFixture(page, {entry, failure, inherited:byFolder = !!entry, paused = false,
+  automaticWrites = false, selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
   const privateFile = {id:randomUUID(), name:'Private notes.md', kind:'MARKDOWN'};
   const child = {id:randomUUID(), name:'Research', kind:'FOLDER'};
   const writes = [];
-  let rules = {included:entry ? [team.id] : [], excluded:[], paused:false};
+  let rules = {included:byFolder ? [team.id] : [], excluded:[], paused};
   let version = 1;
   const tag = () => '"scope-' + version + '"';
   await page.route('**/api/v1/remarkable/selection**', async route => {
@@ -206,6 +207,16 @@ async function selectionFixture(page, {entry, failure, automaticWrites = false, 
       'Cache-Control':'no-store', 'X-Timekeeper-Owner':Buffer.from(owner).toString('base64url'), ETag:tag()
     }});
     const writing = request.method() === 'PUT';
+    if (request.method() === 'POST') {
+      expect(new URL(request.url()).pathname).toBe('/api/v1/remarkable/selection/' + grouped.id);
+      expect(request.headers()['if-match']).toBe(tag());
+      expect(request.postData()).toBeNull();
+      writes.push(grouped.id);
+      if (failure === 'stale') return reply({code:'STALE_VERSION'}, 412);
+      rules = {...rules,included:[...rules.included,grouped.id]};
+      version++;
+      if (failure === 'lost') return route.abort();
+    }
     if (writing || params.has('parentId') || params.has('offset')) expect(request.headers()['if-match']).toBe(tag());
     if (writing) {
       writes.push(request.postDataJSON());
@@ -214,7 +225,7 @@ async function selectionFixture(page, {entry, failure, automaticWrites = false, 
       rules = writes.at(-1);
       version++;
     }
-    const focus = params.get('entryId');
+    const focus = request.method() === 'POST' ? grouped.id : params.get('entryId');
     if (focus) expect(focus).toBe(grouped.id);
     const inside = focus || params.get('parentId') === team.id;
     const inherited = !!inside && rules.included.includes(team.id);
@@ -318,31 +329,111 @@ test('a read-only user can review the selection in Norwegian on narrow Desktop',
   expect(writes).toEqual([]);
 });
 
-test('the Notes action targets the stable ID and clearing an inherited note creates an exclusion', async ({page,request}) => {
-  await login(page,request);
+async function openNote(page, request, {language='en-GB',name='Field notes.md', paired=true, readOnly=false, inherited=false, failure, paused=false} = {}) {
+  await login(page,request,{language,readOnly});
+  if (language === 'nb-NO') await setTheme(page,'timekeeper-dark');
   const headers = {Authorization:'Bearer ' + process.env.TIMEKEEPER_WEB_TOKEN};
-  const name = 'Workshop-' + randomUUID() + '.md';
   const response = await request.put('/api/v1/notes/files?' + new URLSearchParams({path:name}), {
     headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'}, data:Buffer.from('Workshop notes')
   });
   expect(response.ok()).toBe(true);
   const {id} = await response.json();
-  await fixture(page,true);
-  const {writes,team} = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'}});
-  await progressFixture(page,{ready:true});
+  await fixture(page,paired);
+  const scope = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'},inherited,failure,paused});
   await page.locator('[data-tab=notes]').click();
   await noteEntry(page.locator('#notes-navigation'),name).click();
-  await clickNoteAction(page,page.locator('#notes-panel'),'reMarkable selection');
-  await expect(page).toHaveURL(new RegExp('#account/remarkable/selection/' + id + '$'));
-  const card = page.locator('.remarkable-selection');
-  await expect(card.getByLabel('Include ' + name)).toBeChecked();
-  await card.getByLabel('Include ' + name).uncheck();
-  await card.getByRole('button',{name:'Save selection'}).click();
-  await expect(card.getByRole('status')).toContainText('Selection saved');
-  expect(writes).toEqual([{included:[team.id], excluded:[id], paused:false}]);
-  const read = await request.get('/api/v1/notes/entries/' + id,{headers});
-  expect((await read.json()).path).toBe(name);
+  const tools = language === 'en-GB' ? 'Note tools' : 'Notatverktøy';
+  const trigger = page.locator('#notes-panel').getByRole('button',{name:tools,exact:true});
+  await expect(trigger).toBeEnabled();
+  return {...scope, id, headers, trigger, menu:page.getByRole('menu',{name:tools,exact:true})};
+}
+
+for (const [language,width,height,name,sync,remove] of [
+  ['en-GB',1440,1000,'Field notes.md','Sync with reMarkable','Remove from reMarkable'],
+  ['nb-NO',390,844,'Feltnotater.md','Synkroniser med reMarkable','Fjern fra reMarkable']
+]) {
+  test('the note menu stays in Notes in ' + language, async ({page,request}) => {
+    const {id,headers,trigger,menu,writes} = await openNote(page,request,{language,name});
+    await page.setViewportSize({width,height});
+    await trigger.press('Enter');
+    const item = menu.getByRole('menuitem',{name:sync,exact:true});
+    const stop = menu.getByRole('menuitem',{name:remove,exact:true});
+    await expect(item).toBeVisible();
+    await expect(stop).toHaveCount(0);
+    await item.scrollIntoViewIfNeeded();
+    await captureScreenshot(page,{path:'test-results/remarkable-menu-' + language + '.png'});
+    const where = page.url();
+    page.once('dialog', dialog => dialog.accept());
+    await item.press('Enter');
+    await expect(page.locator('#notes-panel')).toContainText(language === 'en-GB' ?
+      'Note queued for sync' : 'Notatet er lagt i kø');
+    await expect(page).toHaveURL(where);
+    expect(writes).toEqual([id]);
+    await trigger.press('Enter');
+    await expect(stop).toBeEnabled();
+    await expect(item).toHaveCount(0);
+    await stop.scrollIntoViewIfNeeded();
+    await expect(stop).toBeInViewport({ratio:1});
+    await captureScreenshot(page,{path:'test-results/remarkable-remove-' + language + '.png'});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const [question] = await Promise.all([
+      page.waitForEvent('dialog').then(async dialog => {
+        await dialog.accept();
+        return dialog.message();
+      }),
+      stop.press('Enter')
+    ]);
+    expect(question).toContain(language === 'en-GB' ? 'Both copies' : 'Begge kopiene');
+    await expect(page.locator('#notes-panel')).toContainText(language === 'en-GB' ?
+      'Sync stopped' : 'Synkroniseringen er stoppet');
+    await expect(page).toHaveURL(where);
+    expect(writes).toEqual([id,{included:[],excluded:[],paused:false}]);
+    const read = await request.get('/api/v1/notes/entries/' + id,{headers});
+    expect((await read.json()).path).toBe(name);
+    await trigger.press('Enter');
+    await expect(item).toBeEnabled();
+  });
+}
+
+test('removing an inherited note preserves the paused folder and other notes', async ({page,request}) => {
+  const {id,team,writes} = await openNote(page,request,{name:'In the folder.md',inherited:true,paused:true});
+  const panel = page.locator('#notes-panel');
+  page.once('dialog', dialog => dialog.dismiss());
+  await clickNoteAction(page,panel,'Remove from reMarkable');
+  expect(writes).toEqual([]);
+  page.once('dialog', dialog => dialog.accept());
+  await clickNoteAction(page,panel,'Remove from reMarkable');
+  await expect(panel).toContainText('Sync stopped');
+  expect(writes).toEqual([{included:[team.id],excluded:[id],paused:true}]);
+  await clickNoteAction(page,panel,'Sync with reMarkable');
+  await expect(panel.getByRole('alert')).toContainText('paused');
+  expect(writes).toHaveLength(1);
 });
+
+for (const failure of ['stale','lost']) {
+  test('the note action rechecks a ' + failure + ' result without resending', async ({page,request}) => {
+    const {id,trigger,menu,writes} = await openNote(page,request,{name:'Save-' + failure + '.md',failure});
+    page.once('dialog', dialog => dialog.accept());
+    await clickNoteAction(page,page.locator('#notes-panel'),'Sync with reMarkable');
+    await expect(page.locator('#notes-panel').getByRole('alert')).toContainText(
+      failure === 'stale' ? 'selection or sync status changed' : 'could not be confirmed');
+    await trigger.click();
+    await expect(menu.getByRole('menuitem',{name:failure === 'lost' ?
+      'Remove from reMarkable' : 'Sync with reMarkable'})).toBeEnabled();
+    expect(writes).toEqual([id]);
+  });
+}
+
+for (const readOnly of [false,true]) {
+  test('the note menu hides reMarkable when ' + (readOnly ? 'read-only' : 'unpaired'), async ({page,request}) => {
+    const {trigger,menu,writes} = await openNote(page,request,
+      {name:'Invisible-' + readOnly + '.md',paired:readOnly,readOnly});
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem',{name:/reMarkable/})).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+}
 
 async function progressFixture(page, {failure, retry, paused, issue, ready, problem,
   selectionRevision = progress.selectionRevision} = {}) {

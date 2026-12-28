@@ -63,6 +63,14 @@ class ContractTest(unittest.TestCase):
         self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['put']['parameters'])
         self.assertIn('412', operation['put']['responses'])
 
+    def test_sync_one_remarkable_note_requires_write_and_a_selection_etag(self):
+        operation = CONTRACT['paths']['/remarkable/selection/{entryId}']['post']
+        self.assertEqual('write', operation['x-required-permission'])
+        self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['parameters'])
+        self.assertNotIn('requestBody', operation)
+        for status in ('403', '404', '409', '412', '428'):
+            self.assertIn(status, operation['responses'])
+
     def test_remarkable_sync_exposes_local_review_only_and_requires_the_snapshot(self):
         validate = validator('RemarkableSyncStatus')
         item = dict(entryId=ID, name='Journal', reason='OVERLAP', folder=False, comparison=True)
@@ -1048,7 +1056,7 @@ class ContractTest(unittest.TestCase):
             'passkeyLoginOptions', 'passkeyLogin', 'cancelPasskeyCeremonies', 'listPasskeys', 'passkeyRegistrationOptions', 'registerPasskey',
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
             'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
-            'remarkableSelection', 'updateRemarkableSelection', 'remarkableSyncStatus', 'requestRemarkableSync',
+            'remarkableSelection', 'updateRemarkableSelection', 'syncRemarkableNote', 'remarkableSyncStatus', 'requestRemarkableSync',
             'remarkableReview', 'resolveRemarkableReview', 'downloadRemarkableReview',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',

@@ -110,6 +110,13 @@ class VaultRemarkableWorkerTest {
         RemarkableStatus status() { return new RemarkableStatus(store, limits, auth.binding(), Optional.of(schedule())); }
         ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
         ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
+        ApiReplies selection(UUID entry) {
+            return store.transaction(owner, () -> new RemarkableSelection(store, limits, auth.binding())
+                    .page(null, null, entry, 0, 1));
+        }
+        ApiReplies addNote(String match, UUID entry) {
+            return store.transaction(owner, () -> status().addNote(match, entry));
+        }
         final RemarkableReviews reviews = new RemarkableReviews(store, limits, KEY);
         RemarkableReviews.View observe() {
             var snapshot = store.transaction(owner, () -> reviews.snapshot(note));
@@ -653,6 +660,78 @@ class VaultRemarkableWorkerTest {
         first.execute(first.claim(f.owner).orElseThrow());
         assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
         assertTrue(second.claim(f.owner).isEmpty());
+    }
+
+    @Test void addingANoteInASelectedFolderQueuesOnlyThatNoteAndItsParents() {
+        var f = new Fixture(false);
+        f.select(false, true);
+        var sibling = store.transaction(f.owner, () -> VaultCollection.id(f.vault.put(
+                new VaultPath("Studio/Private.md"), null, true, "Not ready".getBytes(UTF_8))));
+        var prior = f.selection(f.note);
+        assertFalse(prior.body().at("/items/0/selected").asBoolean());
+        var selected = f.addNote(prior.etag(), f.note);
+        assertTrue(selected.body().at("/items/0/selected").asBoolean());
+        assertEquals(f.folder.toString(), selected.body().at("/included/0").asText());
+        assertEquals(1, selected.body().path("included").size());
+        assertTrue(selected.body().path("excluded").isEmpty());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.addNote(prior.etag(), f.note)).status);
+        var schedule = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        var pass = schedule.claim(f.owner).orElseThrow();
+        assertEquals(f.note, pass.entry());
+        schedule.execute(pass);
+        assertEquals(3, f.service.puts.stream().filter("root"::equals).count());
+        assertTrue(f.current().known().containsKey(f.note));
+        assertFalse(f.current().known().containsKey(sibling));
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertEquals(1, f.progress().body().path("queued").intValue());
+        assertTrue(f.progress().body().path("lastSuccess").isNull());
+        f.syncNow(f.progress().etag());
+        var all = schedule.claim(f.owner).orElseThrow();
+        assertNull(all.entry());
+        schedule.execute(all);
+        assertTrue(f.current().known().containsKey(sibling));
+    }
+
+    @Test void aDirectRequestCanStartAnEmptySelectionAndNeverFollowsAnEditOrAChangedConnection() {
+        var f = new Fixture(false);
+        var schedule = new RemarkableSchedule(store, limits, KEY, f.service::send);
+        Runnable clear = () -> store.transaction(f.owner, () -> {
+            var scope = new RemarkableSelection(store, limits, f.auth.binding());
+            return scope.save(scope.page(null, null, null, 0, 1).etag(), object());
+        });
+        clear.run();
+        var empty = f.selection(f.note);
+        assertEquals(428, assertThrows(ApiFailure.class, () -> f.addNote(null, f.note)).status);
+        assertEquals(422, assertThrows(ApiFailure.class, () -> f.addNote(empty.etag(), f.folder)).status);
+        f.addNote(empty.etag(), f.note);
+        f.pairAgain();
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        clear.run();
+        f.addNote(f.selection(f.note).etag(), f.note);
+        f.write(source("Changed"));
+        assertTrue(schedule.claim(f.owner).isEmpty());
+        assertTrue(f.service.puts.isEmpty());
+        clear.run();
+        var reply = f.addNote(f.selection(f.note).etag(), f.note);
+        assertEquals(f.note.toString(), reply.body().at("/included/0").asText());
+        schedule.execute(schedule.claim(f.owner).orElseThrow());
+        assertEquals(2, f.service.puts.stream().filter("root"::equals).count());
+        assertEquals("UP_TO_DATE", f.progress().body().path("phase").asText());
+    }
+
+    @Test void aNoteRequestCannotResumeAPauseOrOverwriteAPendingPass() {
+        var f = new Fixture(false);
+        f.select(true, true);
+        var paused = f.selection(f.note);
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.addNote(paused.etag(), f.note)).status);
+        assertEquals(paused.etag(), f.selection(f.note).etag());
+        f.select(false, true);
+        var selection = f.selection(f.note);
+        f.request();
+        assertEquals(409, assertThrows(ApiFailure.class, () -> f.addNote(selection.etag(), f.note)).status);
+        assertEquals(selection.etag(), f.selection(f.note).etag());
+        var pass = new RemarkableSchedule(store, limits, KEY, f.service::send).claim(f.owner).orElseThrow();
+        assertNull(pass.entry());
     }
 
     @Test void aQueuedManualRequestCannotFollowAChangedSelectionSnapshotOrConnection() {
