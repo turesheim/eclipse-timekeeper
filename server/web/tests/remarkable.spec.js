@@ -408,6 +408,24 @@ for (const [language,width,height,name,sync,remove] of [
   });
 }
 
+test('returning to the open note after pairing keeps Note tools enabled', async ({page,request}) => {
+  const {trigger,menu,writes} = await openNote(page,request,{name:'Return from pairing.md',paired:false,automaticWrites:true});
+  const card = await open(page);
+  const code = card.getByLabel('One-time code',{exact:true});
+  await code.fill('abcdefgh');
+  await code.press('Enter');
+  await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible();
+  // Let the paired state and selection reach the editor while My Account still covers the workspace.
+  const action = page.locator('#notes-panel [aria-label="Sync with reMarkable"]');
+  await expect(action).toHaveJSProperty('hidden',false);
+  await page.locator('[data-tab=notes]').click();
+  await expect(page.locator('#notes-formatted')).toContainText('Workshop notes');
+  await expect(trigger).toBeEnabled();
+  await trigger.press('Enter');
+  await expect(menu.getByRole('menuitem',{name:'Sync with reMarkable',exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
 test('the note menu confirms recurring sync in place for a new selection', async ({page,request}) => {
   const {id,trigger,menu,writes} = await openNote(page,request,{name:'Trip log.md',automaticWrites:true});
   await trigger.press('Enter');
