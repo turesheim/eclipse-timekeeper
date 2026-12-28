@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–25 December 2026
+# reMarkable cloud verification on 21–27 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -494,6 +494,28 @@ The rehearsal left no fixture credentials or service sockets behind.
 The console check did not exercise a remote SSH client. The WebKit
 checks ran on Linux. Safari on macOS, delivery to an offline tablet,
 individual device revocation and the official service remain unverified.
+
+## User-initiated transfers on 27 December 2026
+
+The packaged server at `b677a757` ran on H2 with Java 21 and Chromium
+156.0.8078.4 on Linux. The [isolated rehearsal](../development/REMARKABLE-RIG.md)
+used rmfakecloud v0.0.34 and the packaged HTTPS client. A regular user
+paired without an administrator-supplied key. Restart preserved the
+connection. A read-only session could not request a sync.
+
+The user selected **Trip log.md** and left **Keep local.md** unselected.
+Cancelling the first confirmation preserved the progress validator.
+After confirmation a separate client observed exactly two new items,
+the **Dagsverk** folder and one editable notebook. It changed “Take
+the map.” to “Take the compass.” in the notebook. After another restart
+and **Sync now**, Desktop displayed that change under the same note ID.
+The control note and unrelated cloud entries were unchanged. The cloud
+generation advanced twice for creation and once for the peer edit.
+The return pass made no further cloud write.
+
+This was a schema 3 service. Separate simulated schema 4 tests at
+`2d3b94af` checked creation, update, readback and a lost response.
+Neither result establishes live service compatibility or tablet delivery.
 
 ## Provider attempt
 

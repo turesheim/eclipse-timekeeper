@@ -75,6 +75,12 @@ async function exercise() {
   await page.locator('#account-navigation a[href="#account/remarkable"]').click();
   const card = page.locator('.remarkable-connection');
 
+  if (data.manual) {
+    await manualSync(page,api,headers,card);
+    await api.dispose();
+    return;
+  }
+
   if (data.exclusion) {
     const folder = data.local_move ? 'Port' : 'Quay';
     const scenario = data.local_move ? 'local-move' : 'exclusion';
@@ -310,6 +316,93 @@ async function setupAccount(context) {
   stage = 'first administrator sign-out';
   const logout = await setup.post('/api/v1/auth/logout',{headers:{Origin:origin,'X-CSRF-Token':(await created.json()).csrf}});
   if (logout.status() !== 204) throw new Error();
+}
+
+async function manualSync(page,api,headers,card) {
+  const sending = data.manual === 'send';
+  const receiving = data.manual === 'receive';
+  const ids = '/tmp/manual-notes.json';
+  const url = '/api/v1/remarkable/sync';
+  const original = '# Fieldwork\nTake the map.\n';
+  const returned = '# Fieldwork\nTake the compass.\n';
+  const updated = '# Fieldwork\nTake the compass and the map.\n';
+  async function openTrip(line, image) {
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+    await expect(page.locator('#notes-formatted')).toContainText(line);
+    await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.screenshot({path:'/evidence/manual-' + image + '.png'});
+  }
+  let target = card;
+  if (sending) {
+    stage = 'create an ordinary user’s test document and private control note';
+    const selected = await createNote(api,headers,'Trip log.md',original);
+    const privateNote = await createNote(api,headers,'Keep local.md');
+    writeFileSync(ids,JSON.stringify([(await selected.json()).id,(await privateNote.json()).id]),{flag:'wx',mode:0o600});
+    await openTrip('Take the map.', 'original');
+    stage = 'pair and select only Trip log';
+    await page.locator('#account').click();
+    await page.locator('#account-navigation a[href="#account/remarkable"]').click();
+    await page.setViewportSize({width:1440,height:1120});
+    const code = card.getByLabel('One-time code',{exact:true});
+    await code.fill(data.code);
+    await code.press('Enter');
+    await card.getByRole('link',{name:'Choose notes and folders'}).click();
+    target = page.locator('.remarkable-selection');
+    await target.getByLabel('Include Trip log.md').check();
+    await target.getByRole('button',{name:'Save selection'}).click();
+    await expect(target.getByRole('status')).toContainText('Selection saved');
+    await expect(target.getByLabel('Include Keep local.md')).not.toBeChecked();
+    await expect(target).toContainText('Ready to sync');
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/manual-selection.png'});
+  }
+  stage = receiving ? 'request the peer edit after restart' : sending ? 'request one HTTPS upload' : 'update the same notebook';
+  const sync = target.getByRole('button',{name:'Sync now'});
+  await expect(sync).toBeEnabled();
+  const before = await resource(api,headers,url);
+  expect(before.value.canRequest).toBe(true);
+  expect(before.value.queued).toBe(receiving ? 0 : 1);
+  if (sending) {
+    page.once('dialog',dialog=>dialog.dismiss());
+    await sync.press('Enter');
+    expect((await resource(api,headers,url)).tag).toBe(before.tag);
+  }
+  const queued = page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname===url);
+  page.once('dialog',dialog=>dialog.accept());
+  await sync.press('Enter');
+  expect((await queued).status()).toBe(200);
+  await expect.poll(async()=>{
+    const {value} = await resource(api,headers,url);
+    return value.canRequest && value.lastSuccess !== before.value.lastSuccess && value.phase;
+  },{timeout:90000,intervals:[500,1000,2000]}).toBe('UP_TO_DATE');
+  await expect(target).toContainText('Up to date in the cloud',{timeout:30000});
+  await expect(sync).toBeEnabled();
+  expect((await api.post(url,{headers:{...headers,'If-Match':before.tag}})).status()).toBe(412);
+  const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
+  const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
+  expect(await content(document)).toBe(sending ? original : receiving ? returned : updated);
+  expect(await content(control)).toBe('# Test note\n');
+  await page.mouse.move(1,1);
+  if (sending) {
+    await page.screenshot({path:'/evidence/manual-synced.png'});
+    console.log('PASS ordinary user selected one note, cancelled once and confirmed one packaged HTTPS sync');
+  } else if (receiving) {
+    await openTrip('Take the compass.', 'returned');
+    console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');
+    stage = 'save an edit in the Dagsverk Markdown editor';
+    const panel = page.locator('#notes-panel');
+    await panel.getByRole('button',{name:'Markdown source',exact:true}).click();
+    const source = panel.locator('#notes-body');
+    await expect(source).toHaveValue(returned);
+    await source.fill(updated);
+    await source.press('ControlOrMeta+s');
+    await expect.poll(() => content(document),{timeout:30000}).toBe(updated);
+    await expect(panel.locator('.notes-footer > [role=status]')).toHaveText('Saved');
+  } else {
+    console.log('PASS the next explicit sync sent the saved Desktop change after restart');
+  }
 }
 
 async function prepareNotes(api,headers) {

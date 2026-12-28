@@ -89,8 +89,16 @@ export async function renderRemarkableSelection(view, entryId) {
         stale = false;
         progress?.close();
         boundary.replaceChildren(icon('shield-check'), message(initial.automaticWrites ? 'transfers' : 'no_transfer'));
-        if (entryId && initial.automaticWrites) {
-          progress = remarkableProgress(view, card, null, {enabled:true, blocked:() => busy || stale || changed()});
+        if (initial.included.length || entryId) {
+          progress = remarkableProgress(view, card, null, {
+            automatic:initial.automaticWrites, blocked:() => busy || stale || changed(),
+            onSelection(revision) {
+              if (!view.canWrite || stale || revision === initial.selectionRevision) return;
+              stale = true;
+              controls();
+              notice(message('selection_stale'), true);
+            }
+          });
         }
       }
       page = reply.data;

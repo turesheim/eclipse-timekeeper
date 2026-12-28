@@ -174,8 +174,10 @@ After correcting the font installation restart the JVM and rerun the
 [graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages).
 
 For live compatibility testing, use a disposable reMarkable account linked
-to a test tablet. This is an unofficial, read-only cloud test. Document
-publication is disabled. The shipped adapter is limited to
+to a test tablet. The unofficial connection supports [manual two-way
+transfers](../user/REMARKABLE.md#try-a-round-trip). Pairing, checking
+the index and saving a selection cannot start a transfer. Test on a
+copy and keep a backup. The shipped adapter is limited to
 the [current European endpoints and tested protocol subset](../architecture/REMARKABLE.md).
 Client pairing is separate from Connect subscription eligibility.
 

@@ -561,12 +561,15 @@ An unknown index format blocks the operation.
 
 Tests used a simulated exchange for code rejection, token reuse after
 reconstructing a client, renewal, revocation, provider delays, stale roots,
-incomplete indexes and corrupt downloads. The live HTTP adapter permits only
-the two token exchanges and explicit read endpoints. Cloud document mutations
-are disabled. Pairing, region support, account identity, revocation and
+incomplete indexes and corrupt downloads. The HTTP adapter permits only
+the two token exchanges, explicit reads, named content-addressed uploads
+and a generation-conditional root update. File PUTs include the filename
+and CRC32C. A root PUT has a JSON body with the observed generation,
+candidate hash and broadcast flag. Redirects and automatic retries are
+disabled. Pairing, region support, account identity, revocation and
 concurrency have **not** been validated against a live account.
 
-### Guarded publication in the disposable rig
+### Guarded publication
 
 Publication requires an explicit write-capable exchange. The writer
 preserves the pinned index format. Schema 3 hashes ordered child digests
@@ -579,9 +582,8 @@ the account's root. A schema change during readback cannot confirm a write.
 
 The in-memory service exercises both formats, including unrelated
 entries, generation races and recovery from a lost commit response.
-The production HTTP adapter does not implement this capability. The
-[isolated probe](../development/REMARKABLE-RIG.md) exercises the following
-sequence on synthetic documents.
+The [isolated rig](../development/REMARKABLE-RIG.md) exercises the following
+sequence on synthetic documents, including the packaged HTTPS client.
 
 1. Pin the account, item ID, expected item revision and root generation.
    Creation requires an absent ID. Check both ancestor chains for moves
@@ -660,7 +662,7 @@ affected document for review. No document deletion is propagated.
 The H2 and PostgreSQL scenarios exercise hierarchy, pause, future
 descendants, simultaneous independent edits, overlapping edits, lost
 response recovery, a blocked empty source, a second unaffected note and
-an idle pass. The production exchange cannot start this pass.
+an idle pass. In the shipped application each pass needs a user request.
 
 ### Names and moves
 
@@ -731,7 +733,7 @@ them up again when the folder returns.
 
 ### Newly discovered notebooks
 
-The schema 3 root is flat. To find new children of enabled destinations,
+The cloud root is flat. To find new children of enabled destinations,
 the test worker reads index and metadata records for previously unmapped
 objects. This can expose the names and parent IDs of unrelated items to
 the client. It does not download those notebooks or their image binaries.
@@ -754,9 +756,13 @@ over-quota documents remain in the cloud.
 
 ### Background coordination
 
-Only an explicitly publication-capable exchange can start the worker.
-The packaged HTTP exchange is read-only. There is no production
-configuration switch that opts into an unverified combination.
+The packaged HTTP exchange requires **Sync now**. The scheduler reads
+only owners with explicit pending requests. It consumes a request when
+it grants the lease. The request is valid for five minutes and carries
+the selection fence and vault snapshot from the confirmed status.
+The initial inventory must still match before cloud access. An expired
+worker cannot silently start a new pass. The next manual request can
+resolve a retained receipt by reading the provider.
 
 The coordinator visits bounded batches of owners and permits two
 concurrent passes per replica. Each pass claims a six-minute owner
@@ -765,10 +771,10 @@ access and acceptance check the current owner lease and selection.
 Changing the connection, changing the scope or restoring the instance
 fences earlier work. Network access never holds the scheduling lock.
 
-A committed change to the vault generation or selection wakes work on
-the next sweep. Sync now records a durable, coalesced request. A request
-during a pass survives its completion. An idle library backs off to ten
-minutes. Temporary failures wait at least 15 seconds and respect the
+The disposable rig also tests periodic coordination. Only that fixture
+can schedule a pass on a committed vault or selection change and poll
+an idle library at intervals up to ten minutes.
+Temporary failures wait at least 15 seconds and respect the
 provider's retry delay. Account throttling and its displayed reason
 survive a selection change or a fresh pairing to the same account.
 A rejected credential fences the device until a new pairing succeeds.
@@ -794,8 +800,11 @@ The command records the request before waking the scheduler. A new claim,
 scope change, local edit or expired lease invalidates the earlier snapshot.
 After an uncertain response, read the current status before deciding
 whether to request another pass. A read-only session can examine progress.
-The packaged application reports publishing as unavailable and rejects
-requests to start a pass.
+The UI disables the command while edits to the selection are unsaved.
+It also compares the saved selection revision with each progress response.
+If another session changed the rules or connection, the owner must reload
+the selection before authorizing it from that editor.
+If more work remains after a bounded pass, the owner can request another.
 
 ### Comparing a held notebook
 

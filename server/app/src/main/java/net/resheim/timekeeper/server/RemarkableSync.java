@@ -14,7 +14,7 @@ import java.util.UUID;
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
 import net.resheim.timekeeper.server.RemarkableWork.Lease;
 
-/** A bounded reconciliation pass. Only the isolated test service supplies a publication exchange. */
+/** One bounded reconciliation pass against the owner's selected cloud account. */
 final class RemarkableSync {
     private static final int LIMIT = 50;
     private final RemarkableWork work;
@@ -36,7 +36,10 @@ final class RemarkableSync {
     }
 
     Batch run(String owner, UUID resumeEntry) {
-        var inventory = work.plan(owner);
+        return run(work.plan(owner), resumeEntry);
+    }
+
+    Batch run(RemarkableInventory inventory, UUID resumeEntry) {
         if (inventory.items().isEmpty()) return new Batch(new Result(0, 0, inventory.deleted().size(), 0), null);
         var cloud = connect(exchange, work.device(inventory));
         return new Pass(inventory, cloud).run(resumeEntry);

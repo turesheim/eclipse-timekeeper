@@ -91,7 +91,7 @@ class InstanceDatabaseImageTest {
     @Test void cloudSessionsAreOmittedWhileMappingsAndRecoveryEvidenceSurviveAFullRestore() throws Exception {
         try(var source=database();var target=database()) {
             seed(source);
-            for(String type:List.of("RM_AUTH","RM_SCHEDULE","RM_SCOPE","RM_WORK","RM_COPY","RM_RECOVERY"))
+            for(String type:List.of("RM_AUTH","RM_SCHEDULE","RM_REQUEST","RM_SCOPE","RM_WORK","RM_COPY","RM_RECOVERY"))
                 execute(source,"INSERT INTO tk_resource VALUES('a',?,?,1,?)",type,UUID.randomUUID(),
                         object().put("marker","preserved-"+type).toString());
             source.commit();
@@ -99,8 +99,19 @@ class InstanceDatabaseImageTest {
             var text=Files.readString(image);
             assertFalse(text.contains("preserved-RM_AUTH"));
             assertFalse(text.contains("preserved-RM_SCHEDULE"));
+            assertFalse(text.contains("preserved-RM_REQUEST"));
             for(String type:List.of("RM_SCOPE","RM_WORK","RM_COPY","RM_RECOVERY"))assertTrue(text.contains("preserved-"+type));
-            InstanceDatabaseImage.replace(target,image);target.commit();
+            // A foreign or older image cannot queue a transfer on the restored server.
+            var document=MAPPER.readTree(text);
+            for(var table:document.path("tables"))if(table.path("name").asText().equals("tk_resource")) {
+                var rows=(com.fasterxml.jackson.databind.node.ArrayNode)table.path("rows");
+                rows.addArray().add("a").add("RM_REQUEST").add(RemarkableConnections.ID.toString()).add("1").add("{}");
+            }
+            var imported=Files.writeString(directory.resolve("with-request.json"),document.toString());
+            InstanceDatabaseImage.replace(target,imported);target.commit();
+            try(var rows=target.createStatement().executeQuery("SELECT COUNT(*) FROM tk_resource WHERE entity_type='RM_REQUEST'")){
+                assertTrue(rows.next());assertEquals(0,rows.getInt(1));
+            }
             assertEquals(-1,Files.mismatch(image,snapshot(target,"restored-cloud.json")));
             try(var rows=source.createStatement().executeQuery("SELECT COUNT(*) FROM tk_resource WHERE entity_type='RM_AUTH'")){
                 assertTrue(rows.next());assertEquals(1,rows.getInt(1));

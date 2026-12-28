@@ -45,6 +45,19 @@ export async function renderRemarkable(view) {
     return refresh;
   }
 
+  async function checkDisconnect() {
+    if (view.dirty.size) return;
+    const request = generation;
+    try {
+      const result = await view.session.request(route);
+      if (!view.valid() || request !== generation || view.dirty.size) return;
+      if (!result.data.paired || result.data.reconnect) show(result);
+    } catch (error) {
+      // Keep the progress warning and any code entered during this independent read.
+      if (view.valid() && error.status === 401) view.signOut(error.message);
+    }
+  }
+
   async function loadStatus(message) {
     const request = ++generation;
     try {
@@ -115,7 +128,11 @@ export async function renderRemarkable(view) {
     hint.id = 'remarkable-client';
     code.setAttribute('aria-describedby', hint.id);
     pairing.append(row, hint);
-    pairing.addEventListener('input', () => code.value ? view.dirty.add(pairing) : view.clean(pairing));
+    pairing.addEventListener('input', () => {
+      if (code.value) view.dirty.add(pairing);
+      else view.clean(pairing);
+      progress?.controls();
+    });
     pairing.addEventListener('submit', event => {
       event.preventDefault();
       void view.run(async () => {
@@ -166,7 +183,9 @@ export async function renderRemarkable(view) {
       const choose = link(t('remarkable.choose'), '#account/remarkable/selection', 'btn btn-outline-secondary mt-3');
       choose.prepend(icon('folder'), ' ');
       content.append(choose);
-      progress = remarkableProgress(view, columns, timeZone, {enabled:state.automaticWrites});
+      progress = remarkableProgress(view, columns, timeZone, {
+        automatic:state.automaticWrites, blocked:() => !!view.dirty.size, onDisconnect:checkDisconnect
+      });
     }
     if (!view.canWrite) return;
     const actions = node('div', undefined, 'd-flex flex-wrap gap-2 mt-3');

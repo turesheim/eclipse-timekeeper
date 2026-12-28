@@ -220,7 +220,7 @@ def exercise():
         return tag
 
     def worker(stage, device_key=None):
-        # Only the disposable test exchange can publish. Both processes open the same database.
+        # The independent peer and recovery probes share only the disposable application database.
         if device_key is None:
             # Read only the throwaway installation's wrapping key inside this private namespace.
             device_key = base64.b64encode(Path('/tmp/account-archives/.remarkable/device.key').read_bytes()).decode()
@@ -241,16 +241,16 @@ def exercise():
         call(path=API + '/selection', role='other', status=409)
         desktop(role='other', restored=True)
         status, _ = call(path=API + '/sync')
-        require(status['phase'] == 'UNAVAILABLE' and status['review'] == 1
+        require(status['phase'] == 'ATTENTION' and status['canRequest'] and status['review'] == 1
                 and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
-                'Expected a held image and no live publisher')
+                'Expected a held image and an idle manual worker')
         review = API + '/reviews/' + status['issues'][0]['entryId']
         comparison, tag = call(path=review, role='reader')
         require(comparison['online'] and not comparison['updated'], 'Expected a fresh comparison')
         call('PUT', review, tag=tag, role='reader', body=dict(choice='BOTH'), status=403)
         desktop(reopen=True)
         status, _ = call(path=API + '/sync')
-        require(status['phase'] == 'UNAVAILABLE' and not status['review'], 'Unexpected publisher or pending conflict')
+        require(status['canRequest'] and not status['review'], 'Unexpected transfer or pending conflict')
         call(path=review, status=404)
 
     selection = API + '/selection'
@@ -275,6 +275,10 @@ def exercise():
         rules = dict(included=[folder], excluded=[], paused=True)
         call('PUT', selection, tag=validator, body=rules)
         call('PUT', selection, tag=validator, body=rules, status=412)
+        progress, validator = call(path=API + '/sync')
+        require(progress['phase'] == 'PAUSED' and not progress['canRequest'], 'Paused selection became active')
+        call('POST', API + '/sync', tag=validator, role='reader', status=403)
+        call('POST', API + '/sync', tag=validator, status=409)
         print('PASS packaged pairing, rejected replay, index, access control and guarded selection', flush=True)
     with server():
         member, tag = call(role='member')
@@ -395,6 +399,19 @@ def exercise():
             worker(stage, fresh)
             with server(fresh, destination=True):
                 desktop(exclusion=outcome, local_move=True)
+
+    if WORKER.is_dir():
+        # Preserve the original gated worker scenarios above. Exercise real HTTPS PUTs through a separate owner.
+        worker('manual-before')
+        with server():
+            desktop(role='member', manual='send', code=code())
+        worker('manual-sent')
+        with server():
+            desktop(role='member', manual='receive')
+        worker('manual-received')
+        with server():
+            desktop(role='member', manual='update')
+        worker('manual-updated')
 
 
 async def fixture_connection(reader, writer, tls):
@@ -543,7 +560,8 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['restored-drawing.png', 'restored-connection.png',
+            captures.extend(['manual-original.png', 'manual-selection.png', 'manual-synced.png', 'manual-returned.png',
+                             'restored-drawing.png', 'restored-connection.png',
                              'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
                              'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
         if args.evidence:

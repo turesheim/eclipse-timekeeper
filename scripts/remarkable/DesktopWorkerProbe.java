@@ -154,6 +154,57 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS image placement retained and layout conflict ready for Desktop");
     }
 
+    /** Inspect the ordinary HTTPS worker through a separate synthetic client, with no access to its session. */
+    private static void manual(RemarkableCloud peer, RemarkableLibrary cloud, Optional<String> key, String stage)
+            throws Exception {
+        var record = Path.of("/tmp/manual-library.json");
+        if (stage.equals("manual-before")) {
+            var before = JsonValues.object().put("generation", cloud.root().generation());
+            var entries = before.putObject("entries");
+            cloud.entries().forEach((name, entry) -> entries.put(name, entry.hash()));
+            Files.write(record, JsonValues.MAPPER.writeValueAsBytes(before));
+            return;
+        }
+        var before = JsonValues.MAPPER.readTree(record.toFile());
+        var entries = before.path("entries");
+        check(cloud.entries().size() == entries.size() + 2, "Expected only a Dagsverk folder and one selected note");
+        entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
+                "An unrelated item changed"));
+        boolean sent = stage.equals("manual-sent");
+        boolean received = stage.equals("manual-received");
+        check(cloud.root().generation() == before.path("generation").asLong() + (sent ? 2 : received ? 3 : 4),
+                "Unexpected publication or echo of the tablet edit");
+        if (received) {
+            System.out.println("PASS neither receiving a peer change nor saving a local edit sent an unrequested update");
+            return;
+        }
+        var store = new ServerStore();
+        var limits = new VaultLimits();
+        try (var schema = WorkerProbe.open(URL, 0, store, limits); var datasource = store.datasource) {
+            var owner = "owner-c";
+            var vault = new VaultCollection(store, limits);
+            var id = store.transaction(owner, () -> VaultCollection.id(vault.get(new VaultPath("Trip log.md"))));
+            var plan = new RemarkableWork(store, limits, key).plan(owner);
+            check(plan.known().size() == 2 && plan.account().equals(cloud.account()), "Unexpected manual selection");
+            var folder = plan.known().get(VaultIndex.ROOT).remote();
+            var doc = plan.known().get(id).remote();
+            check(cloud.metadata(folder).name().equals("Dagsverk") && cloud.metadata(doc).parent().equals(folder.toString()),
+                    "Selected note outside Dagsverk");
+            var identity = new RemarkableSource.Identity(owner, id, doc);
+            var mapping = Path.of("/tmp/manual-notebook");
+            if (!sent) {
+                check(Files.readString(mapping).equals(id + "/" + folder + "/" + doc), "A stable identity changed");
+                var updated = cloud.download(doc, cloud.metadata(doc).revision());
+                RemarkableText.read(updated).bind(identity, "# Fieldwork\nTake the compass and the map.\n".getBytes(UTF_8));
+                System.out.println("PASS peer verified the saved Desktop edit in the original native notebook");
+                return;
+            }
+            Files.writeString(mapping, id + "/" + folder + "/" + doc);
+            WorkerProbe.peerEdit(peer, identity, "# Fieldwork\nTake the map.\n", "# Fieldwork\nTake the compass.\n");
+            System.out.println("PASS peer opened the selected typed notebook under Dagsverk and edited it in place");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         for (var nic : NetworkInterface.networkInterfaces().toList())
             check(nic.isLoopback(), "Test requires a loopback-only network");
@@ -165,6 +216,10 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
+        if (args.length == 1 && Set.of("manual-before", "manual-sent", "manual-received", "manual-updated").contains(args[0])) {
+            manual(peer, original, key, args[0]);
+            return;
+        }
         if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release",
                 "withdraw", "return").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");

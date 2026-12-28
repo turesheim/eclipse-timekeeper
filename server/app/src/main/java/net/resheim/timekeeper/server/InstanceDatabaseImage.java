@@ -186,7 +186,8 @@ final class InstanceDatabaseImage {
         }catch(IOException|SQLException|RuntimeException failure){throw new IOException("INVALID_INSTANCE_DATABASE");}
     }
     private static boolean privateCloudSession(String type) {
-        return RemarkableConnections.AUTH.equals(type)||RemarkableSchedule.TYPE.equals(type);
+        return RemarkableConnections.AUTH.equals(type)||RemarkableSchedule.TYPE.equals(type)
+                ||RemarkableSchedule.REQUEST.equals(type);
     }
     private static void token(JsonParser json,JsonToken expected) throws IOException {if(json.nextToken()!=expected)throw new IOException();}
     private static void field(JsonParser json,String name) throws IOException {token(json,JsonToken.FIELD_NAME);if(!name.equals(json.currentName()))throw new IOException();}

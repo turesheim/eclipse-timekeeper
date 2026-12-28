@@ -15,9 +15,10 @@ import net.resheim.timekeeper.server.RemarkableCloud.Problem;
 import net.resheim.timekeeper.server.RemarkableCloud.PublicationExchange;
 import net.resheim.timekeeper.server.RemarkableConnections.Binding;
 
-/** Owner-level scheduling. The vault generation is durable intent, even when a process dies before a wakeup. */
+/** Owner-level scheduling. Only a fresh user request can start an ordinary cloud pass. */
 final class RemarkableSchedule {
     static final String TYPE = "RM_SCHEDULE";
+    static final String REQUEST = "RM_REQUEST";
     private final ServerStore store;
     private final VaultLimits limits;
     private final Optional<String> key;
@@ -47,37 +48,72 @@ final class RemarkableSchedule {
         return state.hasNonNull("lease") && fence.equals(state.path("fence").textValue()) && future(state, "until", now);
     }
 
-    /** Coalesce repeated requests, including a click during a pass. Never bypass provider backoff. */
+    private RemarkableState pending() {
+        return new RemarkableState(store, REQUEST, RemarkableConnections.ID);
+    }
+
+    private static boolean matches(JsonNode intent, RemarkableSelection scope, Instant now) {
+        return future(intent, "until", now) && scope.fence().equals(intent.path("fence").textValue())
+                && scope.snapshot().equals(intent.path("snapshot").textValue());
+    }
+
+    boolean requested(RemarkableSelection scope) {
+        return matches(pending().read(), scope, store.now());
+    }
+
+    /** The singleton is also the durable work queue. Never infer permission from an old selection. */
     void request(Binding binding, RemarkableSelection scope) {
         if (!scope.configured() || scope.paused()) throw ApiFailure.conflict();
-        var row = new RemarkableState(store, TYPE, id(binding, scope));
-        var state = row.read();
-        if (!state.path("requested").asBoolean()) row.save(state.put("requested", true));
+        var row = pending();
+        var intent = row.read();
+        if (matches(intent, scope, store.now())) return;
+        row.save(intent.put("fence", scope.fence()).put("snapshot", scope.snapshot())
+                .put("until", store.now().plusSeconds(300).toString()));
+        // A consumed or expired request must never make a previous progress validator usable again.
+        var schedule = new RemarkableState(store, TYPE, id(binding, scope));
+        schedule.save(schedule.read());
+    }
+
+    static void cancel(ServerStore store) {
+        store.update("DELETE FROM tk_resource WHERE owner_id=? AND entity_type=? AND id=?",
+                store.owner(), REQUEST, RemarkableConnections.ID);
     }
 
     Optional<Claim> claim(String owner) {
         return store.transaction(owner, () -> {
+            boolean periodic = exchange instanceof RemarkableCloud.PeriodicExchange;
+            var intent = pending().read();
+            var now = store.now();
+            boolean queued = intent.path("version").asLong() > 0;
+            if (queued && !future(intent, "until", now)) {
+                cancel(store);
+                queued = false;
+            }
+            if (!periodic && !queued) return Optional.empty();
             var auth = new RemarkableConnections(store, key);
             var binding = auth.workerBinding();
             var scope = new RemarkableSelection(store, limits, binding);
+            boolean requested = matches(intent, scope, now);
+            if (queued && !requested) cancel(store);
+            if (!periodic && !requested) return Optional.empty();
             if (!scope.configured() || scope.paused()) return Optional.empty();
             var id = id(binding, scope);
             var row = new RemarkableState(store, TYPE, id);
             var state = row.read();
-            var now = store.now();
             String fence = scope.fence();
             if (running(state, fence, now) || future(state, "retryAt", now)) return Optional.empty();
             boolean same = fence.equals(state.path("fence").textValue());
-            if (same && !state.path("requested").asBoolean() && future(state, "nextAt", now)
+            if (same && !requested && future(state, "nextAt", now)
                     && scope.snapshot().equals(state.path("snapshot").textValue())) return Optional.empty();
             auth.workerDevice();
+            if (requested) cancel(store);
             UUID token = UUID.randomUUID();
             if (!same) state.remove(List.of("cursor", "resumeEntry", "more", "idle", "error",
                     "failures", "snapshot", "lastSuccess", "blocked"));
             var cursor = state.hasNonNull("cursor") ? uuid(state.get("cursor")) : null;
             var resumeEntry = state.hasNonNull("resumeEntry") ? uuid(state.get("resumeEntry")) : null;
             state.put("lease", token.toString()).put("until", now.plusSeconds(360).toString())
-                    .put("fence", fence).put("requested", false).put("lastAttempt", now.toString());
+                    .put("fence", fence).put("lastAttempt", now.toString());
             row.save(state);
             return Optional.of(new Claim(owner, binding, id, token, fence, scope.snapshot(), cursor, resumeEntry));
         });
@@ -96,7 +132,10 @@ final class RemarkableSchedule {
         if (store.currentConnection() != null) throw new IllegalStateException("Worker requires an independent transaction");
         var work = new RemarkableWork(store, limits, key, scope -> active(claim, scope));
         try {
-            var changes = new RemarkableSync(work, exchange).run(claim.owner, claim.resumeEntry);
+            var inventory = work.plan(claim.owner);
+            if (!(exchange instanceof RemarkableCloud.PeriodicExchange) && !claim.snapshot.equals(inventory.snapshot()))
+                throw new Failure(Problem.STALE);
+            var changes = new RemarkableSync(work, exchange).run(inventory, claim.resumeEntry);
             var incoming = new RemarkableIncoming(store, limits, key, exchange, work).run(claim.owner, claim.cursor);
             finish(claim, changes, incoming, null, 0);
         } catch (Failure failure) {

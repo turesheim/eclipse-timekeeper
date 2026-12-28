@@ -47,7 +47,7 @@ async function open(page) {
   return card;
 }
 
-const progress = {phase:'NOT_SELECTED', queued:0, review:0, blocked:0, canRequest:false,
+const progress = {phase:'NOT_SELECTED', selectionRevision:'a'.repeat(64), queued:0, review:0, blocked:0, canRequest:false,
   lastSuccess:null, problem:null, retryAt:null, issues:[]};
 
 // Only the reMarkable APIs are simulated. No provider endpoints or real credentials are used.
@@ -98,6 +98,7 @@ for (const [language,width,height,label] of [
     await login(page,request,{language});
     if (width === 390) await setTheme(page,'timekeeper-dark');
     const card = await open(page);
+    await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
     await captureScreenshot(page,{path:'test-results/remarkable-default-' + language + '.png',fullPage:true});
     const reply = await browserRequest(page).get('/api/v1/remarkable');
     expect(await reply.json()).toMatchObject({available:true,paired:false,automaticWrites:false});
@@ -187,7 +188,7 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
   expect(calls).toEqual([]);
 });
 
-async function selectionFixture(page, {entry, failure, automaticWrites = false} = {}) {
+async function selectionFixture(page, {entry, failure, automaticWrites = false, selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
@@ -220,7 +221,7 @@ async function selectionFixture(page, {entry, failure, automaticWrites = false} 
     const second = params.get('offset') === '3';
     const items = focus ? [grouped] : !inside ? [team] : second
       ? [{id:randomUUID(), name:'Budget.md',kind:'MARKDOWN'}] : [child,grouped,privateFile];
-    return reply({...rules, automaticWrites, ancestors:inside ? [describe(team,false)] : [],
+    return reply({...rules, automaticWrites, selectionRevision, ancestors:inside ? [describe(team,false)] : [],
       items:items.map(item => describe(item,inherited)), ...(inside && !focus && !second ? {nextOffset:3} : {})});
   });
   return {writes,team,grouped,privateFile};
@@ -233,7 +234,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   const {writes,team,grouped,privateFile} = await selectionFixture(page);
   await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
   const card = page.locator('.remarkable-selection');
-  await expect(card).toContainText('No notes or attachments are copied or deleted');
+  await expect(card).toContainText('Saving only stores your selection');
   const save = card.getByRole('button',{name:'Save selection'});
   await expect(save).toBeDisabled();
   await card.getByLabel('Include Studio').press('Space');
@@ -326,6 +327,7 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   const {id} = await response.json();
   await fixture(page,true);
   const {writes,team} = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'}});
+  await progressFixture(page,{ready:true});
   await page.locator('[data-tab=notes]').click();
   await noteEntry(page.locator('#notes-navigation'),name).click();
   await clickNoteAction(page,page.locator('#notes-panel'),'reMarkable selection');
@@ -340,7 +342,8 @@ test('the Notes action targets the stable ID and clearing an inherited note crea
   expect((await read.json()).path).toBe(name);
 });
 
-async function progressFixture(page, {failure, retry, paused, issue} = {}) {
+async function progressFixture(page, {failure, retry, paused, issue, ready, problem,
+  selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
   const second = {...first, name:'Plans and measurements',entryId:randomUUID(),reason:'LAYOUT'};
@@ -350,6 +353,7 @@ async function progressFixture(page, {failure, retry, paused, issue} = {}) {
   const tag = () => '"pass-' + version + '"';
   let state = {...progress, phase:'ATTENTION', queued:2, review:3, canRequest:true,
     lastSuccess:'2026-12-20T09:42:00Z', issues:[first,second], nextOffset:2};
+  if (ready) state = {...progress,phase:'QUEUED',queued:1,canRequest:true,problem:problem ?? null};
   if (paused) state = {...progress, phase:'PAUSED'};
   if (issue) state = {...progress, phase:'ATTENTION', canRequest:true, review:1,
     issues:[{...first, ...issue, comparison:false}]};
@@ -366,17 +370,162 @@ async function progressFixture(page, {failure, retry, paused, issue} = {}) {
       state = {...progress, phase:'SYNCING'};
       if (failure === 'lost') return route.abort();
       if (failure === 'stale') return reply({code:'STALE_VERSION'},412);
-      return reply(state);
+      return reply({...state,selectionRevision});
     }
     if (params.has('offset')) {
       expect(request.headers()['if-match']).toBe(tag());
       expect(params.get('offset')).toBe('2');
-      return reply({...state, issues:[last], nextOffset:undefined});
+      return reply({...state, selectionRevision, issues:[last], nextOffset:undefined});
     }
-    return reply(state);
+    return reply({...state,selectionRevision});
   });
   return {changes, first, complete() {state = {...progress,phase:'UP_TO_DATE',canRequest:true};version++;}};
 }
+
+for (const [language,width,height,include,save,saved,action,running,done] of [
+  ['en-GB',1440,1000,'Include Studio','Save selection','Selection saved','Sync now','Synchronizing','Up to date in the cloud'],
+  ['nb-NO',390,844,'Ta med Studio','Lagre utvalg','Utvalget er lagret','Synkroniser nå','Synkroniserer','Oppdatert i skyen']
+]) {
+  test('manual document sync sends only a confirmed, saved selection in ' + language, async ({page,request}) => {
+    await page.setViewportSize({width,height});
+    await login(page,request,{language});
+    if (width === 390) await setTheme(page,'timekeeper-dark');
+    await fixture(page,true);
+    const {team,writes} = await selectionFixture(page);
+    await (await open(page)).locator('a[href="#account/remarkable/selection"]').click();
+    const card = page.locator('.remarkable-selection');
+    await card.getByLabel(include,{exact:true}).check();
+    const {changes,complete} = await progressFixture(page,{ready:true});
+    await card.getByRole('button',{name:save}).click();
+    await expect(card.getByRole('status')).toContainText(saved);
+    expect(writes).toEqual([{included:[team.id],excluded:[],paused:false}]);
+    expect(changes).toEqual([]);
+    const panel = card.locator('.remarkable-progress');
+    if (await panel.count()) await expect(panel).toHaveAttribute('aria-busy','false');
+    await card.evaluate(element => element.scrollIntoView({block:'end',behavior:'instant'}));
+    await captureScreenshot(page,{path:'test-results/remarkable-manual-' + language + '.png',fullPage:true});
+    const sync = card.getByRole('button',{name:action,exact:true});
+    await expect(sync).toBeEnabled();
+    await expect(sync).toBeInViewport({ratio:1});
+    expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+    await card.getByLabel(include,{exact:true}).uncheck();
+    await expect(sync).toBeDisabled();
+    await card.getByLabel(include,{exact:true}).check();
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).toContain('Dagsverk');
+      await dialog.dismiss();
+    });
+    await sync.press('Enter');
+    expect(changes).toEqual([]);
+    page.once('dialog',dialog => dialog.accept());
+    await sync.press('Enter');
+    await expect(panel).toContainText(running);
+    await expect(sync).toBeDisabled();
+    complete();
+    await expect(panel).toContainText(done,{timeout:15000});
+    expect(changes).toEqual(['POST']);
+  });
+}
+
+test('a newer selection in another session cannot be sent from the older editor', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true);
+  const entry = {id:randomUUID(),name:'Workshop.md',kind:'MARKDOWN'};
+  await selectionFixture(page,{entry});
+  await progressFixture(page,{ready:true});
+  await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
+  const card = page.locator('.remarkable-selection');
+  const sync = card.getByRole('button',{name:'Sync now'});
+  await expect(sync).toBeEnabled();
+  const selectionRevision = 'b'.repeat(64);
+  const {changes} = await progressFixture(page,{ready:true,selectionRevision});
+  await card.getByRole('button',{name:'Refresh status'}).click();
+  await expect(sync).toBeDisabled();
+  await expect(card.getByRole('alert')).toContainText('selection changed');
+  await expect(card.getByLabel('Include Studio')).toBeChecked();
+  await selectionFixture(page,{entry,selectionRevision});
+  await card.getByRole('button',{name:'Reload selection'}).click();
+  await expect(sync).toBeEnabled();
+  expect(changes).toEqual([]);
+});
+
+for (const [language,problem,explanation,refresh,done] of [
+  ['en-GB','UNSUPPORTED','can’t update this cloud format','Refresh status','Up to date in the cloud'],
+  ['nb-NO','UNCERTAIN','kunne ikke bekrefte oppdateringen i skyen','Oppdater status','Oppdatert i skyen']
+]) test('manual sync explains an interrupted pass after backoff in ' + language, async ({page,request}) => {
+  await page.setViewportSize(language === 'en-GB' ? {width:1440,height:1000} : {width:390,height:844});
+  await login(page,request,{language});
+  await fixture(page,true);
+  const {changes,complete} = await progressFixture(page,{ready:true,problem});
+  const panel = (await open(page)).locator('.remarkable-progress');
+  await expect(panel).toContainText(explanation);
+  await expect(panel).not.toContainText(problem);
+  await panel.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await captureScreenshot(page,{path:'test-results/remarkable-interrupted-' + language + '.png',fullPage:true});
+  complete();
+  await panel.getByRole('button',{name:refresh}).click();
+  await expect(panel).toContainText(done);
+  await expect(panel).not.toContainText(explanation);
+  expect(changes).toEqual([]);
+});
+
+test('manual sync replaces the connected badge after the provider rejects the device', async ({page,request}) => {
+  await login(page,request);
+  const calls = await fixture(page,true);
+  await progressFixture(page,{ready:true});
+  const card = await open(page);
+  const panel = card.locator('.remarkable-progress');
+  await expect(panel).toContainText('Ready to sync');
+  const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
+  const reads = [];
+  await page.route('**/api/v1/remarkable**', route => {
+    const req = route.request();
+    const name = new URL(req.url()).pathname.split('/').at(-1);
+    reads.push(req.method() + ' ' + name);
+    const rejected = name === 'sync';
+    const json = rejected ? {code:'REMARKABLE_RECONNECT'} : {
+      available:true,paired:true,reconnect:true,busy:false,automaticWrites:false,
+      lastCheck:null,itemCount:null,schemaVersion:null,problem:'RECONNECT'
+    };
+    return route.fulfill({status:rejected ? 409 : 200,json, headers:{
+      'Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(ownerId).toString('base64url'),ETag:'"revoked"'
+    }});
+  });
+  await panel.getByRole('button',{name:'Refresh status'}).click();
+  await expect(card.locator('.remarkable-status')).toHaveText('Reconnect required');
+  await expect(card.getByRole('alert')).toContainText('Pair again with a new code');
+  await expect(card.getByLabel('One-time code',{exact:true})).toHaveValue('');
+  await expect(card.getByRole('button',{name:'Sync now'})).toHaveCount(0);
+  expect(reads).toEqual(['GET sync','GET remarkable']);
+  expect(calls).toEqual([]);
+});
+
+test('manual sync is unavailable to a read-only session with a paired account', async ({page,request}) => {
+  await login(page,request,{readOnly:true});
+  await fixture(page,true);
+  const {changes} = await progressFixture(page,{ready:true});
+  const card = await open(page);
+  await expect(card).toContainText('Ready to sync');
+  await expect(card.getByRole('button',{name:'Sync now'})).toHaveCount(0);
+  expect(changes).toEqual([]);
+});
+
+test('a replacement code blocks manual sync until cleared', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true);
+  const {changes} = await progressFixture(page,{ready:true});
+  const card = await open(page);
+  const sync = card.getByRole('button',{name:'Sync now'});
+  const code = card.getByLabel('One-time code',{exact:true});
+  await expect(sync).toBeEnabled();
+  await card.locator('.remarkable-pair summary').click();
+  await code.fill('abcdefgh');
+  await expect(sync).toBeDisabled();
+  await code.clear();
+  await expect(sync).toBeEnabled();
+  expect(changes).toEqual([]);
+});
 
 test('cloud progress, review pagination and a keyboard Sync now request use the current status', async ({page,request}) => {
   await page.setViewportSize({width:1440,height:1000});

@@ -17,7 +17,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
-/** The writer is exercised through an in-memory service. Production refuses PUT even to the known hosts. */
+/** In-memory publication and readback with the same request checks as the packaged HTTP exchange. */
 class RemarkablePublicationTest {
     private static final UUID FOLDER = UUID.randomUUID(), DOC = UUID.randomUUID(), OTHER = UUID.randomUUID();
     private static final String UNRELATED = "b".repeat(64);
@@ -26,7 +26,7 @@ class RemarkablePublicationTest {
     private final Service service = new Service();
     private final Device device = pair(service, "abcdefgh");
 
-    static class Service implements PublicationExchange {
+    static class Service implements PeriodicExchange {
         final RemarkableCloudTest.Provider reads = new RemarkableCloudTest.Provider();
         final List<String> puts = new ArrayList<>();
         String root = JournalMarkdown.hash(HexFormat.of().parseHex(UNRELATED));
@@ -53,7 +53,7 @@ class RemarkablePublicationTest {
 
         @Override public Reply send(Request request) throws IOException {
             if (request.method() != Method.PUT) return reads.send(request);
-            assertFalse(RemarkableHttp.allowed(request));
+            assertTrue(RemarkableHttp.allowed(request));
             assertFalse(request.toString().contains("Bearer"));
             var name = request.filename();
             puts.add(name == null ? "root" : name);

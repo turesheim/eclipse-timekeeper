@@ -168,6 +168,9 @@ class VaultRemarkableHttpTest {
             assertNotEquals(initial, active);
             var progress = call("a", "GET", "/sync", null, null);
             assertEquals(200, progress.statusCode());
+            String rulesRevision = saved.jsonPath().getString("selectionRevision");
+            assertNotNull(rulesRevision);
+            assertEquals(rulesRevision, progress.jsonPath().getString("selectionRevision"));
             assertEquals("UNAVAILABLE", progress.jsonPath().getString("phase"));
             assertFalse(progress.jsonPath().getBoolean("canRequest"));
             assertEquals(3, progress.jsonPath().getInt("queued"));
@@ -200,17 +203,20 @@ class VaultRemarkableHttpTest {
             assertTrue(selected(ids[2]));
             assertFalse(selected(ids[3]));
             assertTrue(selected(future));
+            assertEquals(rulesRevision, scope("").jsonPath().getString("selectionRevision"));
             assertEquals(412, call("a", "PUT", "/selection", active, request).statusCode());
             var pause = call("a", "PUT", "/selection", scope("").header("ETag"),
                     rules(true, List.of(ids[0]), List.of(future)));
             assertEquals(200, pause.statusCode());
             assertTrue(pause.jsonPath().getBoolean("paused"));
+            assertNotEquals(rulesRevision, pause.jsonPath().getString("selectionRevision"));
             assertFalse(selected(future));
             assertFalse(selected(ids[2]));
             assertEquals(200, call("a", "DELETE", "", status("a").header("ETag"), null).statusCode());
             assertEquals(409, call("a", "GET", "/selection", null, null).statusCode());
             assertEquals(200, call("a", "POST", "/pair", status("a").header("ETag"), PAIR).statusCode());
             assertTrue(scope("").jsonPath().getBoolean("paused"));
+            assertNotEquals(pause.jsonPath().getString("selectionRevision"), scope("").jsonPath().getString("selectionRevision"));
             assertTrue(selected(ids[0]));
             assertEquals(412, call("a", "PUT", "/selection", pause.header("ETag"), request).statusCode());
             assertEquals(cloudReads, LocalCloud.PROVIDER.rootReads);

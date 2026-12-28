@@ -226,7 +226,33 @@ class RemarkableCloudTest {
         expect(Problem.UNSUPPORTED, cloud::root);
     }
 
-    @Test void liveTransportBlocksDocumentWritesAndAllUnrecognizedDestinationsBeforeOpeningSockets() {
+    @Test void permitsOnlyFileAndConditionalRootWritesAtExactSyncAddresses() {
+        var hash = "b".repeat(64);
+        var file = SYNC + "v3/files/" + hash;
+        var body = JsonValues.object().put("generation", 4).put("hash", hash).put("broadcast", true);
+        var data = "123456789".getBytes(UTF_8);
+        var upload = new Request(Method.PUT, URI.create(file), "Bearer fixture", "root.docSchema", data, 4096);
+        assertTrue(RemarkableHttp.allowed(upload));
+        assertEquals("crc32c=4waSgw==", upload.checksum());
+        assertTrue(RemarkableHttp.allowed(new Request(Method.PUT, URI.create(SYNC + "v3/root"),
+                "Bearer fixture", null, body.toString().getBytes(UTF_8), 4096)));
+        for (String url : List.of(file + "?x=1", file + "#id", file + "/", file.toUpperCase(java.util.Locale.ROOT),
+                SYNC + "v3/root", SYNC + "v4/root", AUTH + "user/new", file.replace("https", "http"),
+                file.replace(".com/", ".com.example.org/"), file.replace("/sync/", "/a/../sync/"))) {
+            assertFalse(RemarkableHttp.allowed(new Request(Method.PUT, URI.create(url),
+                    "Bearer fixture", upload.filename(), data, 4096)));
+        }
+        for (String name : List.of("", "  ", "test\r\nbad", "a".repeat(513))) {
+            assertFalse(RemarkableHttp.allowed(new Request(Method.PUT, URI.create(file), "Bearer fixture", name, data, 4096)));
+        }
+        for (var invalid : List.of(body.deepCopy().put("generation", -1), body.deepCopy().put("hash", "short"),
+                body.deepCopy().put("force", true), body.deepCopy().without("generation"))) {
+            assertFalse(RemarkableHttp.allowed(new Request(Method.PUT, URI.create(SYNC + "v3/root"),
+                    "Bearer fixture", null, invalid.toString().getBytes(UTF_8), 4096)));
+        }
+    }
+
+    @Test void liveTransportBlocksMalformedRequestsAndUnrecognizedDestinationsBeforeOpeningSockets() {
         var live = new RemarkableHttp();
         for (String url : List.of(SYNC + "v3/root", SYNC + "v3/files/" + "b".repeat(64),
                 AUTH + "device/new", "https://example.org/")) {
