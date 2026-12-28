@@ -98,6 +98,29 @@ class RemarkableMarkupTest {
         assertEquals(6, text.style(baseline.spans().get(1).anchor()));
     }
 
+    @Test void aGraphicConflictStillComparesTheOriginalMarkdownAndKeepsTextChoicesDisabled() throws Exception {
+        String markdown = "# Itinerary\n* [ ] Pack\n\n![Route](Plan.png)";
+        var source = markdown.getBytes(UTF_8);
+        var png = RemarkableNotebookTest.image();
+        var link = RemarkableImages.references(note, source).getFirst();
+        var dependency = new RemarkableImages.Dependency(UUID.randomUUID(), JournalMarkdown.hash(png), link);
+        var picture = new RemarkableImages.Picture(dependency, png);
+        var original = RemarkableIllustrations.create(note, page, author, folder, "Route", 1, source, List.of(picture));
+        var book = original.notebook();
+        var common = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, original.figures()).open();
+        var checked = markdown.replace("[ ]", "[x]");
+        var tablet = edit(book, markdown, checked);
+        var changed = RemarkableNotebookTest.annotate(tablet, original.figures().getFirst().page());
+        var variant = RemarkableCopy.variant(note, source, changed).openVariant();
+        var review = new RemarkableReview(note, common, variant, source, changed, "\"test\"", true,
+                ignored -> java.util.Optional.of(picture));
+        var shown = review.page("Route", "LAYOUT", false, 0, null).body();
+        assertEquals(markdown, shown.path("common").asText());
+        assertEquals(checked, shown.path("cloud").asText());
+        assertFalse(shown.path("canUseCloud").asBoolean());
+        assertFalse(shown.path("canUseLocal").asBoolean());
+    }
+
     @Test void literalNotebooksKeepTheirOriginalMarkersAndCannotBeReboundToOtherText() throws Exception {
         var source = "# Plans\n- [ ] Boat";
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Test", 1, source.getBytes(UTF_8));
