@@ -83,10 +83,10 @@ final class RemarkableIllustrations {
 
     private static Proposal illustrate(Identity note, RemarkableNotebook book, UUID author, byte[] source,
             List<RemarkableDiagram.Raster> images, List<RemarkableImages.Picture> attachments) throws IOException {
-        var dependencies = new java.util.HashMap<Integer, UUID>();
+        var dependencies = new java.util.HashMap<Integer, RemarkableImages.Dependency>();
         for (var attachment : attachments) {
             var image = attachment.raster();
-            require(dependencies.put(image.first(), attachment.dependency().entry()) == null);
+            require(dependencies.put(image.first(), attachment.dependency()) == null);
             images.add(image);
         }
         require(images.stream().mapToLong(i -> (long) i.width() * i.height()).sum() <= 8_000_000);
@@ -111,12 +111,14 @@ final class RemarkableIllustrations {
             var manifest = pages.addObject().put("id", id.toString());
             manifest.putObject("idx").put("timestamp", "1:" + (order * 2 + 2)).put("value", "b" + (char) ('a' + order));
             manifest.putObject("template").put("timestamp", "1:" + (order * 2 + 3)).put("value", "Blank");
-            byte[] scene = scene(author, asset, name, image.width(), image.height());
+            var dependency = dependencies.get(image.first());
+            byte[] scene = scene(author, asset, name, image.width(), image.height(),
+                    dependency == null ? null : dependency.link());
             require(files.putIfAbsent(doc + "/" + id + ".rm", scene) == null);
             files.put(doc + "/" + id + "/" + name, image.png());
             figures.add(new Figure(image.kind(), image.first(), image.last(), start, end,
                     hash(source, baseline, image.first(), image.last()), id, asset,
-                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependencies.get(image.first())));
+                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependency == null ? null : dependency.entry()));
         }
         content.put("pageCount", pages.size());
         files.put(doc + ".content", JsonValues.MAPPER.writeValueAsBytes(content));
@@ -189,6 +191,16 @@ final class RemarkableIllustrations {
             var digest = hash(source, baseline, figure.first, figure.last);
             var picture = pictures.get(figure.first);
             boolean sameSource = digest.equals(figure.sourceHash);
+            if (!sameSource && figure.kind == Kind.ATTACHMENT && picture == null) {
+                // The prose or checkbox beside a mapped embed can change without moving its page.
+                var old = base.figures().get(figures.size());
+                var before = RemarkableImages.dependencies(note, base.typed(base.source()), List.of(old)).getFirst();
+                var after = RemarkableImages.dependencies(note, source, List.of(figure)).getFirst();
+                require(before.link().sameTarget(after.link()));
+                figures.add(new Figure(figure.kind, figure.first, figure.last, figure.start, figure.end, digest,
+                        figure.page, figure.asset, figure.imageHash, figure.sceneHash, figure.sourceAsset));
+                continue;
+            }
             if (sameSource && picture == null) {
                 // An adjacent row or an enclosing fence can change the block without changing any of its old bytes.
                 if (figure.kind != Kind.ATTACHMENT && !baseline.digest().equals(base.baseline().digest())) {
@@ -271,7 +283,7 @@ final class RemarkableIllustrations {
     }
 
     /** Image info 3/3 and image item 2/2 from the independently generated v6 fixture. */
-    private static byte[] scene(UUID author, UUID asset, String filename, int width, int height) {
+    private static byte[] scene(UUID author, UUID asset, String filename, int width, int height, RemarkableImages.Link link) {
         var stamp = new Item(1, 600);
         var picture = new Item(1, 601);
         byte[] utf = filename.getBytes(UTF_8);
@@ -280,6 +292,8 @@ final class RemarkableIllustrations {
         var entry = new Bytes().uuid(asset).block(0x1c, name).block(0x2c, flags);
         var info = new Bytes().block(0x1c, new Bytes().count(1).block(0x0c, entry));
         float scale = Math.min(1f, Math.min(936f / width, 1280f / height));
+        if (link != null && link.width() != null) scale = Math.min(scale, (float) link.width() / width);
+        if (link != null && link.height() != null) scale = Math.min(scale, (float) link.height() / height);
         float x = width * scale / 2, y = 180, bottom = y + height * scale;
         var vertices = new Bytes().count(16);
         for (float v : new float[]{-x,y,0,0, x,y,1,0, x,bottom,1,1, -x,bottom,0,1})

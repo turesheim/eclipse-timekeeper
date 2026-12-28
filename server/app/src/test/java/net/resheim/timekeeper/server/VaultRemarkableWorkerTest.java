@@ -1194,6 +1194,49 @@ class VaultRemarkableWorkerTest {
         assertEquals(JournalMarkdown.hash(latest), f.accepted(f.note).figures().getFirst().imageHash());
     }
 
+    @Test void firstPassPublishesASizedTaskScreenshotAndAPercentEncodedDiagramAndKeepsThemOnCheckoff()
+            throws Exception {
+        var f = new Fixture(false);
+        store.transaction(f.owner, () -> f.vault.mkdir(new VaultPath("Reference Files")));
+        var screenshot = f.picture("Reference Files/View 01.02.03.png");
+        var diagram = f.picture("Studio/Workspace layout.drawio.png");
+        // Use an editable two-page draw.io export, including the original embedded diagram metadata.
+        var drawing = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(
+                "../web/tests/fixtures/drawio/two-pages.drawio.png"));
+        f.replace(diagram, drawing);
+        var raster = new java.awt.image.BufferedImage(600, 300, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var bytes = new java.io.ByteArrayOutputStream();
+        assertTrue(javax.imageio.ImageIO.write(raster, "PNG", bytes));
+        f.replace(screenshot, bytes.toByteArray());
+        var body = "Review ==changes==\n\n" + "* [x] Reviewed item\n".repeat(30)
+                + "\n---\n\n* [ ] Check the toolbar.![[Reference Files/View 01.02.03.png|200]]"
+                + "\n\n---\n\n![Layout](Workspace%20layout.drawio.png)";
+        f.write(body.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var mapping = f.current().known().get(f.note);
+        var remote = f.library().download(mapping.remote(), mapping.revision());
+        assertEquals(3, remote.pages().size());
+        var picture = remote.pages().get(1).placements().getFirst();
+        assertArrayEquals(bytes.toByteArray(), RemarkableReview.bytes(remote.member(picture.member())));
+        assertEquals(200f, picture.vertices().get(1).x() - picture.vertices().get(0).x(), 0.01f);
+        assertEquals(100f, picture.vertices().get(2).y() - picture.vertices().get(0).y(), 0.01f);
+        var layout = remote.pages().get(2).placements().getFirst();
+        assertArrayEquals(drawing, RemarkableReview.bytes(remote.member(layout.member())));
+        var saved = f.accepted(f.note);
+        assertEquals(java.util.List.of(screenshot, diagram), saved.figures().stream()
+                .map(RemarkableIllustrations.Figure::sourceAsset).toList());
+        f.service.puts.clear();
+        var checked = body.replace("[ ] Check", "[x] Check").getBytes(UTF_8);
+        f.write(checked);
+        assertEquals(1, f.run().accepted());
+        assertFalse(f.service.puts.stream().anyMatch(name -> name.endsWith(".png")));
+        assertEquals(remote.pages().subList(1, 3), f.accepted(f.note).notebook().pages().subList(1, 3));
+        assertArrayEquals(checked, f.accepted(f.note).source());
+        f.write(body.replace("|200", "|300").getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        assertEquals("LAYOUT", f.current().known().get(f.note).problem());
+    }
+
     @Test void linkedPngsAreOwnedDependenciesAndAnInvalidImageEditHoldsTheNativeCopy() throws Exception {
         var f = new Fixture(false);
         var chart = f.picture("Studio/City hall.png");

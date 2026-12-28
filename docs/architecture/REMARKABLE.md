@@ -386,8 +386,11 @@ versions for review. Other image pages keep their native data.
 ### Local image dependencies
 
 On first publication of a selected local note, the worker recognizes
-standalone PNG embeds such as `![Map](../photos/City%20hall.png)` and
-`![[Plan.png]]` in top-level paragraphs. Code blocks, HTML and external
+local PNG embeds in ordinary paragraphs, list items and checklists. Both
+`![Map](../photos/City%20hall.png)` and `![[Plan.png|200]]` can follow
+prose on the same line. One line anchors one picture. A numeric width or
+width and height bound its native placement, preserving aspect ratio and
+the original bytes. Code, quoted examples, HTML attributes and external
 addresses never trigger a download. Resolve an ordinary relative path
 from the note. Journal references under `assets/` also consider the
 configured asset folder. Wiki names must identify one file under the
@@ -409,8 +412,10 @@ The pending receipt records the exact dependencies sent so a newer
 local edit remains pending after a restart and readback.
 
 Shifting a link by inserting or removing text also requires an existing private
-mapping for every image. The same links must still be standalone, in
-the same order and at their original native anchors.
+mapping for every image. The same links must remain in the same order
+at their original native anchors. A checkbox beside an embed can change
+without replacing the image. Changing the target or dimensions requires
+review.
 
 For a later PNG edit, the accepted source map and the private work record
 must agree. Resolve only the original links and check each file ID before
