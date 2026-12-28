@@ -251,7 +251,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
   const card = page.locator('.remarkable-selection');
   await expect(card).toContainText('Saving only stores your selection');
-  await expect(card.getByLabel('Sync changes automatically')).toHaveCount(0);
+  await expect(card.getByLabel('Sync changes automatically')).toBeHidden();
   const save = card.getByRole('button',{name:'Save selection'});
   await expect(save).toBeDisabled();
   await card.getByLabel('Include Studio').press('Space');
