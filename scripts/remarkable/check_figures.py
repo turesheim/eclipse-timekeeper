@@ -24,7 +24,7 @@ from check_mixed_edits import check_mixed_edits
 
 def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='mapping.json'):
     import rmscene as rm
-    from rmscene.scene_items import Image
+    from rmscene.scene_items import Image, ParagraphStyle
     from rmscene.text import TextDocument
 
     source = (directory / markdown).read_bytes().split(b'---\r\n', 2)[2]
@@ -39,9 +39,11 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
         if len(pages) != 2 or manifest['pageCount'] != 3:
             raise ValueError('Unexpected page count')
         tree = rm.read_tree(BytesIO(archive.read(prefix + text['id'] + '.rm')))
-        decoded = '\n'.join(map(str, TextDocument.from_scene_item(tree.root_text).contents))
-        if decoded != source.decode().replace('\r\n', '\n'):
-            raise ValueError('Literal typed Markdown changed')
+        paragraphs = TextDocument.from_scene_item(tree.root_text).contents
+        decoded = '\n'.join(map(str, paragraphs))
+        if (decoded != source.decode().replace('\r\n', '\n').removeprefix('# ')
+                or paragraphs[0].style.value != ParagraphStyle.HEADING):
+            raise ValueError('Native heading or literal diagram source changed')
         for page, figure in zip(pages, figures, strict=True):
             stem = prefix + page['id']
             data = archive.read(stem + '.rm')
@@ -63,7 +65,45 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
             expected = [-x, 180, 0, 0, x, 180, 1, 0, x, y, 1, 1, -x, y, 0, 1]
             if any(abs(a - b) > 0.001 for a, b in zip(image.vertices, expected, strict=True)):
                 raise ValueError('Image placement differs from expected quad')
-    print('PASS independent read of literal Markdown, two image objects, raster bytes, source ranges and placements')
+    print('PASS independent read of native heading, diagram source, two image objects, raster bytes, source ranges and placements')
+
+
+def check_checklist(directory):
+    import rmscene as rm
+    from rmscene.scene_items import ParagraphStyle as Style
+    from rmscene.text import TextDocument
+
+    before = None
+    for name, first in [('checklist', Style.CHECKBOX), ('checked', Style.CHECKBOX_CHECKED)]:
+        with ZipFile(directory / (name + '.rmdoc')) as archive:
+            content, = (path for path in archive.namelist() if path.endswith('.content'))
+            prefix = content.removesuffix('.content') + '/'
+            text, table, route = json.loads(archive.read(content))['cPages']['pages']
+            scene = prefix + text['id'] + '.rm'
+            tree = rm.read_tree(BytesIO(archive.read(scene)))
+            paragraphs = TextDocument.from_scene_item(tree.root_text).contents
+            if list(map(str, paragraphs)) != ['Fieldwork 🐦', 'Departure', 'Pack the blue bag',
+                    'Ask Ada about weather', 'Compare field notes (https://example.org/guide)',
+                    'Check distances table.png', '', 'Route']:
+                raise ValueError('Unexpected checklist text')
+            if [line.style.value for line in paragraphs] != [Style.HEADING, Style.BOLD, first,
+                    Style.CHECKBOX_CHECKED, Style.BULLET, Style.CHECKBOX, Style.PLAIN, Style.PLAIN]:
+                raise ValueError('Missing or misplaced native paragraph styles')
+            runs = {str(run): run.properties for line in paragraphs for run in line.contents}
+            if (any(runs[word]['font-weight'] != 'bold' for word in ('blue', 'weather'))
+                    or runs['Ada']['font-style'] != 'italic' or runs[' bag']['font-weight'] != 'normal'):
+                raise ValueError('Unexpected inline formatting')
+            for page, expected in [(table, 'table.png'), (route, 'flowchart.png')]:
+                image, = (path for path in archive.namelist()
+                          if path.startswith(prefix + page['id'] + '/') and path.endswith('.png'))
+                if archive.read(image) != (directory / expected).read_bytes():
+                    raise ValueError('Wrong image or changed attachment bytes')
+            fixed = ([line.start_id for line in paragraphs],
+                     {path: archive.read(path) for path in archive.namelist() if path != scene})
+            if before is not None and fixed != before:
+                raise ValueError('Checkmark changed paragraph identity or another member')
+            before = fixed
+    print('PASS native checkboxes, headings, bullet, bold, italic, protected links and both mapped pictures')
 
 
 def check_image_changes(classes, notebook, source, scratch):
@@ -250,6 +290,7 @@ def main():
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)
+        check_checklist(args.output)
         check_sequence(classes, args.output, Path(work))
         if args.mixed:
             check_mixed(classes, Path(work), args.images, args.output / 'mixed')

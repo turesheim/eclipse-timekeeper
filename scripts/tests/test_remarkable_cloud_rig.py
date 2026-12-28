@@ -354,6 +354,7 @@ class CloudRigTest(unittest.TestCase):
         actual = {path.relative_to(self.folder).as_posix() for path in self.folder.rglob('*') if path.is_file()}
         self.assertEqual({
             'figures.rmdoc', 'first-edit.rmdoc', 'second-edit.rmdoc', 'inserted.rmdoc', 'removed.rmdoc',
+            'checklist.rmdoc', 'checked.rmdoc',
             'mixed/original.rmdoc', 'mixed/first-edit.rmdoc', 'mixed/second-edit.rmdoc',
         }, {name for name in actual if name.endswith('.rmdoc')})
         self.assertNotIn('login.json', actual)

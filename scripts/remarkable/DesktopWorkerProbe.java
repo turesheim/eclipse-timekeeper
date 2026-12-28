@@ -49,7 +49,8 @@ public final class DesktopWorkerProbe {
             var book = library.download(id.notebook(), library.metadata(id.notebook()).revision());
             var body = note.path("original").asText();
             var visible = RemarkableText.read(book).initialSource(id).orElseThrow();
-            check(Arrays.equals(visible, body.replace("\r\n", "\n").getBytes(UTF_8)), "Unexpected journal projection");
+            String expected = body.startsWith("# ") ? body.substring(2) : body;
+            check(Arrays.equals(visible, expected.replace("\r\n", "\n").getBytes(UTF_8)), "Unexpected journal projection");
             var header = note.path("frontmatter").asText("");
             WorkerProbe.peerEdit(peer, id, header + body, header + note.path("peer").asText());
         }

@@ -89,6 +89,20 @@ a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
 
+### Edit formatted notes
+
+New notebooks use native headings, bullets and checkboxes for ordinary
+Markdown headings, lists and tasks. Tap a checkbox to complete a task.
+A supported edit keeps the original list marker, line endings and private
+frontmatter in Dagsverk. Keep a copy of the Markdown if you export the
+notebook separately.
+
+Simple bold and italic spans use native formatting. Highlights such as
+`==important==` appear in bold. Web links show their addresses as text.
+Inline code is readable without the backticks. Fenced examples, unsupported
+syntax and very large notes stay literal. Edits across formatting boundaries
+can require review. Check **My Account → reMarkable** if changes stop.
+
 ### Find images on the tablet
 
 When you first sync a note, each linked PNG gets a page after the typed

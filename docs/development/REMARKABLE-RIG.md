@@ -238,7 +238,7 @@ private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
 on a disposable tablet. Keep the other versions for local comparisons.
 
-The clean rehearsal checks a literal Markdown page, table and flowchart.
+The clean rehearsal checks a Markdown heading, table and flowchart.
 It edits the heading twice, inserts a paragraph above the graphics and
 removes that paragraph. An independent reader checks each version. The
 packaged reader follows all five versions in order. The last archive,
@@ -246,6 +246,12 @@ packaged reader follows all five versions in order. The last archive,
 Substituting `second-edit.rmdoc` for it must fail because the older export
 has no record of the deletion. Using that same older export in place of
 `inserted.rmdoc` must also fail, even with the correct last archive.
+
+The same rehearsal reads `checklist.rmdoc` and `checked.rmdoc` with the
+pinned independent reader. It checks headings, list styles, an open task
+becoming checked, ordinary bold, highlighted and italic words, a link
+and two original PNGs. The checkmark must leave all paragraph anchors
+and every other archive member unchanged.
 
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).

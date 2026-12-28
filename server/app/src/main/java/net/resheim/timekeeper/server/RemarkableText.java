@@ -23,10 +23,12 @@ import net.resheim.timekeeper.server.RemarkableSource.Conflict;
 import net.resheim.timekeeper.server.RemarkableSource.Identity;
 import net.resheim.timekeeper.server.RemarkableSource.Line;
 
-/** Literal typed text from a retained v6 notebook. No inferred wraps, style conversions or scene writes. */
+/** Read v6 typed paragraphs. Only a matching source map can restore Markdown hidden by native styles. */
 final class RemarkableText {
     private final UUID document;
     private final List<Line> lines = new ArrayList<>();
+    private final Map<Anchor, Integer> styles = new HashMap<>();
+    private final Map<Anchor, List<RemarkableMarkup.Format>> formats = new HashMap<>();
     private final Map<Anchor, Integer> tombstones = new HashMap<>();
     private final Set<Anchor> fragmented = new HashSet<>();
     private int remainingItems = 65_536;
@@ -64,9 +66,27 @@ final class RemarkableText {
     Baseline bind(Identity note, byte[] source) {
         checkDocument(note);
         var baseline = RemarkableSource.bind(note, source, lines.stream().map(Line::anchor).toList());
-        if (!lines.equals(RemarkableSource.project(note, source, baseline)))
-            throw new Conflict(note, "native text differs from the proposed common source");
+        formatting(note, RemarkableSource.project(note, source, baseline));
         return baseline;
+    }
+
+    int style(Anchor anchor) { return styles.getOrDefault(anchor, RemarkableMarkup.PLAIN); }
+
+    /** Empty means a literal notebook, including older Dagsverk exports and imported native material. */
+    List<RemarkableMarkup.Block> formatting(Identity note, List<Line> source) {
+        if (source.equals(lines)) return List.of();
+        var blocks = RemarkableMarkup.project(source.stream().map(Line::text).collect(Collectors.joining("\n")));
+        if (blocks.size() != lines.size()) throw new Conflict(note, "different paragraph count");
+        for (int i = 0; i < blocks.size(); i++) {
+            var current = lines.get(i);
+            var block = blocks.get(i);
+            var marks = block.formats();
+            if (!current.anchor().equals(source.get(i).anchor()) || !current.text().equals(block.text())
+                    || block.style() != RemarkableMarkup.PLAIN && block.style() != style(current.anchor())
+                    || !marks.isEmpty() && !marks.equals(formats.get(current.anchor())))
+                throw new Conflict(note, "native text differs from the proposed common source");
+        }
+        return blocks;
     }
 
     Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline) {
@@ -83,7 +103,39 @@ final class RemarkableText {
             if (previous.fragmented.contains(previous.lines.get(at).anchor()))
                 throw new Conflict(note, "deletion spans native runs");
         }
-        return RemarkableSource.patch(note, source, baseline, lines, tombstones);
+        var prior = RemarkableSource.project(note, source, baseline);
+        var blocks = previous == null ? matching(note, prior) : previous.formatting(note, prior);
+        if (blocks.isEmpty()) return RemarkableSource.patch(note, source, baseline, lines, tombstones);
+        var mapped = new HashMap<Anchor, RemarkableMarkup.Block>();
+        var deletions = new HashMap<>(tombstones);
+        for (int i = 0; i < blocks.size(); i++) {
+            var anchor = prior.get(i).anchor();
+            var block = blocks.get(i);
+            mapped.put(anchor, block);
+            // The scene stores only the displayed scalars. Validate those before translating a deletion.
+            if (tombstones.containsKey(anchor)) {
+                String visible = block.text();
+                if (tombstones.get(anchor) == 1 + visible.codePointCount(0, visible.length()))
+                    deletions.put(anchor, 1 + block.original().codePointCount(0, block.original().length()));
+                else deletions.remove(anchor);
+            }
+        }
+        var restored = new ArrayList<Line>();
+        for (var line : lines) {
+            var block = mapped.get(line.anchor());
+            restored.add(block == null ? line : new Line(line.anchor(),
+                    block.restore(note, line.text(), style(line.anchor()))));
+        }
+        return RemarkableSource.patch(note, source, baseline, restored, deletions);
+    }
+
+    private List<RemarkableMarkup.Block> matching(Identity note, List<Line> prior) {
+        try {
+            return formatting(note, prior);
+        } catch (Conflict changed) {
+            // Without a verified prior scene the input is a literal projection.
+            return List.of();
+        }
     }
 
     private void checkDocument(Identity note) {
@@ -115,7 +167,16 @@ final class RemarkableText {
         var content = nested(root, 0x2c);
         var items = nested(content, 0x1c);
         var sequence = nested(items, 0x1c);
-        nested(content, 0x2c); // Retain paragraph styles verbatim, including unknown style extensions.
+        var attributes = nested(content, 0x2c);
+        try {
+            for (var entry : RemarkableStyles.read(attributes).entrySet()) {
+                var key = entry.getKey();
+                var author = key.equals(END) ? SYSTEM_AUTHOR : records.authors.get(key.author());
+                if (author != null) styles.put(new Anchor(page, author, key.counter()), entry.getValue().style());
+            }
+        } catch (IOException | BufferUnderflowException opaque) {
+            // Literal imports predate style support. Unknown properties remain byte-exact in the scene.
+        }
         require(!items.hasRemaining() && !content.hasRemaining());
         var position = nested(root, 0x3c);
         require(Double.isFinite(position.getDouble()) && Double.isFinite(position.getDouble()));
@@ -126,12 +187,14 @@ final class RemarkableText {
         require(size <= remainingItems);
         remainingItems -= size;
         var runs = new ArrayList<Run<String>>();
+        var switches = new HashMap<Item, Integer>();
         for (int i = 0; i < size; i++) {
             var parsed = parseRun(nested(sequence, 0x0c), remainingCharacters);
             var run = parsed.run();
             int length = Math.toIntExact(run.last.counter() - run.first.counter() + 1);
             remainingCharacters -= length;
             require(records.authors.containsKey(run.first.author()));
+            if (parsed.format() != 0) switches.put(run.first, parsed.format());
             if (parsed.deleted()) {
                 var key = new Anchor(page, records.authors.get(run.first.author()), run.first.counter());
                 require(tombstones.put(key, length) == null);
@@ -142,6 +205,9 @@ final class RemarkableText {
         var anchor = new Anchor(page, SYSTEM_AUTHOR, 0);
         var line = new StringBuilder();
         for (var run : order(runs)) {
+            var change = switches.get(run.first);
+            if (change != null) formats.computeIfAbsent(anchor, key -> new ArrayList<>())
+                    .add(new RemarkableMarkup.Format(line.length(), change));
             if (!run.value.isEmpty() && run.value.charAt(0) != '\n' && !anchor.author().equals(SYSTEM_AUTHOR))
                 fragmented.add(anchor);
             long counter = run.first.counter();
@@ -170,7 +236,7 @@ final class RemarkableText {
         return parseRun(data, remainingCharacters).run();
     }
 
-    private record Parsed(Run<String> run, boolean deleted) {}
+    private record Parsed(Run<String> run, boolean deleted, int format) {}
 
     private static Parsed parseRun(ByteBuffer data, int remainingCharacters) throws IOException {
         var first = id(data, 0x2f);
@@ -179,6 +245,7 @@ final class RemarkableText {
         require(data.get() == 0x54);
         int length = data.getInt(); // Tombstones consume counters but emit no text.
         String text = "";
+        int format = 0;
         boolean deleted = !data.hasRemaining();
         if (!deleted) {
             require(length == 0);
@@ -187,7 +254,7 @@ final class RemarkableText {
             require(bytes <= 4 * remainingCharacters && value.get() == 1);
             if (bytes == 0) {
                 require(value.get() == 0x24);
-                value.getInt(); // Inline formatting also occupies one ID.
+                format = value.getInt(); // Inline formatting also occupies one ID.
                 length = 1;
             } else {
                 text = UTF_8.newDecoder().decode(take(value, bytes)).toString();
@@ -197,6 +264,6 @@ final class RemarkableText {
         }
         require(length > 0 && length <= remainingCharacters && first.counter() <= Long.MAX_VALUE - (length - 1));
         return new Parsed(new Run<>(first, new Item(first.author(), first.counter() + (length - 1)), left, right, text),
-                deleted);
+                deleted, format);
     }
 }

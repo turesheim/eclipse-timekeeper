@@ -56,7 +56,11 @@ final class RemarkableReview {
             var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
             var map = RemarkableSource.bind(note, local, anchors);
             var text = RemarkableText.read(remote);
-            var result = text.patch(note, local, map).orElse(local);
+            var original = base.typed(base.source());
+            var prior = RemarkableText.read(base.notebook());
+            var incoming = text.patch(note, original, base.baseline(), prior).orElse(original);
+            var restored = RemarkableSource.project(note, incoming, text.bind(note, incoming));
+            var result = RemarkableSource.patch(note, local, map, restored).orElse(local);
             text.bind(note, result);
             if (!RemarkableImages.references(note, base.source()).equals(RemarkableImages.references(note, result))) return null;
             return result;

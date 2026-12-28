@@ -1,0 +1,198 @@
+package net.resheim.timekeeper.server;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Pattern;
+
+import org.commonmark.node.Code;
+import org.commonmark.node.Emphasis;
+import org.commonmark.node.Heading;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.ListBlock;
+import org.commonmark.node.ListItem;
+import org.commonmark.node.Node;
+import org.commonmark.node.Paragraph;
+import org.commonmark.node.StrongEmphasis;
+import org.commonmark.node.Text;
+import org.commonmark.parser.IncludeSourceSpans;
+import org.commonmark.parser.Parser;
+
+import net.resheim.timekeeper.server.RemarkableSource.Conflict;
+import net.resheim.timekeeper.server.RemarkableSource.Identity;
+
+/** A reversible view of supported Markdown. The canonical UTF-8 and its native newline anchors stay private. */
+final class RemarkableMarkup {
+    static final int PLAIN = 1, HEADING = 2, SUBHEADING = 3, BULLET = 4, NESTED = 5, OPEN = 6, CHECKED = 7;
+    static final int BOLD = 1, ITALIC = 3;
+    private static final Parser MARKDOWN = Parser.builder()
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build();
+    private static final Pattern TITLE = Pattern.compile("^ {0,3}(#{1,6})[ \\t]+");
+    private static final Pattern ITEM = Pattern.compile("^([ \\t]*)[-*+][ \\t]+(?:\\[([ xX])\\][ \\t]+)?");
+    private static final Pattern HIGHLIGHT = Pattern.compile("(?<![=\\\\])==([^=\\n]+)==(?![=])");
+    // Groups 1–3 are the wiki target and dimensions, 4 the highlight and 5 an escaped punctuation mark.
+    private static final Pattern SPECIAL = Pattern.compile(RemarkableImages.WIKI.pattern() + "|"
+            + HIGHLIGHT.pattern() + "|\\\\(\\p{Punct})", Pattern.CASE_INSENSITIVE);
+
+    private RemarkableMarkup() {}
+
+    /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
+    record Span(int start, int end, int source, int format) {}
+    record Format(int offset, int code) {}
+    record Block(String original, String text, int style, int marker, List<Span> spans) {
+        @Override public String toString() { return "Block[" + style + "]"; }
+
+        static Block literal(String value) {
+            return new Block(value, value, PLAIN, -1, List.of(new Span(0, value.length(), 0, 0)));
+        }
+
+        List<Format> formats() {
+            var result = new ArrayList<Format>();
+            for (var span : spans) if (span.format != 0) {
+                result.add(new Format(span.start, span.format));
+                result.add(new Format(span.end, span.format + 1));
+            }
+            return result;
+        }
+
+        /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
+        String restore(Identity note, String value, int actual) {
+            if (original.equals(text)) return value;
+            String source = original;
+            if (marker >= 0 && actual != style && (actual == OPEN || actual == CHECKED))
+                source = original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
+            else if (style != PLAIN && actual != style)
+                throw new Conflict(note, "changed native paragraph style");
+            if (value.equals(text)) return source;
+            int first = 0, last = text.length(), limit = value.length();
+            while (first < last && first < limit && text.charAt(first) == value.charAt(first)) first++;
+            while (last > first && limit > first && text.charAt(last - 1) == value.charAt(limit - 1)) {
+                last--;
+                limit--;
+            }
+            for (var span : spans) {
+                if (span.source < 0 || first < span.start || last > span.end) continue;
+                int shift = span.source - span.start;
+                return source.substring(0, first + shift) + value.substring(first, limit) + source.substring(last + shift);
+            }
+            throw new Conflict(note, "edit crosses Markdown delimiters");
+        }
+    }
+
+    static List<Block> project(String body) {
+        String[] lines = body.split("\n", -1);
+        // Match the existing attachment parser's bounds and keep oversized documents literal.
+        if (body.length() > 256_000 || lines.length > 8193)
+            return Arrays.stream(lines).map(Block::literal).toList();
+        var layout = new Builder[lines.length];
+        for (int i = 0; i < lines.length; i++) layout[i] = new Builder(lines[i]);
+        var containers = new ArrayDeque<Node>();
+        containers.add(MARKDOWN.parse(body));
+        while (!containers.isEmpty()) {
+            for (var node = containers.removeFirst().getFirstChild(); node != null; node = node.getNext()) {
+                if (node instanceof ListBlock || node instanceof ListItem) containers.addLast(node);
+                if (!(node instanceof Paragraph || node instanceof Heading) || node.getSourceSpans().isEmpty()) continue;
+                var start = node.getSourceSpans().getFirst().getLineIndex();
+                layout[start].prefix(node);
+                for (var child = node.getFirstChild(); child != null; child = child.getNext()) {
+                    if (child.getSourceSpans().size() != 1) continue;
+                    var span = child.getSourceSpans().getFirst();
+                    var line = layout[span.getLineIndex()];
+                    int column = span.getColumnIndex();
+                    line.inline(child, column, column + span.getLength());
+                }
+            }
+        }
+        return Arrays.stream(layout).map(Builder::build).toList();
+    }
+
+    private static final class Builder {
+        final String source;
+        final StringBuilder text = new StringBuilder();
+        final List<Span> spans = new ArrayList<>();
+        int cursor, marker = -1, style = PLAIN;
+
+        Builder(String source) { this.source = source; }
+
+        void prefix(Node node) {
+            if (node instanceof Heading) {
+                var title = TITLE.matcher(source);
+                if (title.find()) {
+                    style = title.group(1).length() == 1 ? HEADING : SUBHEADING;
+                    cursor = title.end();
+                }
+            } else if (node.getParent() instanceof ListItem list && node == list.getFirstChild()) {
+                var item = ITEM.matcher(source);
+                if (!item.find()) return;
+                cursor = item.end();
+                marker = item.start(2);
+                if (marker >= 0) style = source.charAt(marker) == ' ' ? OPEN : CHECKED;
+                else style = list.getParent().getParent() instanceof ListItem ? NESTED : BULLET;
+            }
+        }
+
+        private void append(String value, int offset, int format) {
+            if (value.isEmpty()) return;
+            spans.add(new Span(text.length(), text.length() + value.length(), offset, format));
+            text.append(value);
+        }
+
+        private void replace(int start, int end, String value, int offset, int format) {
+            if (start < cursor || value.isEmpty()) return;
+            append(source.substring(cursor, start), cursor, 0);
+            append(value, offset, format);
+            cursor = end;
+        }
+
+        void inline(Node node, int start, int end) {
+            if (end <= cursor || end > source.length()) return;
+            if (node instanceof Text) {
+                var matches = SPECIAL.matcher(source).region(Math.max(cursor, start), end);
+                while (matches.find()) {
+                    if (matches.group(1) != null) {
+                        String name = matches.group(1);
+                        String caption = name.substring(name.lastIndexOf('/') + 1);
+                        if (matches.start() > cursor && !Character.isWhitespace(source.charAt(matches.start() - 1)))
+                            caption = " (" + caption + ")";
+                        replace(matches.start(), matches.end(), caption, -1, 0);
+                    } else if (matches.group(4) != null) {
+                        replace(matches.start(), matches.end(), matches.group(4), matches.start(4), BOLD);
+                    } else replace(matches.start(), matches.end(), matches.group(5), -1, 0);
+                }
+                return;
+            }
+            if (start < cursor) return;
+            var raw = source.substring(start, end);
+            if (node instanceof Code code) {
+                var label = code.getLiteral();
+                int within = raw.indexOf(label);
+                if (within > 0) replace(start, end, label, start + within, 0);
+                return;
+            }
+            if (!(node.getFirstChild() instanceof Text label) || node.getLastChild() != label) return;
+            String value = label.getLiteral();
+            if (node instanceof Emphasis || node instanceof StrongEmphasis) {
+                int skip = node instanceof Emphasis ? 1 : 2;
+                if (raw.length() == value.length() + 2 * skip && raw.startsWith(value, skip))
+                    replace(start, end, value, start + skip, skip == 1 ? ITALIC : BOLD);
+            } else if (node instanceof Link link) {
+                String address = link.getDestination();
+                if (!(address.startsWith("https://") || address.startsWith("http://"))
+                        || address.chars().anyMatch(Character::isISOControl)) return;
+                String display = address.equals(value) ? value : value + " (" + address + ")";
+                replace(start, end, display, -1, 0);
+            } else if (node instanceof Image && RemarkableImages.IMAGE.matcher(raw).matches()) {
+                replace(start, end, value, -1, 0);
+            }
+        }
+
+        Block build() {
+            if (cursor == 0) return Block.literal(source);
+            append(source.substring(cursor), cursor, 0);
+            if (text.isEmpty()) return Block.literal(source);
+            return new Block(source, text.toString(), style, marker, List.copyOf(spans));
+        }
+    }
+}

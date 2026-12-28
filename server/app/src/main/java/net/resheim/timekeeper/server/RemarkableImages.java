@@ -31,10 +31,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 final class RemarkableImages {
     private static final Parser MARKDOWN = Parser.builder()
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build();
-    private static final Pattern WIKI = Pattern.compile(
+    static final Pattern WIKI = Pattern.compile(
             "(?<!\\\\)!\\[\\[([^\\[\\]|#?\\\\:]{1,1024}\\.png)(?:\\|(\\d{1,4})(?:x(\\d{1,4}))?)?\\]\\]",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern IMAGE = Pattern.compile("!\\[[^\\[\\]]*\\]\\(([^\\s()#?\\\\:]{1,1024}\\.png)\\)", Pattern.CASE_INSENSITIVE);
+    static final Pattern IMAGE = Pattern.compile("!\\[[^\\[\\]]*\\]\\(([^\\s()#?\\\\:]{1,1024}\\.png)\\)", Pattern.CASE_INSENSITIVE);
 
     private RemarkableImages() {}
 
