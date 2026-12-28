@@ -76,10 +76,15 @@ final class RemarkableIllustrations {
 
     static Proposal addFigures(Identity note, RemarkableNotebook book, UUID author, byte[] source,
             List<RemarkableImages.Picture> attachments) throws IOException {
+        return addFigures(note, book, author, source, attachments, List.of());
+    }
+
+    static Proposal addFigures(Identity note, RemarkableNotebook book, UUID author, byte[] source,
+            List<RemarkableImages.Picture> attachments, List<Figure> existing) throws IOException {
         var images = new ArrayList<>(RemarkableDiagram.render(RemarkableSource.literalBody(note, source)));
         require(images.size() + attachments.size() <= 8);
         try {
-            return illustrate(note, book, author, source, images, attachments);
+            return illustrate(note, book, author, source, images, attachments, existing);
         } catch (IOException failure) {
             if (attachments.isEmpty()) throw failure;
             throw new InvalidAttachment(failure);
@@ -87,7 +92,8 @@ final class RemarkableIllustrations {
     }
 
     private static Proposal illustrate(Identity note, RemarkableNotebook book, UUID author, byte[] source,
-            List<RemarkableDiagram.Raster> images, List<RemarkableImages.Picture> attachments) throws IOException {
+            List<RemarkableDiagram.Raster> images, List<RemarkableImages.Picture> attachments,
+            List<Figure> existing) throws IOException {
         var dependencies = new java.util.HashMap<Integer, RemarkableImages.Dependency>();
         for (var attachment : attachments) {
             var image = attachment.raster();
@@ -104,6 +110,7 @@ final class RemarkableIllustrations {
         var content = (ObjectNode) JsonValues.MAPPER.readTree(files.get(doc + ".content"));
         var pages = (ArrayNode) content.at("/cPages/pages");
         var figures = new ArrayList<Figure>();
+        int retained = 0, inserted = 0;
         for (var image : images) {
             var start = baseline.spans().get(image.first()).anchor();
             var end = baseline.spans().get(image.last()).anchor();
@@ -112,10 +119,15 @@ final class RemarkableIllustrations {
                     start.author().toString(), Long.toString(start.counter()));
             UUID asset = ImportLedger.identifier("remarkable-picture", id.toString());
             String name = asset + ".png";
-            int order = pages.size();
+            // Original exports use ba, bb, bc, ... . Allocate a key between existing neighbors (ba < baa < bb)
+            // and fresh timestamps for new pages. Never move a retained page or reuse its property clocks.
+            boolean keep = retained < existing.size() && existing.get(retained).page().equals(id);
+            int ordinal = keep ? ++retained : existing.size() + ++inserted;
+            String key = keep || existing.isEmpty() ? "b" + (char) ('a' + ordinal)
+                    : "b" + (char) ('a' + retained) + (char) ('a' + inserted - 1);
             var manifest = pages.addObject().put("id", id.toString());
-            manifest.putObject("idx").put("timestamp", "1:" + (order * 2 + 2)).put("value", "b" + (char) ('a' + order));
-            manifest.putObject("template").put("timestamp", "1:" + (order * 2 + 3)).put("value", "Blank");
+            manifest.putObject("idx").put("timestamp", "1:" + (ordinal * 2 + 2)).put("value", key);
+            manifest.putObject("template").put("timestamp", "1:" + (ordinal * 2 + 3)).put("value", "Blank");
             var dependency = dependencies.get(image.first());
             byte[] scene = scene(author, asset, name, image.width(), image.height(),
                     dependency == null ? null : dependency.link());
@@ -125,6 +137,7 @@ final class RemarkableIllustrations {
                     hash(source, baseline, image.first(), image.last()), id, asset,
                     JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependency == null ? null : dependency.entry()));
         }
+        require(retained == existing.size());
         content.put("pageCount", pages.size());
         files.put(doc + ".content", JsonValues.MAPPER.writeValueAsBytes(content));
         files.put(doc + ".pagedata", "Blank\n".repeat(pages.size()).getBytes(UTF_8));

@@ -1701,6 +1701,12 @@ class VaultRemarkableWorkerTest {
         assertEquals(first, saved.figures().getFirst().sourceAsset());
         assertEquals(last, saved.figures().getLast().sourceAsset());
         assertEquals(old.figures().getFirst(), saved.figures().getLast());
+        String content = saved.notebook().document() + ".content";
+        var originalPages = MAPPER.readTree(RemarkableReview.bytes(old.notebook().member(content))).at("/cPages/pages");
+        var revisedPages = MAPPER.readTree(RemarkableReview.bytes(saved.notebook().member(content))).at("/cPages/pages");
+        assertEquals(originalPages.get(0), revisedPages.get(0));
+        assertEquals(originalPages.get(1), revisedPages.get(2));
+        assertNotEquals(revisedPages.at("/1/idx/timestamp"), revisedPages.at("/2/idx/timestamp"));
         assertEquals(1, f.service.puts.stream().filter(s -> s.endsWith(".png")).count());
         assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
         var screen = RemarkableText.read(saved.notebook());

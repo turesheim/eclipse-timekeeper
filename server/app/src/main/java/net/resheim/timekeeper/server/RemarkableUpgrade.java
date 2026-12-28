@@ -101,7 +101,7 @@ final class RemarkableUpgrade {
             throw new RemarkableIllustrations.InvalidAttachment(new IOException("Too many picture bytes"));
         var styled = RemarkableTextEdit.typeset(note, plain, source, lease.token());
         if (styled == plain && missing.isEmpty()) return Optional.empty();
-        var next = RemarkableIllustrations.addFigures(note, styled, author, source, pictures);
+        var next = RemarkableIllustrations.addFigures(note, styled, author, source, pictures, retained.figures());
         require(next.figures().containsAll(retained.figures()));
         return Optional.of(new RemarkableUpgrade(lease, remote, next));
     }
