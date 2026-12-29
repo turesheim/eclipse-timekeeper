@@ -144,7 +144,7 @@ public final class DesktopWorkerProbe {
             + "* [ ] Check the route.![[Field kit/Schedule.png|200]]\n* [x] Pack the **blue** bag.\n"
             + "* [ ] Ask _Ada_ about ==weather==.\n\n![Trail route](Trail%20route.drawio.png)\n";
     private static final String TRIP_RETURNED = TRIP.replace("[ ] Check", "[x] Check");
-    private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the compass and the map.");
+    private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
 
     private static void tripFiles() throws IOException {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED);
@@ -164,6 +164,11 @@ public final class DesktopWorkerProbe {
         check(text.style(map.spans().getFirst().anchor()) == RemarkableMarkup.HEADING
                 && text.style(map.spans().get(4).anchor()) == (sent ? RemarkableMarkup.OPEN : RemarkableMarkup.CHECKED)
                 && text.style(map.spans().get(5).anchor()) == RemarkableMarkup.CHECKED, "Missing native task or heading");
+        if (!sent) {
+            check(new String(text.initialSource(note).orElseThrow(), UTF_8).contains("\nTake the compass and the map.\n"),
+                    "Markdown delimiters appeared in native text");
+            check(text.hasInlineStyle(map.spans().get(2).anchor()), "Missing emphasis added in Desktop");
+        }
         check(book.pages().size() == 3, "Expected a typed page and both picture pages");
         var assets = new StringBuilder(book.pages().getFirst().id().toString());
         for (int i = 1; i <= 2; i++) {
@@ -220,7 +225,7 @@ public final class DesktopWorkerProbe {
             String ids = id + "/" + folder + "/" + doc + "/" + checkTrip(book, identity, sent);
             if (!sent) {
                 check(Files.readString(mapping).equals(ids), "A stable identity changed");
-                System.out.println("PASS peer verified the Desktop edit, native checkbox, page IDs and both original PNGs");
+                System.out.println("PASS peer verified new native emphasis, checkbox, page IDs and both original PNGs");
                 return;
             }
             Files.writeString(mapping, ids);

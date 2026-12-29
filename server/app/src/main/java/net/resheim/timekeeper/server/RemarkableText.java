@@ -72,6 +72,19 @@ final class RemarkableText {
 
     int style(Anchor anchor) { return styles.getOrDefault(anchor, RemarkableMarkup.PLAIN); }
 
+    boolean hasInlineStyle(Anchor anchor) { return formats.containsKey(anchor); }
+
+    /** An initially plain Dagsverk note can acquire its first heading, task or emphasis on a later save. */
+    List<RemarkableMarkup.Block> forEdit(Identity note, List<Line> source, boolean createdHere) {
+        var mapped = formatting(note, source);
+        if (!mapped.isEmpty() || !createdHere || !formats.isEmpty() || styles.isEmpty()
+                || styles.values().stream().anyMatch(style -> style != RemarkableMarkup.PLAIN))
+            return mapped;
+        var blocks = RemarkableMarkup.project(source.stream().map(Line::text).collect(Collectors.joining("\n")));
+        // Leave pre-existing literal Markdown in a native edit alone.
+        return blocks.stream().allMatch(block -> block.original().equals(block.text())) ? blocks : mapped;
+    }
+
     /** Empty means a literal notebook, including older Dagsverk exports and imported native material. */
     List<RemarkableMarkup.Block> formatting(Identity note, List<Line> source) {
         if (source.equals(lines)) return List.of();

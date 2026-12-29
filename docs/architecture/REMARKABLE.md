@@ -376,6 +376,16 @@ native formatting records remain in the scene. A local checklist update
 advances the modified property timestamps without replacing unrelated
 properties or image members.
 
+A confirmed create records the notebook's origin in the private worker
+state. When the entire notebook still consists of plain paragraphs, this
+allows a later save to introduce a heading, checkbox or inline emphasis.
+Literal imports and unrecognized properties stay outside this conversion.
+For an emphasis-only change, the writer inserts formatting switches
+between the original glyph IDs. When inserting paragraphs, each switch
+consumes one native ID but adds no visible character. An existing final
+newline stays attached to the first paragraph typed there. Changing the
+kind or order of existing switches requires review.
+
 ### Proposed native graphic pages
 
 The [offline graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages)

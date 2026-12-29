@@ -97,6 +97,10 @@ A supported edit keeps the original list marker, line endings and private
 frontmatter in Dagsverk. Keep a copy of the Markdown if you export the
 notebook separately.
 
+When you sync an ordinary paragraph first, you can turn it into a task
+or add emphasis later. This also works for new tasks appended to a
+formatted note. An imported plain notebook keeps its literal text.
+
 Simple bold and italic spans use native formatting. Highlights such as
 `==important==` appear in bold. Web links show their addresses as text.
 Inline code is readable without the backticks. Fenced examples, unsupported

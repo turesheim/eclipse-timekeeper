@@ -561,7 +561,7 @@ def main():
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
             captures.extend(['automatic-original.png', 'automatic-selection.png', 'automatic-synced.png', 'automatic-returned.png',
-                             'restored-drawing.png', 'restored-connection.png',
+                             'automatic-updated.png', 'restored-drawing.png', 'restored-connection.png',
                              'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
                              'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
         if args.evidence:

@@ -101,6 +101,63 @@ class RemarkableMarkupTest {
         }
     }
 
+    @Test void addingInlineFormattingToAPlainParagraphKeepsItsAnchorAndSubsequentWordEdits() throws Exception {
+        var original = HEADER + "# Plans\r\nPack the blue bag.\r\n";
+        var revised = original.replace("blue", "**blue**");
+        var book = book(original);
+        var baseline = RemarkableText.read(book).bind(note, original.getBytes(UTF_8));
+        var styled = edit(book, original, revised);
+        assertEquals(visible(book), visible(styled));
+        var source = revised.getBytes(UTF_8);
+        var text = RemarkableText.read(styled);
+        var mapped = text.bind(note, source);
+        assertEquals(baseline.spans().get(1).anchor(), mapped.spans().get(1).anchor());
+        var changed = revised.replace("blue", "grønn");
+        var peer = edit(styled, revised, changed);
+        assertArrayEquals(changed.getBytes(UTF_8),
+                RemarkableText.read(peer).patch(note, source, mapped, text).orElseThrow());
+    }
+
+    @Test void insertedStyledTasksKeepSeparateParagraphIdsAfterEmojiAndInlineSwitches() throws Exception {
+        var original = "# Plans\nMeet at 10";
+        var revised = original + "\n* [ ] Pack the **blue** bag 🎒\n* [ ] Ask _Ada_ about ==weather==";
+        var added = edit(book(original), original, revised);
+        assertEquals("Plans\nMeet at 10\nPack the blue bag 🎒\nAsk Ada about weather", visible(added));
+        var text = RemarkableText.read(added);
+        var source = revised.getBytes(UTF_8);
+        var mapped = text.bind(note, source);
+        var done = revised.replace("[ ] Ask", "[x] Ask");
+        var checked = RemarkableText.read(edit(added, revised, done));
+        assertEquals(RemarkableMarkup.OPEN, checked.style(mapped.spans().get(2).anchor()));
+        assertEquals(RemarkableMarkup.CHECKED, checked.style(mapped.spans().get(3).anchor()));
+        assertArrayEquals(done.getBytes(UTF_8), checked.patch(note, source, mapped, text).orElseThrow());
+    }
+
+    @Test void typingAtTheFinalNewlineKeepsThatAnchorBeforeTheNewStyledParagraphs() throws Exception {
+        var original = "# Plans\n";
+        var revised = original + "* [ ] Visit ==Ålesund== 🐦\n* [x] Take the **boat**\n";
+        var book = book(original);
+        var last = RemarkableText.read(book).bind(note, original.getBytes(UTF_8)).spans().getLast().anchor();
+        var updated = edit(book, original, revised);
+        assertEquals("Plans\nVisit Ålesund 🐦\nTake the boat\n", visible(updated));
+        var text = RemarkableText.read(updated);
+        var mapped = text.bind(note, revised.getBytes(UTF_8));
+        assertEquals(last, mapped.spans().get(1).anchor());
+        assertEquals(RemarkableMarkup.OPEN, text.style(last));
+        assertEquals(RemarkableMarkup.CHECKED, text.style(mapped.spans().get(2).anchor()));
+        assertEquals(RemarkableMarkup.PLAIN, text.style(mapped.spans().getLast().anchor()));
+    }
+
+    @Test void anUnattributedPlainNotebookKeepsLiteralSourceAndExistingStylesCannotBeReplaced() throws Exception {
+        var original = "Pack the bag";
+        var nativeCopy = RemarkableNewNotebook.create(note, page, author, folder, "Plans", 1, original.getBytes(UTF_8));
+        var revised = "* [ ] Pack the **bag**";
+        assertEquals(revised, visible(edit(nativeCopy, original, revised)));
+        var styled = book(revised);
+        assertThrows(RemarkableSource.Conflict.class, () -> edit(styled, revised, revised.replace("**", "_")));
+        assertEquals(original, visible(styled));
+    }
+
     @Test void newTaskAfterNativeTextUsesItsOwnNewlineAndRemainsEditable() throws Exception {
         var source = "# Plans\n* [ ] Boat";
         var revised = source + "\n* [ ] Train";

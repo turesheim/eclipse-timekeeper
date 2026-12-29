@@ -36,7 +36,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
 
     record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location, Location sentLocation,
             String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged,
-            RemarkableMove.Cursor moveCursor, UUID originalBase) {
+            RemarkableMove.Cursor moveCursor, UUID originalBase, boolean createdHere) {
         @Override public String toString() { return "Known[]"; }
         boolean current(Item item, String remoteRevision, Place requested) {
             return originalBase == null && !pending && !imageChanged && problem == null && revision != null
@@ -89,7 +89,8 @@ record RemarkableInventory(String owner, String account, String collection, Stri
                     row.hasNonNull("receipt"), location, sent, row.path("problem").textValue(), row.path("problemTag").textValue(),
                     row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed,
                     row.hasNonNull("moveCursor") ? MAPPER.convertValue(row.get("moveCursor"), RemarkableMove.Cursor.class) : null,
-                    row.hasNonNull("base") && !row.has("presentationVersion") ? uuid(row.get("base")) : null));
+                    row.hasNonNull("base") && !row.has("presentationVersion") ? uuid(row.get("base")) : null,
+                    row.path("createdHere").asBoolean()));
         });
         var items = scope.plan();
         var detached = new HashSet<>(mappings.keySet());
