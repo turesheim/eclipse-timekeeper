@@ -10,7 +10,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -22,29 +21,32 @@ import org.commonmark.node.Paragraph;
 import org.commonmark.parser.IncludeSourceSpans;
 import org.commonmark.parser.Parser;
 
-/** A small literal table and Mermaid chain renderer. Unsupported syntax stays editable as text. No URI or HTML input. */
+/** Source ranges stay attached to the exact Markdown block, even when two diagrams render identically. */
 final class RemarkableDiagram {
     private RemarkableDiagram() {}
-    enum Kind { TABLE, FLOWCHART, ATTACHMENT }
+    enum Kind {
+        TABLE, FLOWCHART, ATTACHMENT, PLANTUML;
+
+        boolean diagram() { return this == FLOWCHART || this == PLANTUML; }
+    }
     record Raster(Kind kind, int first, int last, byte[] png, int width, int height) {
         @Override public String toString() { return "Raster[" + kind + "]"; }
     }
 
     private static final Parser PARSER = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
     private static final Pattern RULE = Pattern.compile(":?-{3,}:?");
-    private static final Pattern NODE = Pattern.compile("([A-Za-z][A-Za-z0-9_]{0,31})(?:\\[([\\p{L}\\p{N} _.,!?+-]{1,64})\\])?");
     private static final Color INK = new Color(0x182d37), FILL = new Color(0xe5eff3);
     private static final Font BODY = new Font(Font.SANS_SERIF, Font.PLAIN, 28);
     private static final Font STRONG = BODY.deriveFont(Font.BOLD);
 
-    record Block(Kind kind, int first, int last, String flow) {
+    record Block(Kind kind, int first, int last, String body) {
         @Override public String toString() { return "Block[" + kind + "]"; }
     }
 
     /** Check the extent and Markdown context of an existing block without repainting it or requiring fonts. */
     static List<Block> blocks(String markdown) {
         if (markdown.length() > 256_000 || markdown.chars().filter(c -> c == '\n').count() > 8192
-                || !markdown.contains("|") && !markdown.contains("mermaid")) return List.of();
+                || !markdown.contains("|") && !markdown.contains("mermaid") && !markdown.contains("plantuml")) return List.of();
         var lines = markdown.split("\n", -1);
         var result = new ArrayList<Block>();
         var document = PARSER.parse(markdown);
@@ -55,9 +57,14 @@ final class RemarkableDiagram {
             if (last - first > 24) continue;
             if (block instanceof Paragraph && first < last && lines[first].stripLeading().startsWith("|")) {
                 result.add(new Block(Kind.TABLE, first, last, null));
-            } else if (block instanceof FencedCodeBlock fence && "mermaid".equals(fence.getInfo())
-                    && fence.getClosingFenceLength() != null && fence.getLiteral().length() <= 1024) {
-                result.add(new Block(Kind.FLOWCHART, first, last, fence.getLiteral().strip()));
+            } else if (block instanceof FencedCodeBlock fence && fence.getClosingFenceLength() != null
+                    && fence.getLiteral().length() <= 4096) {
+                Kind kind = switch (fence.getInfo()) {
+                    case "mermaid" -> Kind.FLOWCHART;
+                    case "plantuml" -> Kind.PLANTUML;
+                    default -> null;
+                };
+                if (kind != null) result.add(new Block(kind, first, last, fence.getLiteral().strip()));
             }
         }
         return List.copyOf(result);
@@ -69,9 +76,10 @@ final class RemarkableDiagram {
         var lines = markdown.split("\n", -1);
         var result = new ArrayList<Raster>();
         int remaining = 8_000_000;
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(8).toNanos();
         for (var block : blocks) {
             var image = block.kind == Kind.TABLE ? table(block.first, block.last, lines)
-                    : flow(block.first, block.last, block.flow);
+                    : RemarkableDrawing.render(block, deadline);
             if (image != null) {
                 if (result.size() == 8 || (remaining -= image.width * image.height) < 0)
                     throw new IOException("Generated graphics exceed the notebook limit");
@@ -81,9 +89,9 @@ final class RemarkableDiagram {
         return List.copyOf(result);
     }
 
-    private interface Painter { void draw(Graphics2D canvas); }
+    interface Painter { void draw(Graphics2D canvas); }
 
-    private static Raster paint(Kind kind, int first, int last, int width, int height, Painter painter) throws IOException {
+    static Raster paint(Kind kind, int first, int last, int width, int height, Painter painter) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         var canvas = image.createGraphics();
         try {
@@ -100,10 +108,11 @@ final class RemarkableDiagram {
         try (var output = new MemoryCacheImageOutputStream(png)) {
             if (!ImageIO.write(image, "png", output)) throw new IOException("PNG encoder unavailable");
         }
+        if (png.size() > 4_000_000) throw new IOException("Generated graphic is too large");
         return new Raster(kind, first, last, png.toByteArray(), width, height);
     }
 
-    private static int measure(Font font, String value) throws IOException {
+    static int measure(Font font, String value) throws IOException {
         try {
             if (font.canDisplayUpTo(value) >= 0) return -1;
             var metrics = new java.awt.font.FontRenderContext(null, true, false);
@@ -152,51 +161,6 @@ final class RemarkableDiagram {
                     int inset = rules[column].endsWith(":") ? (rules[column].startsWith(":") ? gap / 2 : gap - 20) : 20;
                     canvas.drawString(value, x + inset, y + 41);
                     x += widths[column];
-                }
-            }
-        });
-    }
-
-    private static Raster flow(int first, int last, String body) throws IOException {
-        var lines = body.split("\n", -1);
-        if (lines.length != 2 || !lines[0].strip().matches("(flowchart|graph) +(TD|TB|LR)")) return null;
-        boolean horizontal = lines[0].strip().endsWith("LR");
-        var ids = new HashSet<String>();
-        var labels = new ArrayList<String>();
-        int longest = 0;
-        for (String node : lines[1].split("-->", -1)) {
-            var match = NODE.matcher(node.strip());
-            if (labels.size() == 8 || !match.matches() || !ids.add(match.group(1))) return null;
-            String title = match.group(2) == null ? match.group(1) : match.group(2).strip();
-            int width = measure(STRONG, title);
-            if (title.isEmpty() || width < 0) return null;
-            longest = Math.max(longest, width);
-            labels.add(title);
-        }
-        if (labels.size() < 2) return null;
-        int box = Math.max(150, longest + 60);
-        int width = horizontal ? (box + 84) * labels.size() - 84 : box;
-        if (width > 1400) return null;
-        return paint(Kind.FLOWCHART, first, last, width + 8, horizontal ? 92 : 168 * labels.size() - 76, canvas -> {
-            canvas.setFont(STRONG);
-            canvas.setStroke(new BasicStroke(4));
-            for (int index = 0; index < labels.size(); index++) {
-                int x = 4 + (horizontal ? index * (box + 84) : 0), y = 4 + (horizontal ? 0 : index * 168);
-                canvas.setColor(FILL);
-                canvas.fillRoundRect(x, y, box, 84, 20, 20);
-                canvas.setColor(INK);
-                canvas.drawRoundRect(x, y, box, 84, 20, 20);
-                String label = labels.get(index);
-                canvas.drawString(label, x + (box - canvas.getFontMetrics().stringWidth(label)) / 2, y + 52);
-                if (index == 0) continue;
-                var arrow = (Graphics2D) canvas.create();
-                try {
-                    arrow.translate(horizontal ? x - 4 : x + box / 2, horizontal ? y + 42 : y - 4);
-                    if (!horizontal) arrow.rotate(Math.PI / 2);
-                    arrow.drawLine(-78, 0, -10, 0);
-                    arrow.fillPolygon(new int[]{0, -20, -20}, new int[]{0, -11, 11}, 3);
-                } finally {
-                    arrow.dispose();
                 }
             }
         });

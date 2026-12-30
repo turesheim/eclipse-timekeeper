@@ -434,6 +434,84 @@ class RemarkableIllustrationsTest {
         assertThrows(IOException.class, () -> RemarkableImages.references(note, preview.getBytes(UTF_8)));
     }
 
+
+    private static final String PLANT = "```plantuml\r\n@startuml\r\nAlice -> Bob: Hei\r\nBob --> Alice: Ja\r\n@enduml\r\n```";
+    private static final String BRANCH = "```mermaid\r\nflowchart LR\r\nA[\"Vest\"] --> B[Hei]\r\nA -.-> C[Øst]\r\n```";
+
+    @Test void aLegacyFlowchartWithoutARendererTagUsesTheSavedRaster() throws Exception {
+        var source = DIAGRAM.getBytes(UTF_8);
+        var original = propose(source);
+        var mapper = JsonValues.MAPPER;
+        ObjectNode saved = mapper.valueToTree(original.figures().getFirst());
+        saved.remove("renderer");
+        var prior = mapper.treeToValue(saved, RemarkableIllustrations.Figure.class);
+        var accepted = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, List.of(prior)).open();
+        assertEquals(List.of(prior), accepted.figures());
+        assertEquals(original.notebook().original(), accepted.notebook().original());
+        saved.put("renderer", "unrecognized");
+        var modified = mapper.treeToValue(saved, RemarkableIllustrations.Figure.class);
+        assertThrows(IOException.class, () -> RemarkableCopy.prepare(note, source, original.notebook(),
+                RemarkablePanels.EMPTY, List.of(modified)));
+    }
+
+    @Test void aLaterIdenticalDiagramCanChangeWithoutReassigningTheFirstDrawing() throws Exception {
+        for (String block : List.of(PLANT, BRANCH)) {
+            String prefix = "\ufeff---\r\ntitle: Reiser\r\n---\r\n" + block + "\r\n\r\n# Neste\r\n\r\n";
+            var original = (prefix + block + "\r\n").getBytes(UTF_8);
+            var result = propose(original);
+            assertEquals(2, result.figures().size());
+            var first = result.figures().getFirst();
+            var second = result.figures().getLast();
+            assertEquals(RemarkableDrawing.VERSION, second.renderer());
+            assertNotEquals(first.start(), second.start());
+            assertNotEquals(first.asset(), second.asset());
+            assertNotEquals(first.page(), second.page());
+            assertEquals(first.imageHash(), second.imageHash());
+            assertEquals(JournalMarkdown.hash(block.getBytes(UTF_8)), second.sourceHash());
+            var book = result.notebook();
+            var base = RemarkableCopy.prepare(note, original, book, RemarkablePanels.EMPTY, result.figures()).open();
+            assertTrue(RemarkableText.read(book).patch(note, original, base.baseline()).isEmpty());
+            var edit = (prefix + block.replace("Hei", "Tog") + "\r\n").getBytes(UTF_8);
+            var merged = RemarkableMerge.compare(note, base, edit, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+            assertEquals(RemarkableMerge.Issue.NONE, merged.issue());
+            var next = merged.graphics().proposal();
+            assertEquals(first, next.figures().getFirst());
+            var changed = next.figures().getLast();
+            assertNotEquals(second.imageHash(), changed.imageHash());
+            assertEquals(second.sceneHash(), changed.sceneHash());
+            assertEquals(second.asset(), changed.asset());
+            assertEquals(book.pages(), next.notebook().pages());
+            var accepted = RemarkableCopy.prepare(note, edit, next.notebook(), RemarkablePanels.EMPTY, next.figures()).open();
+            var repeated = RemarkableMerge.compare(note, accepted, edit, next.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+            assertEquals(RemarkableMerge.Issue.NONE, repeated.issue());
+            assertNull(repeated.cloudEdit());
+            assertNull(repeated.localEdit());
+            var marked = RemarkableNotebookTest.annotate(book, second.page());
+            var blocked = RemarkableMerge.compare(note, base, edit, marked, UUID.randomUUID(),
+                    RemarkablePanels.render(marked, result.figures()));
+            assertEquals(RemarkableMerge.Issue.LAYOUT, blocked.issue());
+            assertNull(blocked.cloudEdit());
+            assertNull(blocked.localEdit());
+        }
+    }
+
+    @Test void unsupportedDiagramEditsCannotReplaceTheOnlyGoodRendering() throws Exception {
+        var source = PLANT.getBytes(UTF_8);
+        var original = propose(source);
+        assertEquals(1, original.figures().size());
+        var copy = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
+        for (String line : List.of("!include /private.puml", "!includeurl https://example.invalid/graph",
+                "Alice -> Bob: <img:secret>", "Alice ->", "skinparam shadowing false")) {
+            var edit = PLANT.replace("Alice -> Bob: Hei", line).getBytes(UTF_8);
+            assertTrue(propose(edit).figures().isEmpty());
+            var merged = RemarkableMerge.compare(note, copy, edit, original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+            assertEquals(RemarkableMerge.Issue.LAYOUT, merged.issue());
+            assertNull(merged.cloudEdit());
+            assertArrayEquals(source, copy.source());
+            assertEquals(original.notebook().original(), copy.notebook().original());
+        }
+    }
+
     @Test void limitsTheSupportedGrammarAndDoesNotInterpretCodeAsTablesOrLinksAsInstructions() throws Exception {
         for (String literal : List.of("```text\n" + TABLE + "\n```", TABLE.replace("---:", "---: | ---"),
                 "```mermaid\nflowchart TD\nA --> B\nclick A \"https://example.invalid/\"\n```",
