@@ -10,11 +10,8 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import net.resheim.eclipse.timekeeper.service.Commands.CreateProject;
 
-@QuarkusTest @TestProfile(ImportCatalogTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class ImportCatalogTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides() {return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:import_catalog_tests");}
-    }
     @Inject ServerStore store;
     private ObjectNode mapping(String key,String type,String name,String parent) {
         var value=object().put("key",hash(key)).put("resourceType",type).put("action","CREATE").put("name",name).put("color","#6750a4");

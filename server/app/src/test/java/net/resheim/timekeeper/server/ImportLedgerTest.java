@@ -10,11 +10,8 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import net.resheim.eclipse.timekeeper.service.Commands.CreateProject;
 
-@QuarkusTest @TestProfile(ImportLedgerTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class ImportLedgerTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides() {return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:import_ledger_tests");}
-    }
     @Inject ServerStore store;
     private com.fasterxml.jackson.databind.node.ObjectNode create(ImportLedger ledger) {
         return ledger.create("Reviewed export",hash("selected source"),"Europe/Oslo",hash("file"),hash("reviewed mappings"));

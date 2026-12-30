@@ -10,11 +10,8 @@ import org.junit.jupiter.api.Test;
 import net.resheim.eclipse.timekeeper.domain.*;
 import net.resheim.eclipse.timekeeper.service.Commands.*;
 
-@QuarkusTest @TestProfile(ImportProvenanceTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class ImportProvenanceTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides() {return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:import_provenance_tests");}
-    }
     @Inject ServerStore store;
     @Test void zoneResegmentationKeepsAllDailyPartsAndLaterEditsRemainVisibleToUndo() {
         String owner="import-lineage-"+UUID.randomUUID();var ledger=new ImportLedger(store);var provenance=new ImportProvenance(store);

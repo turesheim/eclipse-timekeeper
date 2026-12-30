@@ -91,6 +91,15 @@ independent sign-in service stays outside this build. Use the ordinary
 server command above for shared code or changes to persistence, credentials
 or transport. See [CI selection](../operations/CI.md) for automatic coverage.
 
+Most Quarkus tests use in-memory H2. A different test profile starts another
+server even when only the database name changes. Import and task connection
+tests share [OwnerScopedTestProfile](../../server/app/src/test/java/net/resheim/timekeeper/server/OwnerScopedTestProfile.java).
+Each case creates fresh owner IDs and checks only their data. Keep a separate
+profile for fixed accounts, instance-wide state or different startup settings.
+The H2 schema session test uses a file to check that the database survives a
+closed connection. The [container workflow](../../.github/workflows/server-containers.yml)
+also checks PostgreSQL 18 for Compose and PostgreSQL 17 for Synology.
+
 On Windows, activate the environment with
 `..\timekeeper-venv\Scripts\Activate.ps1` in PowerShell and use `mvnw.cmd`
 instead of `./mvnw`. With the environment active, use `python` if `python3` is
