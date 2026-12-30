@@ -85,6 +85,16 @@ a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
 
+### Find images on the tablet
+
+When you first sync a note, each linked PNG gets a page after the typed
+text. Turn the page to see the images in source order. You can place an
+image after a checklist item, for example `* [ ] Check ![[Plan.png|200]]`.
+The width limits the displayed size. A link like
+`![Layout](Office%20plan.drawio.png)` keeps the original PNG, including
+the editable draw.io data. Use one image per line and up to eight images
+and generated graphics in total. Dagsverk does not fetch external URLs.
+
 During a sync, a directly selected note can move to the top of
 the Dagsverk folder when you exclude its previous folder. Check the old
 location first if another device has changed it.

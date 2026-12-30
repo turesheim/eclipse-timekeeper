@@ -353,7 +353,7 @@ class RemarkableIllustrationsTest {
         assertNull(resized.cloudEdit());
     }
 
-    @Test void onlyStandaloneLocalPngsBecomeDependenciesAndTheirOrderMatchesTheSource() throws Exception {
+    @Test void localPngsAndGeneratedGraphicsKeepTheirSourceOrder() throws Exception {
         String body = "![Photo](../images/City%20hall.png)\n\n" + TABLE + "\n\n![[Street.PNG]]";
         var source = body.getBytes(UTF_8);
         var links = RemarkableImages.references(note, source);
@@ -376,10 +376,32 @@ class RemarkableIllustrationsTest {
                 source, pictures));
     }
 
+    @Test void anUnsizedImageStillMatchesItsPersistedDependencyBeforeSizeSupport() throws Exception {
+        var old = JsonValues.MAPPER.readTree("{\"line\":2,\"wiki\":true,\"reference\":\"Photo.png\"}");
+        var link = JsonValues.MAPPER.treeToValue(old, RemarkableImages.Link.class);
+        assertEquals(old, JsonValues.MAPPER.valueToTree(link));
+        assertEquals(link, RemarkableImages.references(note, "Photo\n\n![[Photo.png]]".getBytes(UTF_8)).getFirst());
+    }
+
+    @Test void checklistImagesAndInlineEmbedsUseTheAuthoredLineAndASeparateSizeHint() throws Exception {
+        var body = "* [x] Check ![[Studio/Photo 01.png|200]]\r\n"
+                + "* [ ] ![Plan](Workspace%20layout.drawio.png)\r\n\r\n"
+                + "Read ![[Map.png|380x150]] after lunch.\n\n![inline](image.png) with prose";
+        var source = body.getBytes(UTF_8);
+        assertEquals(List.of(new RemarkableImages.Link(0, true, "Studio/Photo 01.png", 200, null),
+                new RemarkableImages.Link(1, false, "Workspace%20layout.drawio.png"),
+                new RemarkableImages.Link(3, true, "Map.png", 380, 150),
+                new RemarkableImages.Link(5, false, "image.png")), RemarkableImages.references(note, source));
+        assertThrows(IOException.class, () -> RemarkableImages.references(note,
+                "![[one.png]] ![two](two.png)".getBytes(UTF_8)));
+    }
+
     @Test void noEmbeddedInstructionsInCodeFrontMatterOrExternalAddresses() throws Exception {
         for (String literal : List.of("    ![[hidden.png]]", "~~~\n![[hidden.png]]\n~~~",
                 "![photo](https://example.invalid/secret.png)", "![](//server/image.png)", "![[/etc/config.png]]",
-                "![inline](image.png) with prose", "- ![[file.png]]", "![bad](file:///bad.png)",
+                "* [ ] `![[private.png|200]]`", "- \\![[file.png]]", "![bad](file:///bad.png)",
+                "Go [![[private.png|120]]](https://example.invalid)", "<!-- ![[hidden.png]] -->",
+                "> * [ ] ![[secret.png|200]]", "* [x] ![[https://example.invalid/a.png|20]]",
                 "---\n![[header.png]]\n---\ntext", "![[file.png|caption]]", "![link](photo.png?account=test)",
                 "![icon](blob:secret.png)", "> ![[private.png]]", "![icon](data:image/png;base64,AAA)")) {
             assertTrue(RemarkableImages.references(note, literal.getBytes(UTF_8)).isEmpty(), literal);

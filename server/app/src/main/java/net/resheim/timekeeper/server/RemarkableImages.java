@@ -5,30 +5,47 @@ import static net.resheim.timekeeper.server.VaultCollection.path;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.commonmark.node.Image;
+import org.commonmark.node.ListBlock;
+import org.commonmark.node.ListItem;
+import org.commonmark.node.Node;
 import org.commonmark.node.Paragraph;
+import org.commonmark.node.Text;
 import org.commonmark.parser.IncludeSourceSpans;
 import org.commonmark.parser.Parser;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Follow only locally established PNG dependencies. Incoming Markdown can never request a local attachment. */
 final class RemarkableImages {
-    private static final Parser MARKDOWN = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
-    private static final Pattern WIKI = Pattern.compile("!\\[\\[([^\\[\\]|#?\\\\:]{1,1024}\\.png)\\]\\]", Pattern.CASE_INSENSITIVE);
+    private static final Parser MARKDOWN = Parser.builder()
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build();
+    private static final Pattern WIKI = Pattern.compile(
+            "(?<!\\\\)!\\[\\[([^\\[\\]|#?\\\\:]{1,1024}\\.png)(?:\\|(\\d{1,4})(?:x(\\d{1,4}))?)?\\]\\]",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern IMAGE = Pattern.compile("!\\[[^\\[\\]]*\\]\\(([^\\s()#?\\\\:]{1,1024}\\.png)\\)", Pattern.CASE_INSENSITIVE);
 
     private RemarkableImages() {}
 
-    record Link(int line, boolean wiki, String reference) {
-        boolean sameTarget(Link other) { return wiki == other.wiki && reference.equals(other.reference); }
+    // Unsized links retain their original private JSON shape for validating previously mapped PNGs.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Link(int line, boolean wiki, String reference, Integer width, Integer height) {
+        Link(int line, boolean wiki, String reference) { this(line, wiki, reference, null, null); }
+        boolean sameTarget(Link other) {
+            return wiki == other.wiki && reference.equals(other.reference)
+                    && java.util.Objects.equals(width, other.width) && java.util.Objects.equals(height, other.height);
+        }
         @Override public String toString() { return "Link[" + line + "]"; }
     }
     record Dependency(UUID entry, String hash, Link link) {
@@ -51,29 +68,46 @@ final class RemarkableImages {
         var body = RemarkableSource.literalBody(note, source);
         if (!body.contains("![") || body.length() > 256_000 || body.chars().filter(c -> c == '\n').count() > 8192)
             return List.of();
-        var lines = body.split("\n", -1);
         var links = new ArrayList<Link>();
-        var doc = MARKDOWN.parse(body);
-        for (var node = doc.getFirstChild(); node != null; node = node.getNext()) {
-            if (!(node instanceof Paragraph) || node.getSourceSpans().size() != 1
-                    || node.getFirstChild() != node.getLastChild()) continue;
-            for (var span : node.getSourceSpans()) {
-                var index = span.getLineIndex();
-                var line = lines[index].strip();
-                var match = WIKI.matcher(line);
-                boolean wiki = match.matches();
-                if (!wiki && !(match = IMAGE.matcher(line)).matches()) continue;
-                if (wiki ? !(node.getFirstChild() instanceof org.commonmark.node.Text)
-                        : !(node.getFirstChild() instanceof org.commonmark.node.Image)) continue;
-                var ref = match.group(1);
-                if (ref.startsWith("/") || ref.chars().anyMatch(Character::isISOControl)) continue;
-                if (ref.matches("(?i)(?:.*/)?remarkable-[0-9a-f]{64}\\.png"))
-                    throw new IOException("Derived preview requires its original mapping");
-                if (links.size() == 8) throw new IOException("Too many attachment references");
-                links.add(new Link(index, wiki, ref));
+        var containers = new ArrayDeque<Node>();
+        containers.add(MARKDOWN.parse(body));
+        while (!containers.isEmpty()) {
+            for (var block = containers.removeFirst().getFirstChild(); block != null; block = block.getNext()) {
+                if (block instanceof ListBlock || block instanceof ListItem) containers.addLast(block);
+                if (block instanceof Paragraph) collect(body, block, links);
             }
         }
+        links.sort(Comparator.comparingInt(Link::line));
+        for (int i = 1; i < links.size(); i++)
+            if (links.get(i - 1).line == links.get(i).line) throw new IOException("Ambiguous image anchor");
         return List.copyOf(links);
+    }
+
+    /** A code span, link, HTML attribute or quote must never authorize reading a local attachment. */
+    private static void collect(String body, Node paragraph, List<Link> links) throws IOException {
+        for (var child = paragraph.getFirstChild(); child != null; child = child.getNext()) {
+            boolean wiki = child instanceof Text;
+            if (!wiki && (!(child instanceof Image) || child.getSourceSpans().size() != 1)) continue;
+            for (var span : child.getSourceSpans()) {
+                int start = span.getInputIndex();
+                String raw = body.substring(start, start + span.getLength());
+                var match = (wiki ? WIKI : IMAGE).matcher(raw);
+                while (match.find()) {
+                    if (!wiki && (match.start() != 0 || match.end() != raw.length())) continue;
+                    String ref = match.group(1);
+                    if (ref.startsWith("/") || ref.chars().anyMatch(Character::isISOControl)) continue;
+                    if (ref.matches("(?i)(?:.*/)?remarkable-[0-9a-f]{64}\\.png"))
+                        throw new IOException("Derived preview requires its original mapping");
+                    if (links.size() == 8) throw new IOException("Too many attachment references");
+                    links.add(new Link(span.getLineIndex(), wiki, ref,
+                            wiki ? dimension(match.group(2)) : null, wiki ? dimension(match.group(3)) : null));
+                }
+            }
+        }
+    }
+
+    private static Integer dimension(String value) {
+        return value == null ? null : Math.max(1, Math.min(2000, Integer.parseInt(value)));
     }
 
     private static VaultPath relative(VaultPath parent, String reference) {
