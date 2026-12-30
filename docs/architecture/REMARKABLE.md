@@ -349,6 +349,14 @@ take their own scalar IDs, including the reset after each span. Highlighted
 words use bold. HTTP links show their address. Local picture links become
 captions on the text page.
 
+Long notes keep all their text on one scrolling page. Each new run of
+characters or formatting switch follows the last scalar already written
+and has an open right boundary. A later insertion references the two
+existing neighbours of its gap. Splitting an old run retains its original
+insertion history, including deleted IDs. A dependency on a future
+character can leave just the end of the page visible in reMarkable even
+though sorting the final sequence recovers every word.
+
 On the first pass over a previously accepted note without a presentation
 version, the worker checks whether it is still the original Dagsverk
 publication. The saved operation ID must reproduce the original author,

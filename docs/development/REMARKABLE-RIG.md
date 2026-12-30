@@ -256,6 +256,13 @@ becoming checked, ordinary bold, highlighted and italic words, a link
 and two original PNGs. The checkmark must leave all paragraph anchors
 and every other archive member unchanged.
 
+The same reader checks `trail.rmdoc` against `trail.md`. It follows a
+single scrolling text page through 13 sections with open and checked
+tasks, bold and italic text. A reference to an item created later by
+the same author fails the check even if the reader can still recover
+every paragraph. Use the [device check](REMARKABLE-DEVICE.md) to verify
+that **START**, **Trail 07** and **FINISH** are all visible after reopening.
+
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
 

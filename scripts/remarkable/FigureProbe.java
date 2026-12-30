@@ -30,6 +30,7 @@ public final class FigureProbe {
         }
 
         checklist(directory);
+        trail(directory);
         String title = "Field notes";
         record Edit(String stem, String title) {}
         for (var edit : java.util.List.of(new Edit("first-edit", "Field plans"), new Edit("second-edit", "Field tests"))) {
@@ -57,6 +58,33 @@ public final class FigureProbe {
                 || !removed.graphics().proposal().figures().equals(proposal.figures()))
             throw new IllegalStateException("Paragraph removal lost the original mapping");
         Files.write(directory.resolve("removed.rmdoc"), RemarkableReview.bytes(removed.cloudEdit().original()), CREATE_NEW);
+    }
+
+    /** Keep this long note on a single scrollable page, with native formatting near both ends. */
+    private static void trail(Path directory) throws Exception {
+        var body = new StringBuilder("# START - North trail\n\nFollow the creek to the forest.\n\n");
+        for (int i = 1; i <= 13; i++) {
+            String day = i < 10 ? "0" + i : Integer.toString(i);
+            body.append("## Trail ").append(day).append(" - Lake and forest\n\n")
+                    .append("Leave **before sunrise** and follow the path to the lake.\n\n");
+            for (int stop = 1; stop <= 19; stop++) {
+                body.append(stop == 1 ? "- [ ] " : stop == 2 ? "- [x] " : "- ");
+                body.append("Point ").append(day).append('.').append(stop)
+                        .append(". The creek bends and the path leads back to the bridge. ")
+                        .append("Take a short break before the next stretch and mark the turn on the map.\n");
+                if (stop % 4 == 0) body.append('\n');
+            }
+            body.append("\nThe map shows *one path* in the forest.\n\n")
+                    .append("We visited the clearing and counted birds in the trees.\n\n")
+                    .append("A short stop on the hillside before turning back.\n\n");
+        }
+        body.append("# FINISH - North trail\n\nEnd of the trail.");
+        var note = new RemarkableSource.Identity("fixture", UUID.randomUUID(), UUID.randomUUID());
+        var source = body.toString().getBytes(UTF_8);
+        var book = RemarkableIllustrations.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "North trail", 1000, source).notebook();
+        Files.write(directory.resolve("trail.md"), source, CREATE_NEW);
+        Files.write(directory.resolve("trail.rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
     }
 
     private static void checklist(Path directory) throws Exception {

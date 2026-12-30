@@ -344,33 +344,59 @@ final class RemarkableTextEdit {
             records.put(run, bytes(raw));
         }
         require(!input.hasRemaining());
-        Map<Run<String>, List<Piece>> changed = new HashMap<>();
+        Map<Run<String>, Bytes> changed = new HashMap<>();
         int offset = 0;
-        for (var run : order(new ArrayList<>(records.keySet()))) {
+        var runs = order(new ArrayList<>(records.keySet()));
+        for (int index = 0; index < runs.size(); index++) {
+            var run = runs.get(index);
             var parts = split(run, offset);
             if (!parts.isEmpty()) {
-                changed.put(run, parts);
+                Item before = index == 0 ? END : runs.get(index - 1).last;
+                Item after = index == runs.size() - 1 ? END : runs.get(index + 1).first;
+                changed.put(run, encodeSplit(run, parts, before, after));
                 n += parts.size() - 1;
+                require(n <= 65_536);
             }
             offset += run.value.codePointCount(0, run.value.length());
         }
-        require(offset == length && n <= 65_536);
+        require(offset == length);
         var output = new Bytes().count(n);
         for (var record : records.entrySet()) {
             var run = record.getKey();
             var parts = changed.get(run);
             if (parts == null) output.block(0x0c, new Bytes().append(record.getValue()));
-            else for (int i = 0; i < parts.size(); i++) {
-                Item left = i == 0 ? run.left : parts.get(i - 1).last();
-                Item right = i + 1 == parts.size() ? run.right : parts.get(i + 1).first;
-                output.block(0x0c, parts.get(i).encoded(left, right));
-            }
+            else output.append(parts.array());
         }
         // Preserve the complete style wrapper on ordinary edits, and always preserve bounds and opaque tails.
         var updated = new Bytes().block(0x1c, new Bytes().block(0x1c, output));
         if (!attributes.isEmpty()) updated.block(0x2c, RemarkableStyles.update(nested(content, 0x2c), author, attributes));
         updated.append(bytes(content));
         return new Bytes().octet(0x1f).id(END).block(0x2c, updated).append(bytes(body)).array();
+    }
+
+    /** Keep the original insertion history, including deleted IDs. Only new items use the gap between fragments. */
+    private Bytes encodeSplit(Run<String> run, List<Piece> parts, Item before, Item after) {
+        var output = new Bytes();
+        Item retainedLeft = run.left, left = before;
+        for (int i = 0; i < parts.size();) {
+            var part = parts.get(i);
+            if (part.first.author() != author) {
+                output.block(0x0c, part.encoded(retainedLeft, run.right));
+                retainedLeft = part.last();
+                left = retainedLeft;
+                i++;
+                continue;
+            }
+            int end = i + 1;
+            while (end < parts.size() && parts.get(end).first.author() == author) end++;
+            Item right = end == parts.size() ? after : parts.get(end).first;
+            while (i < end) {
+                var inserted = parts.get(i++);
+                output.block(0x0c, inserted.encoded(left, right));
+                left = inserted.last();
+            }
+        }
+        return output;
     }
 
     private List<Piece> split(Run<String> run, int offset) throws IOException {
