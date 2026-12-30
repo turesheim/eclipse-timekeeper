@@ -235,8 +235,8 @@ python3.13 -B scripts/remarkable/provision_rig.py \
   --offline /path/to/downloads --exports /path/to/exports
 ```
 
-Each run assigns fresh notebook and page IDs. The set contains eight
-native archives, their exact typed Markdown, two server previews, two
+Each run assigns fresh notebook and page IDs. The set contains four
+notebooks in eleven native archives, their Markdown, two server previews, two
 private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
 on a disposable tablet. Keep the other versions for local comparisons.
@@ -312,9 +312,17 @@ blocks this comparison. The checker reports visible strokes and native
 records separately. Only unchanged notebook members pass. Changed
 members require review, even when erasure restores the original preview.
 The rehearsal with `--exports` checks those cases in temporary storage.
-The two import candidates stay the same.
+The ink-only checks do not add another import candidate.
 
 ### Test edits on a mixed page
+
+The disposable cloud tests use a literal Markdown notebook to check
+imports. The device kit uses the packaged Dagsverk writer to typeset
+the same source. The test adds the original synthetic stroke and two
+picture placements to that page. It verifies the heading, task and bold
+text with the independent reader before and after two word changes.
+The packaged reader checks both Markdown edits, including the original
+delimiters, and verifies the graphics and their PNG bytes.
 
 The rehearsal with `--exports` also checks two offline edits using the
 packaged Java writer. To repeat just this check, point `downloads` at

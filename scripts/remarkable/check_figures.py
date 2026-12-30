@@ -8,7 +8,6 @@ from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
@@ -290,24 +289,46 @@ def check_ink(classes, directory):
     print('PASS ink-only movement, erasure and changed history with an identical preview')
 
 
+def check_mixed_page(archive, word):
+    import rmscene as rm
+    from rmscene.scene_items import Line, ParagraphStyle
+    from rmscene.text import TextDocument
+    from images import check_images
+    from probe import POINTS
+
+    with ZipFile(archive) as notebook:
+        scene, = (name for name in notebook.namelist() if name.endswith('.rm'))
+        page = notebook.read(scene)
+    tree = rm.read_tree(BytesIO(page))
+    paragraphs = TextDocument.from_scene_item(tree.root_text).contents
+    if (list(map(str, paragraphs)) != ['Blåbær 🫐', '', f'{word} avsnitt.', 'Les [[Øya]] og tekst', '',
+                                      '```python', 'print("æøå")', '```']
+            or paragraphs[0].style.value != ParagraphStyle.HEADING
+            or paragraphs[3].style.value != ParagraphStyle.CHECKBOX
+            or not any(str(run) == 'tekst' and run.properties['font-weight'] == 'bold'
+                       for run in paragraphs[3].contents)):
+        raise ValueError('Missing native heading, checkbox or emphasis in the mixed notebook')
+    stroke, = (item for item in tree.walk() if isinstance(item, Line))
+    if [(point.x, point.y) for point in stroke.points] != POINTS:
+        raise ValueError('The pen mark moved')
+    check_images(page)
+
+
 def check_mixed(classes, scratch, images, output):
     # Give each set its own document and page. Never reuse the persistent rig's notebook identity.
     directory = fixture(scratch, images.resolve(), fresh=True)
     output.mkdir(mode=0o700)
-    exports = []
-    for index, name in enumerate(('original', 'first-edit', 'second-edit')):
-        archive = directory / (f'java-{index}.rmdoc' if index else 'original.rmdoc')
-        text = directory / (f'typed-{index}.md' if index else 'typed.md')
-        exports.append(output / f'{name}.rmdoc')
-        shutil.copyfile(archive, exports[-1])
-        expected = output / f'{name}.md'
-        shutil.copyfile(text, expected)
+    subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
+                    'net.resheim.timekeeper.server.MixedFixture', directory, output], timeout=60, check=True)
+    exports = [output / f'{name}.rmdoc' for name in ('original', 'first-edit', 'second-edit')]
+    for export, word in zip(exports, ('Første', 'Midtre', 'Tredje'), strict=True):
+        check_mixed_page(export, word)
     steps = [output / 'first-edit.md', output / 'second-edit.md']
     if compare(classes, exports, output / 'original.md', steps=steps) != 0:
         raise ValueError('Could not verify the mixed notebook and both image placements')
     check_mixed_edits(classes, exports[0])
     check_ink(classes, directory)
-    print('PASS mixed notebook, two successive prose edits, ink and placed images')
+    print('PASS mixed notebook, native heading, checkbox, emphasis, two prose edits, ink and placed images')
 
 
 def main():
@@ -322,7 +343,8 @@ def main():
     sys.path.insert(0, str(args.images.resolve() / f'rmscene-{IMAGE_REVISION}' / 'src'))
     args.output.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as work:
-        classes = client(Path(work), args.distribution, ('FigureProbe.java', 'ExportCheck.java', 'MixedEditCheck.java'))
+        classes = client(Path(work), args.distribution,
+                         ('FigureProbe.java', 'ExportCheck.java', 'MixedEditCheck.java', 'MixedFixture.java'))
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)
