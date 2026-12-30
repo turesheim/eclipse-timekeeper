@@ -593,6 +593,30 @@ button.calendar-summary-card:disabled { opacity: .65; }
   padding: .875rem;
   white-space: pre-wrap;
 }
+.app-dialog.remarkable-diagrams {
+  width: min(62rem, calc(100vw - 1.5rem));
+  padding: clamp(.875rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+.remarkable-diagrams .remarkable-icon { color: var(--accent); }
+.remarkable-drawings {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.remarkable-layers {
+  display: grid;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: var(--bs-border-radius);
+  overflow: hidden;
+}
+.remarkable-layers img {
+  display: block;
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+}
 .remarkable-layout { margin-block: 1rem; }
 .remarkable-layout h3 { margin: 0; }
 .remarkable-layout img {
