@@ -140,6 +140,25 @@ class RemarkableMarkupTest {
         assertThrows(RemarkableSource.Conflict.class, () -> edit(book, original, revised.replace("**", "_")));
     }
 
+    @Test void wordDeletionKeepsTheSpaceOutsideEmphasis() throws Exception {
+        for (String marks : List.of("**", "_", "==")) {
+            String target = HEADER + "* [ ] Pack the " + marks + "blue" + marks + " bag 🫐\r\n";
+            for (var added : List.of("light blue", "blue wool")) {
+                String original = target.replace("blue", added);
+                var source = original.getBytes(UTF_8);
+                var book = book(original);
+                var prior = RemarkableText.read(book);
+                var baseline = prior.bind(note, source);
+                var shortened = edit(book, original, target);
+                var received = RemarkableText.read(shortened);
+                assertArrayEquals(target.getBytes(UTF_8), received.patch(note, source, baseline, prior).orElseThrow());
+                var restored = edit(shortened, target, original);
+                assertArrayEquals(source, RemarkableText.read(restored).patch(note, target.getBytes(UTF_8),
+                        received.bind(note, target.getBytes(UTF_8)), received).orElseThrow());
+            }
+        }
+    }
+
     @Test void addingInlineFormattingToAPlainParagraphKeepsItsAnchorAndSubsequentWordEdits() throws Exception {
         var original = HEADER + "# Plans\r\nPack the blue bag.\r\n";
         var revised = original.replace("blue", "**blue**");

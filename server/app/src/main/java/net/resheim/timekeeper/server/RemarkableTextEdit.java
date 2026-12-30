@@ -228,16 +228,24 @@ final class RemarkableTextEdit {
             formattedLine(old.text(), next);
             return;
         }
-        var insertion = old.besideSwitch(next.text(), marks);
-        if (insertion == null || !insertion.apply(old.withTaskState(next.style())).equals(next.original())) {
+        var change = old.besideSwitch(next.text(), marks);
+        if (change == null || !change.apply(old.withTaskState(next.style())).equals(next.original())) {
             line(old.text(), next.text());
             return;
         }
-        require(switchInsertion == null);
-        var item = previous.switchItem(anchor, insertion.switchIndex());
-        switchInsertion = new SwitchInsertion(item, insertion.before(), insertion.text());
-        delta += insertion.text().codePointCount(0, insertion.text().length());
         line(old.text(), old.text());
+        if (change.end() > change.start()) {
+            // A matching space outside the style must not pull a deletion across the closing switch.
+            int at = length - old.text().codePointCount(change.start(), old.text().length());
+            int removed = old.text().codePointCount(change.start(), change.end());
+            edits.add(new Edit(at, at + removed, ""));
+            delta -= removed;
+            return;
+        }
+        require(switchInsertion == null);
+        var item = previous.switchItem(anchor, change.switchIndex());
+        switchInsertion = new SwitchInsertion(item, change.before(), change.text());
+        delta += change.text().codePointCount(0, change.text().length());
     }
 
     /** Keep the existing glyph IDs when a save only adds emphasis. No prior switches may be present. */

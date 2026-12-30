@@ -253,8 +253,10 @@ has no record of the deletion. Using that same older export in place of
 The same rehearsal reads `checklist.rmdoc` and `checked.rmdoc` with the
 pinned independent reader. It checks headings, list styles, an open task
 becoming checked, ordinary bold, highlighted and italic words, a link
-and two original PNGs. The checkmark must leave all paragraph anchors
-and every other archive member unchanged.
+and two original PNGs. The offline test then inserts text inside each
+end of the same bold phrase and undoes the last edit. The reader checks which
+letters and emoji are bold. Each change must leave all paragraph
+anchors and every other archive member unchanged.
 
 The same reader checks `trail.rmdoc` against `trail.md`. It follows a
 single scrolling text page through 13 sections with open and checked

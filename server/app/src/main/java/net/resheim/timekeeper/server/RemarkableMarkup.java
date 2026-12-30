@@ -41,11 +41,11 @@ final class RemarkableMarkup {
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
     record Span(int start, int end, int source, int format) {}
     record Format(int offset, int code) {}
-    record Insertion(int switchIndex, boolean before, int source, String text) {
+    record BoundaryEdit(int switchIndex, boolean before, int start, int end, int source, String text) {
         String apply(String markdown) {
-            return markdown.substring(0, source) + text + markdown.substring(source);
+            return markdown.substring(0, source) + text + markdown.substring(source + end - start);
         }
-        @Override public String toString() { return "Insertion[]"; }
+        @Override public String toString() { return "BoundaryEdit[]"; }
     }
     record Block(String original, String text, int style, int marker, List<Span> spans) {
         @Override public String toString() { return "Block[" + style + "]"; }
@@ -64,33 +64,47 @@ final class RemarkableMarkup {
         }
 
         /** The offsets of the native switches distinguish e.g. **blue sky** from **blue** sky. */
-        Insertion besideSwitch(String value, List<Format> updated) {
-            int added = value.length() - text.length();
-            if (added <= 0 || updated.isEmpty()) return null;
+        BoundaryEdit besideSwitch(String value, List<Format> updated) {
+            int delta = value.length() - text.length();
+            if (delta == 0 || updated.isEmpty()) return null;
             var prior = formats();
             if (prior.size() != updated.size()) return null;
-            // The insertion leaves an initial group of switches in place and shifts all the rest.
+            // One insertion or deletion leaves the first switches in place and shifts all the rest.
             int gap = 0;
             for (int i = 0; i < prior.size(); i++) {
                 if (updated.get(i).code != prior.get(i).code) return null;
                 int shift = updated.get(i).offset - prior.get(i).offset;
                 if (shift == 0 && gap == i) gap++;
-                else if (shift != added) return null;
+                else if (shift != delta) return null;
             }
-            var styled = spans.stream().filter(s -> s.format != 0).toList();
+            int removed = Math.max(0, -delta);
             for (int i = Math.max(0, gap - 1); i <= gap && i < prior.size(); i++) {
-                int at = prior.get(i).offset;
-                if (!value.regionMatches(0, text, 0, at)
-                        || !value.regionMatches(at + added, text, at, text.length() - at)) continue;
-                var span = styled.get(i / 2);
-                int width = span.format == ITALIC ? 1 : 2;
                 boolean before = i == gap;
-                int source = span.source + at - span.start;
-                if (i % 2 == 0 && before) source -= width;
-                if (i % 2 == 1 && !before) source += width;
-                return new Insertion(i, before, source, value.substring(at, at + added));
+                int start = prior.get(i).offset - (before ? removed : 0);
+                int end = start + removed, limit = end + delta;
+                if (start < 0 || end > text.length() || !value.regionMatches(0, text, 0, start)
+                        || !value.regionMatches(limit, text, end, text.length() - end)) continue;
+                // A removed range must belong to a single editable span, even next to a link.
+                int source = removed > 0 ? sourceOffset(start, end) : switchOffset(i, before, start);
+                if (source >= 0) return new BoundaryEdit(i, before, start, end, source, value.substring(start, limit));
             }
             return null;
+        }
+
+        private int switchOffset(int index, boolean before, int at) {
+            var span = spans.stream().filter(s -> s.format != 0).skip(index / 2).findFirst().orElseThrow();
+            int width = span.format == ITALIC ? 1 : 2;
+            int source = span.source + at - span.start;
+            if (index % 2 == 0 && before) return source - width;
+            if (index % 2 == 1 && !before) return source + width;
+            return source;
+        }
+
+        private int sourceOffset(int start, int end) {
+            for (var span : spans)
+                if (span.source >= 0 && start >= span.start && end <= span.end)
+                    return span.source + start - span.start;
+            return -1;
         }
 
         String withTaskState(int actual) {
@@ -106,20 +120,17 @@ final class RemarkableMarkup {
             if (style != PLAIN && actual != style && source.equals(original))
                 throw new Conflict(note, "changed native paragraph style");
             if (value.equals(text)) return source;
-            var insertion = besideSwitch(value, updated);
-            if (insertion != null) return insertion.apply(source);
+            var edit = besideSwitch(value, updated);
+            if (edit != null) return edit.apply(source);
             int first = 0, last = text.length(), limit = value.length();
             while (first < last && first < limit && text.charAt(first) == value.charAt(first)) first++;
             while (last > first && limit > first && text.charAt(last - 1) == value.charAt(limit - 1)) {
                 last--;
                 limit--;
             }
-            for (var span : spans) {
-                if (span.source < 0 || first < span.start || last > span.end) continue;
-                int shift = span.source - span.start;
-                return source.substring(0, first + shift) + value.substring(first, limit) + source.substring(last + shift);
-            }
-            throw new Conflict(note, "edit crosses Markdown delimiters");
+            int at = sourceOffset(first, last);
+            if (at < 0) throw new Conflict(note, "edit crosses Markdown delimiters");
+            return source.substring(0, at) + value.substring(first, limit) + source.substring(at + last - first);
         }
     }
 
