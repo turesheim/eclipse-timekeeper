@@ -60,13 +60,37 @@ def changed_paths(event, event_name, ref, head):
 
 LAYOUT_SPECS = ['design.spec.js', 'themes.spec.js', 'today.spec.js', 'mobile-navigation.spec.js']
 FEATURE_SPECS = {
+    'app.js': ['startup.spec.js', 'accounts.spec.js', 'workflow.spec.js', 'synchronization.spec.js', 'focus.spec.js'],
+    'planned-tasks.js': ['planned-tasks.spec.js', 'today.spec.js', 'recent-notes.spec.js'],
+    'recent-notes.js': ['recent-notes.spec.js', 'note-clients.spec.js'],
+    'tasks.js': ['tasks.spec.js', 'task-improvements.spec.js', 'planned-tasks.spec.js', 'client-retirement.spec.js'],
+    'tasks-model.js': ['tasks.spec.js', 'planned-tasks.spec.js', 'task-improvements.spec.js'],
+    'sidebar-actions.js': ['sidebar-actions.spec.js', 'today-layout.spec.js', 'notes.spec.js'],
+    'sidebar-resize.js': ['sidebar-actions.spec.js', 'today-layout.spec.js', 'notes.spec.js'],
+    'focus-model.js': ['focus.spec.js', 'note-clients.spec.js', 'planned-tasks.spec.js'],
     'today.js': ['today.spec.js', 'day-notes.spec.js'],
     'calendar.js': ['calendar.spec.js', 'period-swipe.spec.js', 'session-editor.spec.js'],
     'focus.js': ['focus.spec.js'],
-    'notes.js': ['notes.spec.js', 'day-notes.spec.js'],
+    'notes.js': ['notes.spec.js', 'day-notes.spec.js', 'notes-navigator.spec.js', 'recent-notes.spec.js'],
     'notes-folder-import.js': ['notes.spec.js'],
     'notes-account.js': ['notes-account.spec.js', 'notes.spec.js'],
     'calendar-subscriptions.js': ['calendar-subscriptions.spec.js'],
+}
+
+
+# Endpoint families and their tests share the same browser coverage.
+# Unmapped Java (including shared request routing) retains all ordinary specs.
+ENDPOINT_SPECS = {
+    'Calendar': ['calendar.spec.js', 'calendar-subscriptions.spec.js', 'today.spec.js'],
+    'DayNote': ['day-notes.spec.js', 'today.spec.js', 'today-synchronization.spec.js'],
+    'WeekNote': ['today.spec.js', 'day-notes.spec.js'],
+    'DayLabel': ['day-labels.spec.js', 'today-calendar.spec.js'],
+    'NotesSearch': ['notes.spec.js', 'notes-navigator.spec.js', 'note-clients.spec.js'],
+    'NoteTask': ['note-tasks.spec.js', 'note-task-controls.spec.js', 'planned-tasks.spec.js'],
+    'TaskProvider': ['task-providers.spec.js', 'tasks.spec.js'],
+    'RecentNotes': ['recent-notes.spec.js', 'note-clients.spec.js'],
+    'Remarkable': ['remarkable.spec.js'],
+    'WeatherLocations': ['weather-location.spec.js'],
 }
 
 
@@ -78,8 +102,17 @@ def browser_specs(paths):
             specs.update(LAYOUT_SPECS)
             if name == 'markdown.css':
                 specs.update(['markdown-editor.spec.js', 'day-notes.spec.js', 'notes.spec.js'])
-        elif path.startswith('server/web/src/') and name in FEATURE_SPECS:
+            if name == 'tasks.css':
+                specs.update(['tasks.spec.js', 'planned-tasks.spec.js'])
+            if name == 'notes.css':
+                specs.update(['notes.spec.js', 'recent-notes.spec.js'])
+        elif path == 'server/web/src/' + name and name in FEATURE_SPECS:
             specs.update(FEATURE_SPECS[name])
+        elif path.startswith('server/app/src/') and name.endswith('.java'):
+            family = next((key for key in ENDPOINT_SPECS if name.startswith(key)), None)
+            if not family:
+                return []
+            specs.update(ENDPOINT_SPECS[family])
         elif path.startswith('server/web/tests/') and name.endswith('.spec.js'):
             specs.add(name)
         elif path == 'server/web/tests/performance-metrics.js':
@@ -99,14 +132,22 @@ def browser_matrix(specs):
 
 
 def sensitive_path(path):
+    if path == 'server/web/src/app.js':
+        return False
     if path.startswith('server/web/'):
         return path.endswith(('package.json', 'package-lock.json')) or PurePosixPath(path).name in {
-            'api.js', 'credentials.js', 'webauthn.js', 'app.js'}
+            'api.js', 'credentials.js', 'webauthn.js', 'app.js', 'auth.js', 'passkeys.js',
+            'account-password.js', 'bootstrap-session.js', 'task-provider-authorization.js'}
     if path.startswith('server/app/src/'):
         return not path.endswith('.java') or bool(re.search(
             r'(Auth|Token|Credential|Passkey|Recovery|Backup|Restore|Archive|Schema|Migration|Database|Store|Repository|Sql|Vault)',
             path, re.I))
     return True
+
+
+def contract_path(path):
+    return (path in {'common/api/openapi.json', 'common/api/tests/requirements.txt'}
+            or path.startswith('common/api/tests/') and path.endswith('.py'))
 
 
 def desktop_path(path):
@@ -115,11 +156,7 @@ def desktop_path(path):
     # desktop platforms. Release/nightly/manual/full overrides do so separately.
     # The OpenAPI contract and its Python validators run outside Tycho.
     # Keep API validation and the Linux installed-client checks for both.
-    if path in {'common/api/openapi.json', 'common/api/tests/requirements.txt'}:
-        return False
-    if path.startswith('common/api/tests/') and path.endswith('.py'):
-        return False
-    return not path.startswith(('server/', 'scripts/', '.github/'))
+    return not contract_path(path) and not path.startswith(('server/', 'scripts/', '.github/'))
 
 
 def select_jobs(event, event_name, ref, head):
@@ -135,9 +172,12 @@ def jobs_for_paths(paths, event_name='pull_request', ref='', override=False):
     certify_all = paths is None or override
     full = certify_all or bool(sensitive)
     code = full or bool(product)
-    web_paths = [p for p in product if p.startswith('server/web/')]
     backend = any(not p.startswith('server/web/') for p in product)
-    specs = [] if full or backend else browser_specs(web_paths)
+    specs = [] if full else browser_specs(product)
+    # The published API and its validators need client interoperability, but
+    # cannot change the container image's database or installer behavior alone.
+    contract_only = bool(product) and all(contract_path(p) for p in product)
+    deployment = full and (certify_all or not contract_only)
     return {
         'code': code,
         'synology_distribution': code or ref == 'refs/heads/main',
@@ -148,10 +188,10 @@ def jobs_for_paths(paths, event_name='pull_request', ref='', override=False):
         'server_tests': full or backend,
         'api': full or backend,
         'web': code,
-        'web_full': code and (full or backend or not specs),
-        'containers': full and event_name != 'push',
+        'web_full': code and not specs,
+        'containers': deployment and event_name != 'push',
         'container_full': full or backend,
-        'site': full or any(documentation(p) and not agent_tooling(p) for p in (paths or [])),
+        'site': deployment or any(documentation(p) and not agent_tooling(p) for p in (paths or [])),
         'browser_specs': specs,
         'browser_matrix': browser_matrix(specs),
     }

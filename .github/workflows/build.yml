@@ -107,24 +107,27 @@ jobs:
       with:
         python-version: '3.13'
     - name: Install HTTP contract validators
+      if: needs.Changes.outputs.server_tests == 'true'
       run: python -m pip install -r common/api/tests/requirements.txt
     - name: Build and test standalone Quarkus server
       if: needs.Changes.outputs.server_tests == 'true'
       run: ./mvnw -B -ntp -f server/pom.xml clean verify
     - name: Package server fixture for web-only changes
       if: needs.Changes.outputs.server_tests != 'true'
-      run: ./mvnw -B -ntp -f server/pom.xml clean package -DskipTests
+      run: ./mvnw -B -ntp -f server/pom.xml -pl app -am clean package -DskipTests
     - name: Package candidate server distribution and verify web entry points
       run: python server/scripts/package_server.py --output server/target/distribution --commit "$GITHUB_SHA"
     - name: Verify shipped offline instance recovery and completed retry
-      if: needs.Changes.outputs.server_tests == 'true'
+      if: needs.Changes.outputs.full == 'true'
       run: python server/scripts/instance_restore_acceptance.py --distribution server/target/distribution/timekeeper-server.zip
     - name: Verify packaged HTTP server, durable restart and authorization
       if: needs.Changes.outputs.server_tests == 'true'
       run: python server/scripts/acceptance.py --distribution server/target/distribution/timekeeper-server.zip
     - name: Package shared sign-in service for review
+      if: needs.Changes.outputs.server_tests == 'true'
       run: python server/scripts/package_connect.py --output server/target/connect-distribution --commit "$GITHUB_SHA"
     - name: Upload shared sign-in service
+      if: needs.Changes.outputs.server_tests == 'true'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: shared-sign-in-service

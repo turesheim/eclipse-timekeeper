@@ -7,13 +7,23 @@ layout change does not need the full deployment matrix repeated on GitHub.
 
 | Change | Automatic PR/main checks |
 | --- | --- |
-| Documentation only | Packaging/CI tooling tests and website build |
+| Documentation only | Relative links in changed README and docs Markdown files, packaging/CI tooling tests and website build |
 | Web CSS/layout | Web unit/asset checks, packaged browser fixture, design/theme/Today/mobile scenarios |
 | Known web feature | Web unit/asset checks and the feature's browser scenarios |
 | Shared or unrecognized web behavior | Web unit/asset checks and complete ordinary browser suite |
-| Ordinary Java server endpoint | Server tests, packaged HTTP/recovery checks, API contracts and ordinary browser suite |
+| Known Java endpoint family | Server tests, packaged HTTP checks, API contracts and relevant browser scenarios |
+| Unmapped Java endpoint | Server tests, packaged HTTP checks, API contracts and complete ordinary browser suite |
+| Published OpenAPI or contract validators alone | Contract, server, recovery, browser and Linux installed-client checks. PRs skip container certification. |
 | Server/web database, authentication, dependencies, packaging or CI/deployment tooling | Full server, HTTPS, Linux installed-client, container and Synology validation; no desktop platform matrix |
 | Eclipse client, shared code/API, root Maven/wrapper inputs or unrecognized product paths | Full validation, including the Linux/macOS/Windows desktop matrix |
+
+The selector combines all mapped scenarios, including changed browser specs.
+For example, desktop `app.js` selects startup, account, workflow, synchronization
+and focus scenarios. Changes to `planned-tasks.js` add planned tasks, Today and
+recent notes. Web source changes also select performance checks. Web-only
+fixtures build the server application and its Maven dependencies. They skip
+the separate sign-in service. Authentication modules and sensitive storage
+changes retain the broader checks.
 
 Known feature unions stay selected even when they contain more than six suites.
 Changes to
@@ -49,9 +59,8 @@ Documentation-only main pushes also build a current SPK, without selecting the
 unchanged database/native certification matrix. No workflow publishes the retired
 `eclipse-timekeeper-server` container package.
 
-PRs and nightly runs call the container workflow only when full validation is
-selected, after the H2 checks pass; they reuse that result instead of running the
-same H2 suite again. The container workflow remains the source of deployment and
+PRs selected for container validation and nightly runs call the container
+workflow after the H2 checks pass. They reuse that result. The container workflow remains the source of deployment and
 Synology release provenance. Full certification produces Synology candidates.
 Routine main pushes package an installable SPK from the smoke-tested image.
 Both validation paths upload **synology-installer**.
@@ -94,7 +103,7 @@ deterministically, with each spec running exactly once. Each job retains the
 existing fresh-JVM/database/credential batches of at most six specs. No retries,
 assertions or production authentication limits change. Each shard uploads its own
 `web-acceptance-<index>` artifact; all shards must pass the aggregate gate.
-Additional HTTPS/passkey/recovery checks run once on the first shard.
+Full runs add HTTPS/passkey/recovery checks once on the first shard.
 Web unit and bundled-asset checks also run once on that shard; browser scenarios
 remain distributed across every selected shard.
 

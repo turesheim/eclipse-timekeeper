@@ -127,6 +127,15 @@ On Linux, Playwright may need system dependencies (`npx playwright install
 --with-deps chromium`). Install Xvfb and xdotool for headless installed-client
 testing. The preflight uses Xvfb when it is available and no display is set.
 
+Local preflight can reuse successful tooling, contract, web and server checks
+from the latest passing `--affected` run for up to 24 hours. Staging or
+committing identical files preserves eligibility. A source edit, changed
+command or change to the recorded tool environment invalidates reuse.
+The plan lists reused checks. Preflight still builds a clean distribution for
+selected acceptance checks and runs them against that commit. Use
+`--pre-pr --ci-full` to bypass reuse and request full coverage. GitHub Actions
+always runs its selected jobs independently.
+
 Preflight runs packaging/tooling tests and the selected API, server, web
 and acceptance suites. It sequences the browser shards locally and runs
 desktop tests for the host OS when the matrix is selected. The packaged

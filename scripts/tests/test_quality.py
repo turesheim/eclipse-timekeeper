@@ -85,7 +85,55 @@ class GitStateTest(RepositoryTest):
         self.assertFalse(jobs["eclipse"])
         self.assertNotIn("server", checks)
         self.assertIn("-DskipTests", checks["server-fixture"])
+        self.assertIn("app", checks["server-fixture"])
+        self.assertNotIn("connect-distribution", checks)
         self.assertIn("today.spec.js", checks["browser-1/1"])
+
+    def test_endpoint_preflight_always_builds_fresh_package_and_tests_http(self):
+        paths = ["server/app/src/main/java/net/CalendarResource.java"]
+        checks, _ = quality.pre_pr_commands(self.root, paths)
+        self.assertIn("verify", checks["server"])
+        self.assertNotIn("instance-restore", checks)
+        checks, _ = quality.pre_pr_commands(self.root, paths, reused={"server"})
+        self.assertNotIn("server", checks)
+        self.assertIn("clean", checks["server-fixture"])
+        self.assertIn("server-distribution", checks)
+        self.assertIn("server-http", checks)
+        self.assertIn("calendar.spec.js", checks["browser-1/1"])
+
+    def test_affected_results_survive_commit_but_not_source_command_or_environment_changes(self):
+        base = self.git("rev-parse", "HEAD").decode().strip()
+        self.write("server/web/tests/example.py", "pass\n")
+        commands = quality.commands(self.root)
+        commands["web"] = [sys.executable, "-c", "pass"]
+        with patch.object(quality, "ROOT", self.root), patch.object(quality, "commands", return_value=commands), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(quality.main(["--affected"]), 0)
+            self.git("add", ".")
+            self.git("commit", "-qm", "Web change")
+            self.assertEqual(quality.main(["--pre-pr", "--base", base, "--plan"]), 0)
+            self.assertIn("Reusing successful affected checks: web", output.getvalue())
+            self.assertNotIn("\nweb: ", output.getvalue())
+            self.assertIn("server-fixture:", output.getvalue())
+            with redirect_stdout(io.StringIO()) as full:
+                self.assertEqual(quality.main(["--pre-pr", "--ci-full", "--base", base, "--plan"]), 0)
+                self.assertIn("\nweb: ", full.getvalue())
+            with patch.dict(quality.os.environ, {"NODE_OPTIONS": "--no-warnings"}):
+                self.assertFalse(quality.reusable_checks(self.root))
+            with patch.object(quality.time, "time", return_value=quality.time.time() + 86401):
+                self.assertFalse(quality.reusable_checks(self.root))
+            with patch.dict(commands, {"web": ["npm", "test"]}):
+                self.assertFalse(quality.reusable_checks(self.root))
+            self.write("README.md", "Other edits\n")
+            self.assertFalse(quality.reusable_checks(self.root))
+
+    def test_document_links_ignore_code_and_check_relative_targets(self):
+        self.write("docs/guide.md", "[Readme](../README.md#intro) [missing](other.md)\n"
+                   "`[inline](example.png)`\n```md\n[example](image.png)\n```\n")
+        errors = quality.quick_check(self.root, ["docs/guide.md"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("other.md", errors[0])
+        self.write("docs/other.md", "Guide\n")
+        self.assertEqual([], quality.quick_check(self.root, ["docs/guide.md"]))
 
     def test_staged_unstaged_untracked_and_deleted_paths(self):
         self.write("staged.py", "x = 1\n")
