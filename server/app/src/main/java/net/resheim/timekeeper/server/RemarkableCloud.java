@@ -80,7 +80,7 @@ final class RemarkableCloud {
     /** Document writes require a separate capability and a claimed selection. */
     interface PublicationExchange extends Exchange {}
 
-    /** Only the isolated compatibility fixtures currently run unattended passes. */
+    /** Recurring passes still require an active, authorized selection. */
     interface PeriodicExchange extends PublicationExchange {}
 
     private final Exchange http;

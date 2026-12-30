@@ -20,7 +20,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 /** Fixed HTTPS endpoints only. Never redirect, forward cookies, decompress or automatically retry a write. */
 @ApplicationScoped
-class RemarkableHttp implements RemarkableCloud.PublicationExchange {
+class RemarkableHttp implements RemarkableCloud.PeriodicExchange {
     private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1,
             Thread.ofPlatform().daemon().name("remarkable-request-deadline").factory());
 

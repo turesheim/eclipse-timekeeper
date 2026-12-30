@@ -168,7 +168,7 @@ export async function renderRemarkable(view) {
     }
     content.append(node('p', t('remarkable.scope')));
     const limit = node('div', undefined, 'remarkable-limit');
-    limit.append(icon('shield-check'), node('p', t(state.automaticWrites ? 'remarkable.transfers' : 'remarkable.limits'), 'mb-0'));
+    limit.append(icon('shield-check'), node('p', t(state.automaticWrites ? 'remarkable.automatic_help' : 'remarkable.limits'), 'mb-0'));
     content.append(limit);
     if (!state.available) content.append(node('p', t('remarkable.disabled'), 'mt-3 mb-0'));
     if (state.paired && state.lastCheck) {

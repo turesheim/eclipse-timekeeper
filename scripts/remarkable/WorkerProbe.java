@@ -91,7 +91,7 @@ final class WorkerProbe implements AutoCloseable {
             var folder = VaultCollection.id(vault.mkdir(DIRECTORY));
             vault.put(NOTE, null, true, SOURCE.getBytes(UTF_8));
             var excluded = VaultCollection.id(vault.put(DIRECTORY.resolve("Private.md"), null, true, "Local".getBytes(UTF_8)));
-            var rules = object().put("paused", false);
+            var rules = object().put("paused", false).put("automatic", true);
             rules.putArray("included").add(folder.toString());
             rules.putArray("excluded").add(excluded.toString());
             var scope = new RemarkableSelection(store, limits, auth.binding());

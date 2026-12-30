@@ -23,6 +23,10 @@ export async function renderRemarkableSelection(view, entryId) {
   const form = node('form');
   const browser = node('div', undefined, 'remarkable-browser');
   const summary = node('p', undefined, 'hint mb-0');
+  const automatic = node('input', undefined, 'form-check-input');
+  automatic.type = 'checkbox';
+  const automaticLabel = node('label', undefined, 'form-check d-flex align-items-start gap-2');
+  automaticLabel.append(automatic, node('span', message('automatic')));
   const pause = node('input', undefined, 'form-check-input');
   pause.type = 'checkbox';
   const pauseLabel = node('label', undefined, 'form-check d-flex align-items-start gap-2');
@@ -32,13 +36,13 @@ export async function renderRemarkableSelection(view, entryId) {
   const reset = button(message('discard'), () => void refresh());
   const actions = node('div', undefined, 'd-flex flex-wrap align-items-center gap-2 mt-3');
   if (view.canWrite) actions.append(save, reset);
-  form.append(browser, pauseLabel, summary, actions);
+  form.append(browser, automaticLabel, pauseLabel, summary, actions);
   form.hidden = true;
   card.append(back, intro, boundary, feedback, form);
   let tag, initial, included, excluded, page, progress, busy = false, stale = false;
   let previous = [], offset = 0;
   const valid = () => view.valid() && card.isConnected;
-  const changed = () => initial && (pause.checked !== initial.paused
+  const changed = () => initial && (pause.checked !== initial.paused || automatic.checked !== initial.automaticWrites
     || [included, excluded].some((rules, i) => {
       const ids = i ? initial.excluded : initial.included;
       return ids.length !== rules.size || ids.some(id => !rules.has(id));
@@ -52,7 +56,7 @@ export async function renderRemarkableSelection(view, entryId) {
     for (const control of browser.querySelectorAll('button,input')) {
       control.disabled = busy || stale || (!view.canWrite && !control.dataset.browse);
     }
-    pause.disabled = !view.canWrite || busy || stale;
+    automatic.disabled = pause.disabled = !view.canWrite || busy || stale;
     reset.disabled = busy || (!dirty && !stale);
     reset.textContent = stale ? message('reload_selection') : message('discard');
     save.disabled = busy || stale || !dirty || included.size > 2048 || excluded.size > 2048;
@@ -76,7 +80,8 @@ export async function renderRemarkableSelection(view, entryId) {
     try {
       const options = fresh ? {} : {etag:tag};
       if (write) Object.assign(options, {method:'PUT', body:{
-        included:[...included], excluded:[...excluded], paused:pause.checked
+        included:[...included], excluded:[...excluded], paused:pause.checked,
+        ...(initial.automaticAvailable ? {automatic:automatic.checked} : {})
       }});
       const reply = await view.session.request(resource + query, options);
       if (!valid()) return;
@@ -86,9 +91,11 @@ export async function renderRemarkableSelection(view, entryId) {
         included = new Set(initial.included);
         excluded = new Set(initial.excluded);
         pause.checked = initial.paused;
+        automaticLabel.hidden = !initial.automaticAvailable;
+        automatic.checked = initial.automaticWrites;
         stale = false;
         progress?.close();
-        boundary.replaceChildren(icon('shield-check'), message(initial.automaticWrites ? 'transfers' : 'no_transfer'));
+        describeMode();
         if (initial.included.length || entryId) {
           progress = remarkableProgress(view, card, null, {
             automatic:initial.automaticWrites, blocked:() => busy || stale || changed(),
@@ -213,7 +220,16 @@ export async function renderRemarkableSelection(view, entryId) {
     if (navigation.childElementCount) browser.append(navigation);
   }
 
-  pause.addEventListener('change', () => { notice(''); controls(); });
+  function describeMode() {
+    const key = pause.checked ? 'progress_paused' : automatic.checked ? 'transfers' : 'no_transfer';
+    boundary.replaceChildren(icon('shield-check'), message(key));
+  }
+
+  for (const box of [automatic,pause]) box.addEventListener('change', () => {
+    describeMode();
+    notice('');
+    controls();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (!view.canWrite || save.disabled) return;

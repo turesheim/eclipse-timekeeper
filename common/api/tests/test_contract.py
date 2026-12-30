@@ -36,7 +36,8 @@ class ContractTest(unittest.TestCase):
         public.validate(status)
         for field in ['code', 'token', 'device', 'account', 'credential', 'generation']:
             self.assertFalse(public.is_valid({**status, field: 'secret'}))
-        self.assertFalse(public.is_valid({**status, 'automaticWrites': True}))
+        public.validate({**status, 'automaticWrites': True})
+        self.assertFalse(public.is_valid({**status, 'automaticWrites': 'on'}))
         for path, method in [('/remarkable', 'delete'), ('/remarkable/pair', 'post'), ('/remarkable/check', 'post')]:
             operation = CONTRACT['paths'][path][method]
             self.assertEqual('write', operation['x-required-permission'])
@@ -44,10 +45,12 @@ class ContractTest(unittest.TestCase):
             self.assertIn('412', operation['responses'])
             self.assertIn('428', operation['responses'])
 
-    def test_remarkable_selection_uses_entry_ids_and_cannot_enable_publication(self):
+    def test_remarkable_selection_uses_entry_ids_and_distinguishes_automatic_from_capability(self):
         request = validator('RemarkableSelectionInput')
         rules = {'included': [ID], 'excluded': [], 'paused': False}
         request.validate(rules)
+        request.validate({**rules, 'automatic': True})
+        self.assertFalse(request.is_valid({**rules, 'automatic': 'true'}))
         for invalid in [{'included': ['folder/Note.md']}, {'excluded': [ID, ID]}, {'paused': 1},
                         {'automaticWrites': True}, {'ownerId': 'other'}, {'remoteAccount': 'other'}]:
             self.assertFalse(request.is_valid({**rules, **invalid}))
@@ -55,7 +58,7 @@ class ContractTest(unittest.TestCase):
         page = {**rules, 'automaticWrites': False, 'ancestors': [], 'items': [
             {'id': ID, 'kind': 'FOLDER', 'name': 'Notes', 'selected': True, 'inherited': False}]}
         response.validate(page)
-        self.assertFalse(response.is_valid({**page, 'automaticWrites': True}))
+        response.validate({**page, 'automaticWrites': True, 'automaticAvailable': True})
         self.assertFalse(response.is_valid({**page, 'items': [{**page['items'][0], 'kind': 'BINARY'}]}))
         operation = CONTRACT['paths']['/remarkable/selection']
         self.assertEqual('read', operation['get']['x-required-permission'])

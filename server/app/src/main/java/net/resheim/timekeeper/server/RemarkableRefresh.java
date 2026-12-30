@@ -17,7 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
-/** Two in-flight owners per replica. The packaged server scans only explicit sync requests. */
+/** Scan eligible owners or one-time requests with at most two in flight per replica. */
 @ApplicationScoped
 class RemarkableRefresh {
     private static final Logger LOG = Logger.getLogger(RemarkableRefresh.class);
@@ -37,6 +37,8 @@ class RemarkableRefresh {
     private String cursor;
 
     boolean capable() { return !closed && exchange instanceof RemarkableCloud.PublicationExchange && keys.value().isPresent(); }
+
+    boolean automatic() { return capable() && exchange instanceof RemarkableCloud.PeriodicExchange; }
 
     Optional<RemarkableSchedule> scheduler() {
         if (!capable()) return Optional.empty();

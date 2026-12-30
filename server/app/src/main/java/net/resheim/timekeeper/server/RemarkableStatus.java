@@ -21,7 +21,7 @@ final class RemarkableStatus {
     RemarkableStatus(ServerStore store, VaultLimits limits, Binding binding, Optional<RemarkableSchedule> scheduler) {
         this.store = store;
         this.binding = binding;
-        this.scope = new RemarkableSelection(store, limits, binding);
+        this.scope = new RemarkableSelection(store, limits, binding, scheduler.map(RemarkableSchedule::periodic).orElse(false));
         this.scheduler = scheduler;
     }
 
@@ -44,7 +44,8 @@ final class RemarkableStatus {
         var issues = array();
         var validator = object().put("fence", fence).put("vault", scope.snapshot()).put("running", running)
                 .put("waiting", waiting).put("requested", requested)
-                .put("available", scheduler.isPresent()).put("schedule", state.path("version").asLong());
+                .put("available", scheduler.isPresent()).put("automatic", scope.automaticWrites())
+                .put("schedule", state.path("version").asLong());
         var versions = validator.putObject("versions");
         int queued = 0;
         boolean active = scope.configured() && !scope.paused();
@@ -78,6 +79,7 @@ final class RemarkableStatus {
         else phase = "UP_TO_DATE";
 
         var body = object().put("phase", phase).put("queued", queued).put("review", issues.size()).put("blocked", blocked)
+                .put("automaticWrites", scope.automaticWrites())
                 .put("selectionRevision", scope.revision())
                 .put("canRequest", scheduler.isPresent() && active && !running && !waiting && !requested);
         body.set("lastSuccess", current ? state.get("lastSuccess") : null);

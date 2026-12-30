@@ -28,6 +28,7 @@ final class RemarkableConnections {
     private final ServerStore store;
     private final SecretKeySpec key;
     private final RemarkableState auth;
+    private final boolean periodic;
 
     record Claim(String owner, String restore, String operation, Device device) {
         @Override public String toString() { return "Claim[]"; }
@@ -38,6 +39,11 @@ final class RemarkableConnections {
     }
 
     RemarkableConnections(ServerStore store, Optional<String> configured) {
+        this(store, configured, false);
+    }
+
+    RemarkableConnections(ServerStore store, Optional<String> configured, boolean periodic) {
+        this.periodic = periodic;
         this.store = store;
         this.key = configured.map(RemarkableConnections::key).orElse(null);
         this.auth = new RemarkableState(store, AUTH, ID);
@@ -82,7 +88,8 @@ final class RemarkableConnections {
 
     private String tag(JsonNode state) {
         return etag(object().put("owner", store.owner()).put("restore", store.restoreGeneration())
-                .put("enabled", key != null).put("busy", busy(state)).put("version", state.path("version").asLong()));
+                .put("enabled", key != null).put("periodic", periodic).put("busy", busy(state))
+                .put("version", state.path("version").asLong()));
     }
 
     private boolean busy(JsonNode state) {
@@ -103,7 +110,7 @@ final class RemarkableConnections {
             }
         }
         var visible = object().put("available", key != null).put("paired", paired)
-                .put("reconnect", reconnect).put("busy", busy(state)).put("automaticWrites", false);
+                .put("reconnect", reconnect).put("busy", busy(state)).put("automaticWrites", periodic && paired && !reconnect);
         for (String field : new String[] {"lastCheck", "itemCount", "schemaVersion", "problem"})
             visible.set(field, state.get(field));
         return new ApiReplies(200, visible, tag(state), null);

@@ -69,34 +69,19 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS separate daily, weekly and event notebooks with independent edits");
     }
 
-    /** Use real periodic sweeps to observe committed edits from the running packaged server. */
-    private static void automatic(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
-            Optional<String> key, CloudProbe.Writer exchange) throws Exception {
-        var refresh = WorkerProbe.background(store, limits, key, exchange);
-        try {
-            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos();
-            while (true) {
-                var phase = store.transaction(OWNER, () -> new RemarkableStatus(store, limits, binding, refresh.scheduler())
-                        .page(null, 0, 10).body().path("phase").asText());
-                if (exchange.mutations > 0 && "UP_TO_DATE".equals(phase)) break;
-                check(System.nanoTime() < deadline, "PostgreSQL Desktop saves did not converge");
-                Thread.sleep(250);
-            }
-            System.out.println("PASS periodic worker observed the running PostgreSQL application's committed changes");
-        } finally {
-            refresh.close();
-        }
+    /** Claim the controlled pass before the running PostgreSQL server can pick up its request. */
+    private static void pass(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
+            RemarkableSchedule schedule) {
+        var job = store.transaction(OWNER, () -> {
+            schedule.request(binding, new RemarkableSelection(store, limits, binding));
+            return schedule.claim(OWNER).orElseThrow();
+        });
+        schedule.execute(job);
     }
 
     private static void reconcile(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
             RemarkableSchedule schedule) {
-        for (int pass = 0; pass < 2; pass++) {
-            store.transaction(OWNER, () -> {
-                schedule.request(binding, new RemarkableSelection(store, limits, binding));
-                return null;
-            });
-            schedule.execute(schedule.claim(OWNER).orElseThrow());
-        }
+        for (int attempt = 0; attempt < 2; attempt++) pass(store, limits, binding, schedule);
     }
 
     private static void layout(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding,
@@ -155,10 +140,10 @@ public final class DesktopWorkerProbe {
     }
 
     /** Inspect the ordinary HTTPS worker through a separate synthetic client, with no access to its session. */
-    private static void manual(RemarkableCloud peer, RemarkableLibrary cloud, Optional<String> key, String stage)
+    private static void automatic(RemarkableCloud peer, RemarkableLibrary cloud, Optional<String> key, String stage)
             throws Exception {
-        var record = Path.of("/tmp/manual-library.json");
-        if (stage.equals("manual-before")) {
+        var record = Path.of("/tmp/automatic-library.json");
+        if (stage.equals("automatic-before")) {
             var before = JsonValues.object().put("generation", cloud.root().generation());
             var entries = before.putObject("entries");
             cloud.entries().forEach((name, entry) -> entries.put(name, entry.hash()));
@@ -170,12 +155,12 @@ public final class DesktopWorkerProbe {
         check(cloud.entries().size() == entries.size() + 2, "Expected only a Dagsverk folder and one selected note");
         entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
                 "An unrelated item changed"));
-        boolean sent = stage.equals("manual-sent");
-        boolean received = stage.equals("manual-received");
+        boolean sent = stage.equals("automatic-sent");
+        boolean received = stage.equals("automatic-received");
         check(cloud.root().generation() == before.path("generation").asLong() + (sent ? 2 : received ? 3 : 4),
                 "Unexpected publication or echo of the tablet edit");
         if (received) {
-            System.out.println("PASS neither receiving a peer change nor saving a local edit sent an unrequested update");
+            System.out.println("PASS automatic download did not echo the peer edit");
             return;
         }
         var store = new ServerStore();
@@ -185,13 +170,13 @@ public final class DesktopWorkerProbe {
             var vault = new VaultCollection(store, limits);
             var id = store.transaction(owner, () -> VaultCollection.id(vault.get(new VaultPath("Trip log.md"))));
             var plan = new RemarkableWork(store, limits, key).plan(owner);
-            check(plan.known().size() == 2 && plan.account().equals(cloud.account()), "Unexpected manual selection");
+            check(plan.known().size() == 2 && plan.account().equals(cloud.account()), "Unexpected automatic selection");
             var folder = plan.known().get(VaultIndex.ROOT).remote();
             var doc = plan.known().get(id).remote();
             check(cloud.metadata(folder).name().equals("Dagsverk") && cloud.metadata(doc).parent().equals(folder.toString()),
                     "Selected note outside Dagsverk");
             var identity = new RemarkableSource.Identity(owner, id, doc);
-            var mapping = Path.of("/tmp/manual-notebook");
+            var mapping = Path.of("/tmp/automatic-notebook");
             if (!sent) {
                 check(Files.readString(mapping).equals(id + "/" + folder + "/" + doc), "A stable identity changed");
                 var updated = cloud.download(doc, cloud.metadata(doc).revision());
@@ -216,8 +201,8 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("manual-before", "manual-sent", "manual-received", "manual-updated").contains(args[0])) {
-            manual(peer, original, key, args[0]);
+        if (args.length == 1 && Set.of("automatic-before", "automatic-sent", "automatic-received", "automatic-updated").contains(args[0])) {
+            automatic(peer, original, key, args[0]);
             return;
         }
         if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release",
@@ -250,8 +235,7 @@ public final class DesktopWorkerProbe {
                     && selected.items().stream().anyMatch(item -> item.local().equals(local))
                     && selected.items().stream().anyMatch(item -> item.local().equals(tasks)), "Unexpected Desktop selection");
             if (publish) {
-                if (WorkerProbe.POSTGRES) automatic(store, limits, binding, key, exchange);
-                else schedule.execute(schedule.claim(OWNER).orElseThrow());
+                pass(store, limits, binding, schedule);
                 var published = work.plan(OWNER);
                 check(exchange.mutations == PUBLISHED && published.known().size() == PUBLISHED, "Unexpected publication count");
                 editJournal(published, peer, journal);
@@ -276,8 +260,7 @@ public final class DesktopWorkerProbe {
             var edited = store.transaction(OWNER, () -> vault.read(vault.get(tasks)));
             check(Arrays.equals(edited, done.getBytes(UTF_8)), "Unexpected checklist formatting at byte " +
                     Arrays.mismatch(edited, done.getBytes(UTF_8)));
-            if (WorkerProbe.POSTGRES) automatic(store, limits, binding, key, exchange);
-            else reconcile(store, limits, binding, schedule);
+            reconcile(store, limits, binding, schedule);
             var incoming = store.transaction(OWNER, () -> vault.get(FOLDER.resolve("Ink and images.md")));
             var id = VaultCollection.id(incoming);
             check(work.plan(OWNER).known().get(id).remote().equals(MIXED), "Lost imported identity");
@@ -338,7 +321,7 @@ public final class DesktopWorkerProbe {
                     FOLDER.resolve("Return.md"), null, true, RETURN.getBytes(UTF_8))));
             var generation = peer.root().generation();
             exchange.lose = true;
-            schedule.execute(schedule.claim(OWNER).orElseThrow());
+            pass(store, limits, binding, schedule);
             check(work.plan(OWNER).known().get(pending).pending() && peer.root().generation() == generation + 1,
                     "Expected a lost receipt after acceptance");
             System.out.println("PASS unconfirmed creation retained for account recovery");

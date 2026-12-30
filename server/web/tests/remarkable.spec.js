@@ -193,7 +193,7 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
 });
 
 async function selectionFixture(page, {entry, failure, inherited:byFolder = !!entry, paused = false,
-  automaticWrites = false, selectionRevision = progress.selectionRevision} = {}) {
+  automaticWrites = false, automaticAvailable = automaticWrites, selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
@@ -225,6 +225,7 @@ async function selectionFixture(page, {entry, failure, inherited:byFolder = !!en
       if (failure === 'stale') return reply({code:'STALE_VERSION'}, 412);
       if (failure === 'lost') return route.abort();
       rules = writes.at(-1);
+      automaticWrites = rules.automatic ?? automaticWrites;
       version++;
     }
     const focus = request.method() === 'POST' ? grouped.id : params.get('entryId');
@@ -236,7 +237,7 @@ async function selectionFixture(page, {entry, failure, inherited:byFolder = !!en
     const second = params.get('offset') === '3';
     const items = focus ? [grouped] : !inside ? [team] : second
       ? [{id:randomUUID(), name:'Budget.md',kind:'MARKDOWN'}] : [child,grouped,privateFile];
-    return reply({...rules, automaticWrites, selectionRevision, ancestors:inside ? [describe(team,false)] : [],
+    return reply({...rules, automaticAvailable, automaticWrites, selectionRevision, ancestors:inside ? [describe(team,false)] : [],
       items:items.map(item => describe(item,inherited)), ...(inside && !focus && !second ? {nextOffset:3} : {})});
   });
   return {writes,team,grouped,privateFile};
@@ -250,6 +251,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   await (await open(page)).getByRole('link',{name:'Choose notes and folders'}).click();
   const card = page.locator('.remarkable-selection');
   await expect(card).toContainText('Saving only stores your selection');
+  await expect(card.getByLabel('Sync changes automatically')).toBeHidden();
   const save = card.getByRole('button',{name:'Save selection'});
   await expect(save).toBeDisabled();
   await card.getByLabel('Include Studio').press('Space');
@@ -331,7 +333,8 @@ test('a read-only user can review the selection in Norwegian on narrow Desktop',
   expect(writes).toEqual([]);
 });
 
-async function openNote(page, request, {language='en-GB',name='Field notes.md', paired=true, readOnly=false, inherited=false, failure, paused=false} = {}) {
+async function openNote(page, request, {language='en-GB',name='Field notes.md', paired=true, readOnly=false,
+  inherited=false, failure, paused=false, automaticWrites=false} = {}) {
   await login(page,request,{language,readOnly});
   if (language === 'nb-NO') await setTheme(page,'timekeeper-dark');
   const headers = {Authorization:'Bearer ' + process.env.TIMEKEEPER_WEB_TOKEN};
@@ -340,8 +343,8 @@ async function openNote(page, request, {language='en-GB',name='Field notes.md', 
   });
   expect(response.ok()).toBe(true);
   const {id} = await response.json();
-  await fixture(page,paired);
-  const scope = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'},inherited,failure,paused});
+  await fixture(page,paired,automaticWrites);
+  const scope = await selectionFixture(page,{entry:{id,name,kind:'MARKDOWN'},inherited,failure,paused,automaticWrites});
   await page.locator('[data-tab=notes]').click();
   await noteEntry(page.locator('#notes-navigation'),name).click();
   const tools = language === 'en-GB' ? 'Note tools' : 'Notatverktøy';
@@ -404,6 +407,40 @@ for (const [language,width,height,name,sync,remove] of [
     await expect(item).toBeEnabled();
   });
 }
+
+test('returning to the open note after pairing keeps Note tools enabled', async ({page,request}) => {
+  const {trigger,menu,writes} = await openNote(page,request,{name:'Return from pairing.md',paired:false,automaticWrites:true});
+  const card = await open(page);
+  const code = card.getByLabel('One-time code',{exact:true});
+  await code.fill('abcdefgh');
+  await code.press('Enter');
+  await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible();
+  // Let the paired state and selection reach the editor while My Account still covers the workspace.
+  const action = page.locator('#notes-panel [aria-label="Sync with reMarkable"]');
+  await expect(action).toHaveJSProperty('hidden',false);
+  await page.locator('[data-tab=notes]').click();
+  await expect(page.locator('#notes-formatted')).toContainText('Workshop notes');
+  await expect(trigger).toBeEnabled();
+  await trigger.press('Enter');
+  await expect(menu.getByRole('menuitem',{name:'Sync with reMarkable',exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('the note menu confirms recurring sync in place for a new selection', async ({page,request}) => {
+  const {id,trigger,menu,writes} = await openNote(page,request,{name:'Trip log.md',automaticWrites:true});
+  await trigger.press('Enter');
+  const [question] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.message();
+    }),
+    menu.getByRole('menuitem',{name:'Sync with reMarkable'}).press('Enter')
+  ]);
+  expect(question).toContain('Automatically sync');
+  expect(question).toContain('Trip log');
+  await expect(page.locator('#notes-panel')).toContainText('This note syncs automatically with reMarkable');
+  expect(writes).toEqual([id]);
+});
 
 test('removing an inherited note preserves the paused folder and other notes', async ({page,request}) => {
   const {id,team,writes} = await openNote(page,request,{name:'In the folder.md',inherited:true,paused:true});
@@ -491,6 +528,44 @@ for (const [language,width,height,include,save,saved,action,running,done] of [
   ['en-GB',1440,1000,'Include Studio','Save selection','Selection saved','Sync now','Synchronizing','Up to date in the cloud'],
   ['nb-NO',390,844,'Ta med Studio','Lagre utvalg','Utvalget er lagret','Synkroniser nå','Synkroniserer','Oppdatert i skyen']
 ]) {
+  test('automatic selection can be paused or switched to manual in ' + language, async ({page,request}) => {
+    await page.setViewportSize({width,height});
+    await login(page,request,{language});
+    const narrow = width === 390;
+    if (narrow) await setTheme(page,'timekeeper-dark');
+    await fixture(page,true,true);
+    const {team,writes} = await selectionFixture(page,{automaticWrites:true});
+    await (await open(page)).locator('a[href="#account/remarkable/selection"]').click();
+    const card = page.locator('.remarkable-selection');
+    const auto = card.getByLabel(narrow ? 'Synkroniser endringer automatisk' : 'Sync changes automatically');
+    const pause = card.getByLabel(narrow ? 'Sett utvalget på pause' : 'Pause this selection');
+    const submit = card.getByRole('button',{name:save});
+    await expect(auto).toBeChecked();
+    await expect(submit).toBeDisabled();
+    await card.getByLabel(include,{exact:true}).check();
+    await pause.check();
+    await expect(card).toContainText(narrow ? 'Synkronisering satt på pause' : 'Sync paused');
+    await expect(auto).toBeChecked();
+    await pause.uncheck();
+    const {changes} = await progressFixture(page,{ready:true});
+    await submit.click();
+    await expect(card.getByRole('status')).toContainText(saved);
+    expect(writes).toEqual([{included:[team.id],excluded:[],paused:false,automatic:true}]);
+    await expect(card.locator('.remarkable-progress')).toHaveAttribute('aria-busy','false');
+    await auto.scrollIntoViewIfNeeded();
+    await captureScreenshot(page,{path:'test-results/remarkable-automatic-' + language + '.png',fullPage:true});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+    await auto.press('Space');
+    await expect(card).toContainText(narrow ? 'Når du lagrer, lagres bare utvalget' : 'Saving only stores your selection');
+    await expect(card.getByRole('button',{name:action,exact:true})).toBeDisabled();
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    await expect(card.getByRole('button',{name:action,exact:true})).toBeEnabled();
+    expect(writes.at(-1)).toEqual({included:[team.id],excluded:[],paused:false,automatic:false});
+    expect(changes).toEqual([]);
+  });
+
   test('manual document sync sends only a confirmed, saved selection in ' + language, async ({page,request}) => {
     await page.setViewportSize({width,height});
     await login(page,request,{language});

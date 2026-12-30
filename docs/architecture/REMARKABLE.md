@@ -8,10 +8,10 @@ for reproducible synthetic service tests. The [cloud verification
 record](../verification/REMARKABLE-CLOUD.md) separates these results from
 the provider attempt and the offline device evidence below.
 
-Keep automatic writes disabled. Start with a narrow Java 21 reader and
-writer for v6 block framing. Keep rmscene as an independent fixture generator
-and comparison tool outside the server distribution. Defer the full text
-codec and cloud transport decision until device tests establish compatibility.
+The server implements v6 reading and writing in Java 21. Keep rmscene
+as an independent fixture generator and comparison tool outside the
+server distribution. See [background coordination](#background-coordination)
+for the current automatic sync policy.
 
 ## What Primstav already implements
 
@@ -180,7 +180,7 @@ This test selects a word within a single run on a single page and uses
 synthetic counters. It writes no files. It cannot establish valid author
 counter allocation across devices, whether the retained style data depends
 on a deleted character, or how the tablet would reflow the text and ink.
-Automatic publication remains blocked.
+This experiment alone did not establish automatic publication support.
 
 ## Reading native text on 2026-12-21
 
@@ -604,8 +604,8 @@ sequence on synthetic documents, including the packaged HTTPS client.
 
 ## Common copies and worker recovery
 
-The worker primitives are exercised against a simulated service. They
-do not enable automatic writes. A mapping belongs to the Dagsverk
+The worker primitives are exercised against a simulated service.
+A mapping belongs to the Dagsverk
 owner, verified cloud account, vault collection and stable entry ID.
 The worker allocates a remote UUID before attempting creation. A title
 or path match never establishes identity.
@@ -761,13 +761,20 @@ over-quota documents remain in the cloud.
 
 ### Background coordination
 
-The packaged HTTP exchange requires **Sync now**. The scheduler reads
-only owners with explicit pending requests. It consumes a request when
-it grants the lease. The request is valid for five minutes and carries
-the selection fence and vault snapshot from the confirmed status.
-The initial inventory must still match before cloud access. An expired
-worker cannot silently start a new pass. The next manual request can
-resolve a retained receipt by reading the provider.
+The packaged server scans paired owners every five seconds. A saved,
+active selection with automatic sync enabled authorizes recurring work.
+The worker picks up committed vault changes on its next sweep and backs
+off between cloud polls when idle. New selections default to automatic
+sync in Desktop. A selection saved before this option existed remains
+manual until its owner enables automatic sync. Pairing alone selects
+nothing. A restore pauses saved rules.
+
+A one-time request is consumed when the scheduler grants the lease.
+It is valid for five minutes and carries the selection fence and vault
+snapshot from the confirmed status. Manual and targeted requests
+recheck the initial inventory before cloud access. An expired worker
+cannot silently restart a manual pass. The next request can resolve
+a retained receipt by reading the provider.
 
 The coordinator visits bounded batches of owners and permits two
 concurrent passes per replica. Each pass claims a six-minute owner
@@ -776,9 +783,8 @@ access and acceptance check the current owner lease and selection.
 Changing the connection, changing the scope or restoring the instance
 fences earlier work. Network access never holds the scheduling lock.
 
-The disposable rig also tests periodic coordination. Only that fixture
-can schedule a pass on a committed vault or selection change and poll
-an idle library at intervals up to ten minutes.
+After a successful change the next cloud check is due in 20 seconds.
+An idle library is polled at increasing intervals up to ten minutes.
 Temporary failures wait at least 15 seconds and respect the
 provider's retry delay. Account throttling and its displayed reason
 survive a selection change or a fresh pairing to the same account.

@@ -8,7 +8,10 @@ export function buildActionsMenu(field){
   menu.className='dropdown-menu markdown-actions-menu shadow';menu.id='markdown-actions-'+crypto.randomUUID();menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label',t('markdown.note_tools'));
   trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-controls',menu.id);
   f.actionsTrigger=trigger;f.actionsMenu=menu;f.toolbar.append(trigger);f.root.append(menu);
-  const choices=()=>[...menu.querySelectorAll('button')].filter(button=>!button.disabled&&!button.closest('[hidden]'));
+  // Account settings can refresh an editor behind the hidden workspace. Only hidden actions
+  // and groups inside this menu affect the trigger when the same document becomes visible again.
+  const choices=()=>[...menu.querySelectorAll('button')].filter(button=>
+    !button.disabled&&!menu.contains(button.closest('[hidden]')));
   const position=()=>{
     if(!menu.matches(':popover-open'))return;
     const viewport=f.compactTools?.matches?window.visualViewport:null;

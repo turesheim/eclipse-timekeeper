@@ -29,6 +29,7 @@ final class RemarkableSelection {
     private final String snapshot;
     private final VaultPath assets;
     private final ObjectNode state;
+    private final boolean periodic;
     private Rules rules;
 
     record Rules(Set<UUID> included, Set<UUID> excluded, boolean paused) {
@@ -63,6 +64,11 @@ final class RemarkableSelection {
     }
 
     RemarkableSelection(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding) {
+        this(store, limits, binding, false);
+    }
+
+    RemarkableSelection(ServerStore store, VaultLimits limits, RemarkableConnections.Binding binding, boolean periodic) {
+        this.periodic = periodic;
         this.store = store;
         this.limits = limits;
         this.binding = binding;
@@ -91,6 +97,9 @@ final class RemarkableSelection {
     String snapshot() { return snapshot; }
     boolean configured() { return !rules.included().isEmpty(); }
     boolean paused() { return rules.paused(); }
+    /** Older selections were saved with a promise that no files would move. Only new selections default on. */
+    boolean automatic() { return state.path("automatic").asBoolean(state.path("version").asLong() == 0); }
+    boolean automaticWrites() { return periodic && automatic(); }
 
     /** A worker also checks the particular entry. An unrelated note save must not expire every lease. */
     String fence() {
@@ -216,7 +225,8 @@ final class RemarkableSelection {
         if (focus != null && (parent != null || offset != 0)) throw ApiFailure.validation();
         String current = tag();
         if (offset > 0 || match != null) RemarkableState.match(current, match);
-        var result = object().put("automaticWrites", false).put("selectionRevision", revision());
+        var result = object().put("automaticAvailable", periodic).put("automaticWrites", automaticWrites())
+                .put("selectionRevision", revision());
         rules.write(result);
         var ancestors = result.putArray("ancestors");
         var items = result.putArray("items");
@@ -264,7 +274,7 @@ final class RemarkableSelection {
         var parent = index.get(uuid(leaf.path("parentId")));
         if (!selected(parent)) include.add(local);
         if (include.size() > 2048) throw ApiFailure.conflict();
-        replace(new Rules(include, exclude, false));
+        replace(new Rules(include, exclude, false), automaticWrites());
         return page(null, null, local, 0, 1);
     }
 
@@ -274,14 +284,16 @@ final class RemarkableSelection {
         // A tombstone may keep a prior rule for recovery. No new rule may target a hidden or missing ID.
         for (UUID id : next.included) if (!rules.included.contains(id)) entry(id);
         for (UUID id : next.excluded) if (!rules.excluded.contains(id)) entry(id);
-        replace(next);
+        // A client can change its rules without granting a new recurring authorization.
+        if (!next.equals(rules) || input.has("automatic"))
+            replace(next, input.path("automatic").asBoolean(state.path("automatic").asBoolean(false)));
         return page(null, null, null, 0, limits.pageSize());
     }
 
-    private void replace(Rules next) {
-        if (!next.equals(rules)) {
+    private void replace(Rules next, boolean automatic) {
+        if (!next.equals(rules) || automatic != automatic()) {
             next.write(state);
-            state.put("account", binding.account()).put("collection", collection)
+            state.put("automatic", automatic).put("account", binding.account()).put("collection", collection)
                     .put("restore", store.restoreGeneration())
                     .put("modifiedAt", store.now().toString());
             row.save(state);

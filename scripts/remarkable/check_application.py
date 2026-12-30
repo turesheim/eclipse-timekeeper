@@ -216,7 +216,7 @@ def exercise():
     def scan(tag):
         state, tag = call('POST', API + '/check', tag=tag)
         require(state['lastCheck'] and state['itemCount'] == 2 and state['schemaVersion'] == 3
-                and not state['automaticWrites'], 'Expected the seeded read-only library')
+                and state['automaticWrites'], 'Expected the seeded library and automatic sync capability')
         return tag
 
     def worker(stage, device_key=None):
@@ -310,7 +310,7 @@ def exercise():
                 scan(pair(current))
             renewed, tag = call()
             require(renewed['paired'] and not renewed['reconnect'] and renewed['lastCheck']
-                    and renewed['itemCount'] == 2 and not renewed['automaticWrites'], 'Fresh pairing failed')
+                    and renewed['itemCount'] == 2 and renewed['automaticWrites'], 'Fresh pairing failed')
             restored, _ = call(path=selection)
             require(restored['included'] == [folder] and restored['paused'], 'Re-pairing changed the selection')
             require(not call(role='other')[0]['paired'], 'Re-pairing crossed accounts')
@@ -402,16 +402,16 @@ def exercise():
 
     if WORKER.is_dir():
         # Preserve the original gated worker scenarios above. Exercise real HTTPS PUTs through a separate owner.
-        worker('manual-before')
+        worker('automatic-before')
         with server():
-            desktop(role='member', manual='send', code=code())
-        worker('manual-sent')
+            desktop(role='member', automatic='send', code=code())
+        worker('automatic-sent')
         with server():
-            desktop(role='member', manual='receive')
-        worker('manual-received')
+            desktop(role='member', automatic='receive')
+        worker('automatic-received')
         with server():
-            desktop(role='member', manual='update')
-        worker('manual-updated')
+            desktop(role='member', automatic='update')
+        worker('automatic-updated')
 
 
 async def fixture_connection(reader, writer, tls):
@@ -560,7 +560,7 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['manual-original.png', 'manual-selection.png', 'manual-synced.png', 'manual-returned.png',
+            captures.extend(['automatic-original.png', 'automatic-selection.png', 'automatic-synced.png', 'automatic-returned.png',
                              'restored-drawing.png', 'restored-connection.png',
                              'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
                              'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
