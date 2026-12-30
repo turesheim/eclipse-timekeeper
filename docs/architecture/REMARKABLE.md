@@ -788,6 +788,13 @@ There is no cross-system delete request.
 
 ### Progress and manual refresh
 
+The individual Notes action binds the stable note ID into the pending
+request's validator. A worker that only understands whole selections
+cannot claim it. The worker follows the selected ancestor chain and
+retains all existing mappings for move safety. Unrelated notebooks and
+incoming discovery stay outside the pass. A partial pass leaves the
+full selection due for a later check.
+
 `GET /api/v1/remarkable/sync` reports the paired owner's current selection.
 It uses the vault and private work records without opening notebooks or
 contacting the provider. The queued count includes folders and notes, and

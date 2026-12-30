@@ -20101,6 +20101,79 @@
         }
       }
     },
+    "/remarkable/selection/{entryId}": {
+      "post": {
+        "operationId": "syncRemarkableNote",
+        "summary": "Select and queue one note for reMarkable",
+        "description": "Require the selection ETag for an eligible unselected note. Atomically include the note and request a single two-way pass limited to its linked images and selected ancestor chain. No sibling notebooks or newly discovered documents are synced. Reject folders, a paused selection, pending transfers and provider backoff. A success reports the updated selection for this entry, without confirming cloud or tablet delivery.",
+        "x-required-permission": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated selection for the requested note and its ancestors.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableSelection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/remarkable/selection": {
       "get": {
         "operationId": "remarkableSelection",

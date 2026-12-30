@@ -14,6 +14,7 @@ import {dateTimeFormat} from './formatters.js';
 import {SidebarActions} from './sidebar-actions.js';
 import {SidebarResize} from './sidebar-resize.js';
 import {NoteContents} from './note-contents.js';
+import {remarkableNote} from './remarkable-note.js';
 
 const node=(tag,text,className)=>{const value=document.createElement(tag);if(text!==undefined)value.textContent=text;if(className)value.className=className;return value;};
 const action=(label,run,name)=>{const value=node('button',name?'':label,'btn btn-outline-secondary');value.type='button';if(name)iconButton(value,name,label);value.addEventListener('click',run);return value;};
@@ -77,10 +78,7 @@ export class NotesView {
     resources.manualBannerImage=()=>!!this.note&&!this.note.deleted&&['MARKDOWN','WEEK','EVENT'].includes(this.note.kind);
     const host=node('div',undefined,'notes-markdown');this.markdown=new MarkdownField(host,()=>{this.controls();this.autosave?.changed();},()=>{this.contents?.update();if(this.dirty()&&!this.saveFailed&&!this.stale)this.autosave?.changed();},'notes',(file,image)=>this.upload(file,image),resources);
     this.markdown.toolbar.after(this.documentTitle,this.markdown.client.line,this.markdown.banner.dom);
-    this.remarkable=action(t('remarkable.note_action'),()=>{
-      if(this.note&&!this.remarkable.disabled&&!this.remarkable.hidden)location.hash='#account/remarkable/selection/'+this.note.id;
-    },'tablet');
-    this.remarkable.hidden=true;this.documentTools.append(this.remarkable);
+    this.remarkable=remarkableNote(this,action);
     this.markdown.addActionsGroup(this.documentTools);this.editor.append(this.markdown.actionsMenu);this.editor.addEventListener('keydown',event=>this.markdown.historyShortcut(event));
     document.addEventListener('timekeeper:remarkable-connection',()=>{this.remarkableSession=null;if(this.visible)void this.checkRemarkable();});
     this.contentsRoot=node('aside',undefined,'notes-contents');this.contentsRoot.id='notes-contents';this.contentsRoot.setAttribute('aria-label',t('layout.right_sidebar'));
@@ -97,7 +95,7 @@ export class NotesView {
     for(const [field,key]of [['createdAt','notes.created'],['modifiedAt','notes.modified']]){const label=node('span'),time=node('time');label.append(document.createTextNode(t(key)+' '),time);this.savedDates[field]=time;this.timestamps.append(label);}
     this.documentPath=node('span',undefined,'notes-document-path');this.timestamps.append(this.documentPath);
     const footer=node('div',undefined,'notes-footer');footer.append(this.status,this.timestamps);this.retrySave=action(t('journal.retry_save'),()=>void this.retryCommit());this.retrySave.hidden=true;footer.append(this.retrySave);
-    this.editor.append(fileTools,this.empty,host,this.preview,footer);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(this.error,this.layout);
+    this.editor.append(fileTools,this.empty,host,this.preview,this.remarkable.feedback,footer);this.layout.append(this.sidebar,this.resize,this.editor,this.contentsResize,this.contentsRoot);root.append(this.error,this.layout);
     this.sidebarActions=new SidebarActions('notes-main-actions',root,{left:{panel:this.sidebar,separator:this.resize,collapseOnNarrow:true,breakpoint:760},right:{panel:this.contentsRoot,separator:this.contentsResize,collapseOnNarrow:true}},()=>{this.closeSortMenu(false);this.fit();});
     this.toggle=this.sidebarActions.items.find(item=>item.side==='left').button;this.toggle.classList.add('notes-drawer-toggle');
     this.dialog=node('dialog',undefined,'app-dialog');this.dialogTitle=node('h2');this.dialogTitle.id='notes-path-title';this.dialog.setAttribute('aria-labelledby',this.dialogTitle.id);
@@ -191,7 +189,7 @@ export class NotesView {
     this.controls();
   }
   show(){this.visible=true;this.contents.show();window.scrollTo(0,0);this.fit();if(this.session){void this.checkRemarkable();void this.reload();}}
-  hide(){this.visible=false;this.contents.hide();this.clearDrag();}
+  hide(){this.visible=false;this.remarkable.controls(false,false);this.contents.hide();this.clearDrag();}
   clearDropTarget(){this.navigation.classList.remove('notes-drop-target');for(const node of this.navigation.querySelectorAll('.notes-drop-target'))node.classList.remove('notes-drop-target');}
   clearDrag(){
     const refresh=this.reloadAfterDrag,session=this.session;this.dragged=null;this.treePointerPending=false;this.reloadAfterDrag=false;this.clearDropTarget();
@@ -244,9 +242,7 @@ export class NotesView {
     this.collapseAll.disabled=!this.session||!this.info||this.busy||this.showTrash;
     this.expandAll.disabled=this.collapseAll.disabled||this.expandAllRequested;
     this.download.hidden=!this.note||this.note.kind!=='BINARY'&&this.note.kind!=='ASSET'||this.note.deleted;this.download.disabled=!!this.busy;
-    this.remarkable.hidden=!this.writable||!this.session||this.session!==this.remarkableSession||!this.remarkablePaired||
-      !this.note||this.note.deleted||!['MARKDOWN','DAY','WEEK','EVENT','FOLDER'].includes(this.note.kind);
-    this.remarkable.disabled=!write||!!this.saving||!!this.titleSaving;
+    this.remarkable.controls(write,this.writable&&this.session&&this.session===this.remarkableSession&&this.remarkablePaired);
     this.empty.hidden=!this.note||!!this.selectedPreview||!this.binary&&!this.note.deleted;this.preview.hidden=!this.selectedPreview;this.markdown.root.hidden=!this.note||this.binary||this.note.deleted;
     const host=this.markdown.root.hidden?this.fileTools:this.markdown.toolbar;if(this.markdown.actionsTrigger.parentElement!==host)host.append(this.markdown.actionsTrigger);
     if(this.documentTitle.previousElementSibling!==host)host.after(this.documentTitle);

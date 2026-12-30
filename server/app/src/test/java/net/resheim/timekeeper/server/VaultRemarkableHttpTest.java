@@ -158,11 +158,20 @@ class VaultRemarkableHttpTest {
             assertEquals(422, call("a", "PUT", "/selection", initial,
                     rules(false, List.of(ids[0]), List.of(ids[0]))).statusCode());
             for (UUID rejected : List.of(ids[5], ids[6], foreign, UUID.randomUUID())) {
+                assertEquals(404, call("a", "POST", "/selection/" + rejected, initial, null).statusCode());
                 assertEquals(404, call("a", "GET", "/selection?entryId=" + rejected, null, null).statusCode());
                 assertEquals(404, call("a", "PUT", "/selection", initial,
                         rules(false, List.of(rejected), List.of())).statusCode());
             }
+            String target = "/selection/" + ids[2];
+            assertEquals(400, call("a", "POST", target + "?owner=b", initial, null).statusCode());
+            assertEquals(403, call("read", "POST", target, initial, null).statusCode());
+            assertEquals(428, call("a", "POST", target, null, null).statusCode());
+            assertEquals(422, call("a", "POST", "/selection/" + ids[0], initial, null).statusCode());
+            assertEquals(409, call("a", "POST", target, initial, null).statusCode());
+            assertEquals(initial, scope("").header("ETag"), "Unavailable worker must not change the selection");
             var saved = call("a", "PUT", "/selection", initial, request);
+            assertEquals(412, call("a", "POST", target, initial, null).statusCode());
             assertEquals(200, saved.statusCode());
             String active = saved.header("ETag");
             assertNotEquals(initial, active);

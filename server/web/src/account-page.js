@@ -1,6 +1,7 @@
 import { t as i18nText } from "./i18n.js";import { renderAccount } from './account.js';
 import { settingsView } from './settings-view.js';
 import { node, link } from './account-ui.js';
+import { icon } from './icons.js';
 import { createArchiveDownloads } from './archive-download.js';
 const $ = (id) => document.getElementById(id);
 let context = null,generation = 0,navigation = 0,view = null,acceptedHash = '';
@@ -75,6 +76,7 @@ async function show(hash, ask = true, focus = $('workspace-navigation')) {
     const part = ['profile', 'snippets', 'typography', 'password', 'passkeys', 'tokens', 'data', 'import', 'calendars', 'labels', 'clients', 'projects', 'focus', 'notes', 'storage', 'task-providers', 'remarkable'].includes(hash.split('/')[1]) ? hash.split('/')[1] : 'profile';
     for (const [key, title] of [['profile', i18nText("ui.profile")], ['snippets', i18nText('snippets.title')], ['typography', i18nText('typography.title')], ['password', i18nText("ui.password")], ['passkeys', i18nText("ui.passkeys")], ['calendars', i18nText('calendar.subscriptions')], ['task-providers',i18nText('task_providers.title')], ['remarkable',i18nText('remarkable.title')], ['notes', i18nText('notes.title')], ['storage',i18nText('storage.title')], ['clients', i18nText('ui.clients')], ['projects', i18nText('ui.projects')], ['labels', i18nText('ui.labels')], ['focus', i18nText('focus.title')], ['tokens', i18nText("ui.api_tokens")], ['data', i18nText("ui.your_data")], ['import', i18nText("ui.import")]]) {
       const item = link(title, `#account/${key}`, 'nav-link');if (key === part) {item.classList.add('active');item.setAttribute('aria-current', 'page');}
+      if (key === 'remarkable') item.prepend(icon('remarkable'), ' ');
       $('account-navigation').append(item);
     }
     await view.run(() => ['clients','projects'].includes(part) ? scope.renderCatalog(currentView,part) : part === 'calendars' ? scope.renderCalendars(currentView) : part === 'labels' ? scope.renderLabels(currentView) : part === 'focus' ? scope.renderFocus(currentView) : renderAccount(currentView, part));
