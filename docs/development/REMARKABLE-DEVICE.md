@@ -35,7 +35,9 @@ Importing several versions could overwrite or duplicate the notebook.
 The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
 For the mixed notebook the typed source excludes its two placed images.
-The wiki brackets around Øya and the Python code fences remain visible.
+The small tick to the right is a pen stroke, separate from the checkbox.
+The wiki reference to Øya remains text on the tablet. The Python code
+and its fences use ordinary text.
 If you see a literal `#` before Blåbær, `- [ ]` or `==tekst==`, record
 the problem. Do the word edits separately from checking the box.
 

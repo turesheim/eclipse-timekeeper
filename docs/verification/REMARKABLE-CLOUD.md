@@ -604,6 +604,15 @@ pen coordinates and image rectangles in the new sample and both edits.
 The packaged reader recovered the exact Markdown after each change.
 The offline layout check still held both automatic edits for review.
 
+On the corrected **Blåbær** sample the Paper Pro tester confirmed the
+heading, emoji, checklist, table, colour grid and the separate pen tick.
+After editing a word and reopening the notebook, the tester could move
+the tick, reopen and erase it. The picture and text remained independently
+editable. Code appeared as ordinary text. The wiki reference did not
+navigate on the tablet. The tester did not report the weight of the
+highlighted word. This was a local import test, without an official
+cloud round trip or a comparison of the tablet's exported bytes.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
