@@ -10,6 +10,7 @@ See the [detailed web client guide](../operations/WEB-CLIENT.md) for more workfl
 
 - [Write journals and notes in the Markdown editor](MARKDOWN-EDITOR.md).
 - [Pair with reMarkable and sync a test note](REMARKABLE.md).
+- [See how Markdown styles appear on reMarkable](REMARKABLE.md#markdown-styles-on-remarkable).
 
 ## Account and data
 

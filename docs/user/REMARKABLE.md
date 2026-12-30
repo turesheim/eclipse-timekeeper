@@ -6,6 +6,9 @@ automatically brings back supported changes. The server continues
 syncing while the browser is closed. Only selected notes and folders
 participate.
 
+See [Markdown styles on reMarkable](#markdown-styles-on-remarkable)
+for examples of headings, tasks, highlights, links, pictures and code.
+
 **Tablet compatibility is still being tested.** Start with a disposable
 note and keep a backup. Use a reMarkable account linked to a test tablet. This
 unofficial connection gives Dagsverk access at the account level.
@@ -89,23 +92,93 @@ a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
 
+During a sync, a directly selected note can move to the top of
+the Dagsverk folder when you exclude its previous folder. Check the old
+location first if another device has changed it.
+
+If a folder warning mentions items outside your selection, check its
+contents in both places. A tablet may have moved an excluded notebook
+into the folder. Or you may have moved a note out of the selection
+in Dagsverk while the cloud folder was being renamed. To keep the
+notebook outside the move, place it outside that folder on the tablet.
+The next sync checks the folder again. You can leave the selection as
+it is.
+
+## Markdown styles on reMarkable
+
+Dagsverk keeps the original Markdown and sends an editable notebook.
+All the text of a new note goes on **one scrolling page**. Pictures
+follow on separate pages in the same notebook. The private header
+(frontmatter) stays in Dagsverk.
+
+Try this in **Markdown source** in a new note.
+
+```markdown
+# Fieldwork 🐦
+
+## Departure
+
+- [ ] Pack the **blue** bag
+- [x] Ask _Ada_ about ==weather==
+```
+
+On the tablet, **Fieldwork 🐦** is a heading and **Departure** is a
+subheading. Both tasks have tappable checkboxes. **blue** and **weather**
+look bold and *Ada* looks italic. Check the first task on the tablet
+and let it sync. The source becomes `- [x] Pack the **blue** bag`.
+The second task still says `==weather==`, even though the tablet displays
+highlights and bold text alike.
+
+### Headings, lists and tasks
+
+| Markdown in Dagsverk | What appears on reMarkable |
+| --- | --- |
+| A paragraph or a blank line | Editable text or a blank line. Long lines wrap to fit. |
+| `# Fieldwork` | Heading |
+| `## Departure` through `###### Departure` | One bold subheading style. Dagsverk keeps the original heading level. |
+| `- Camp`, `* Camp` or `+ Camp` | Bullet. Indented sublists share one nested bullet style. |
+| `1. Camp` | The number and period remain part of the text. |
+| `- [ ] Pack`, `* [x] Pack` or `+ [X] Pack` | Open or checked task. Tapping the box updates the existing checklist item in Dagsverk. |
+| `[ ] Pack` or `- \[ ] Pack` | Visible brackets. A task needs a list marker and an unescaped checkbox. |
+
+### Emphasis, links and code
+
+| Markdown in Dagsverk | What appears on reMarkable |
+| --- | --- |
+| `**blue**` or `__blue__` | **blue** |
+| `*Ada*` or `_Ada_` | *Ada* |
+| `==weather==` | **weather** in bold, without a coloured background |
+| `` `print()` `` | Ordinary text, without backticks or a special code font |
+| A fenced code block | The fences, language name and code remain visible as text. |
+| `[Map](https://example.org)` | `Map (https://example.org)`. A web address used as its own label appears once. |
+| `[[Øya]]` or `[Plan](Plan.md)` | The reference stays visible as text. Open linked notes in Dagsverk. |
+| `~~old~~`, `H~2~O`, `x^2^`, `> Quote` or `---` | Dagsverk sends the punctuation as ordinary text. |
+
+Keep emphasis simple. For example, `==check **today**==` can show
+the equals signs around the phrase, with only **today** in bold.
+An emoji such as 🐦 is a text character. A saved shortcode such as
+`:blueberries:` stays as typed.
+
 ### Edit formatted notes
 
-New notebooks use native headings, bullets and checkboxes for ordinary
-Markdown headings, lists and tasks. Tap a checkbox to complete a task.
-A supported edit keeps the original list marker, line endings and private
-frontmatter in Dagsverk. Keep a copy of the Markdown if you export the
-notebook separately.
+Change a word inside an existing style or tap a checkbox on the tablet.
+Dagsverk uses the original note to put the edit back inside the right
+markers. For example, extending **blue** to **light blue** in a highlight
+gives `==light blue==`. Unchanged lines, list markers, line endings and
+frontmatter are preserved.
 
-When you sync an ordinary paragraph first, you can turn it into a task
-or add emphasis later. This also works for new tasks appended to a
-formatted note. An imported plain notebook keeps its literal text.
+You can add a first heading, task or emphasis to a plain note you
+started in Dagsverk. You can also append formatted tasks. Changing
+several paragraphs at once, editing across style boundaries or changing
+a link target on the tablet can require review. Check **My Account →
+reMarkable** for **Needs attention**.
 
-Simple bold and italic spans use native formatting. Highlights such as
-`==important==` appear in bold. Web links show their addresses as text.
-Inline code is readable without the backticks. Fenced examples, unsupported
-syntax and very large notes stay literal. Edits across formatting boundaries
-can require review. Check **My Account → reMarkable** if changes stop.
+Keep the Markdown if you export the notebook separately. A notebook
+first imported from reMarkable starts with the visible typed text.
+Dagsverk cannot infer whether a bold word originally used `**`, `__`
+or `==`. Very large notes can also show literal Markdown. Formatting
+is skipped above 8,193 lines or roughly 256,000 characters of body
+text. Some characters, including many emoji, count twice.
 
 ### Notes you synced with an earlier version
 
@@ -128,17 +201,39 @@ The width limits the displayed size. A link like
 the editable draw.io data. Use one image per line and up to eight images
 and generated graphics in total. Dagsverk does not fetch external URLs.
 
-During a sync, a directly selected note can move to the top of
-the Dagsverk folder when you exclude its previous folder. Check the old
-location first if another device has changed it.
+The text page shows the filename for a wiki image and the label for a
+Markdown image. For example, `![[Map.png|200]]` shows `Map.png` and
+`![Campsite](Camp.png)` shows `Campsite`. A JPEG link stays as text.
 
-If a folder warning mentions items outside your selection, check its
-contents in both places. A tablet may have moved an excluded notebook
-into the folder. Or you may have moved a note out of the selection
-in Dagsverk while the cloud folder was being renamed. To keep the
-notebook outside the move, place it outside that folder on the tablet.
-The next sync checks the folder again. You can leave the selection as
-it is.
+### Tables and diagrams
+
+Keep the source in Dagsverk. For a simple table or a supported Mermaid
+flowchart, the notebook contains the typed source **and** a picture
+on a later page. Turn the page to see it. To change the picture, edit
+the source in Dagsverk. If an update could move a drawing away from
+the part you annotated, Dagsverk holds the change for review.
+
+Here are two examples you can paste into **Markdown source**.
+
+````markdown
+| Item | Count |
+| --- | ---: |
+| Bag | 2 |
+
+```mermaid
+flowchart LR
+A[Pack] --> B[Walk] --> C[Camp]
+```
+````
+
+- **Tables** need a pipe at both ends of every row and the same number
+  of cells in each row. Use up to eight columns and 25 lines including
+  the header and separator.
+- **Flowcharts** use `flowchart` or `graph` with `LR`, `TD` or `TB` and a
+  single chain of two to eight distinct nodes on the next line.
+
+Branching diagrams, PlantUML blocks and tables too wide to fit can still
+be read as source. For a more complex drawing, link a local PNG.
 
 ## Troubleshooting
 
@@ -194,9 +289,12 @@ and review the paused selection.
 
 ## What has been tested
 
-Two Paper Pro exports from software 3.30.0.115 were read offline. The
-[verification record](../verification/REMARKABLE-CLOUD.md) separates those
-results from the disposable service tests. Live pairing with a linked
-test account, reopening edits on a physical tablet and the applicable
-Connect requirements remain unverified in the test rig. Test with copies
-before selecting important notes.
+Two Paper Pro exports from software 3.30.0.115 were read offline. In
+separate local imports on a Paper Pro, a tester reopened a long note
+after editing a word and checking a task. In a mixed notebook, the
+tester moved and erased a pen mark while the picture and text remained
+editable. The [verification record](../verification/REMARKABLE-CLOUD.md)
+separates these observations from the disposable service tests.
+Fresh pairing with a linked test account, delivery through the official
+cloud and the applicable Connect requirements still need verification.
+Test with copies before selecting important notes.

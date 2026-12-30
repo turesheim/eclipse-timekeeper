@@ -24,9 +24,11 @@ to show or hide the left and right sidebars. Each view keeps its own settings.
   time manually, including time without a task.
 - **Notes** opens your notebook. Use the folder navigator to find notes and the
   [Markdown editor](MARKDOWN-EDITOR.md) to write them.
-  To [sync a test note with reMarkable](REMARKABLE.md), open
-  **My Account → reMarkable**, pair your account and save a selection.
-  Choose **Sync now** to send and receive changes.
+  To [sync a test note with reMarkable](REMARKABLE.md), pair your account
+  in **My Account → reMarkable**. In the note, choose
+  **Note tools (…) → Sync with reMarkable**. New selections sync automatically.
+  See [how Markdown styles appear on reMarkable](REMARKABLE.md#markdown-styles-on-remarkable)
+  for examples of headings, checkboxes, highlights and pictures.
 
 Open **My Account** to set your time zone and manage clients, projects and labels.
 See the [account and data guides](README.md#account-and-data) for sign-in,
