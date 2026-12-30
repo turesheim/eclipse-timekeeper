@@ -54,9 +54,11 @@ every command group required by the session's changes.
 | Contract | Python tests under `common/api/tests` |
 | Web | Existing Node unit tests and generated-asset checks |
 | Server | Independent server Maven reactor, `verify` |
+| Server for notebook conversion | `server-remarkable` runs the app's reMarkable tests and the upstream modules for isolated notebook changes |
 | Eclipse | Root Tycho reactor, `verify` |
 
-`--full` runs all these groups. Runtime/package/browser/installed-client and
+`--full` runs the full server reactor once along with the other groups.
+Runtime/package/browser/installed-client and
 deployment acceptance still follow the [component guides](REPOSITORY.md).
 For example, a UI behavior change needs relevant Playwright scenarios against
 a package built from that source. A CSS-only edit may need visual checks even
@@ -131,6 +133,9 @@ Local preflight can reuse successful tooling, contract, web and server checks
 from the latest passing `--affected` run for up to 24 hours. Staging or
 committing identical files preserves eligibility. A source edit, changed
 command or change to the recorded tool environment invalidates reuse.
+The focused notebook check cannot satisfy the full server check. When
+packaged recovery is selected, a clean rebuild repeats the recovery test
+class to supply the current test classpath for the restore fixture.
 The plan lists reused checks. Preflight still builds a clean distribution for
 selected acceptance checks and runs them against that commit. Use
 `--pre-pr --ci-full` to bypass reuse and request full coverage. GitHub Actions

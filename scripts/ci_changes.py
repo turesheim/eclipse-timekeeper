@@ -38,6 +38,23 @@ def validation_jobs(paths):
     return {"code": bool(product), "eclipse": any(desktop_path(p) for p in product)}
 
 
+# Only the notebook codec has this test scope. Keep transport, credentials,
+# storage, worker coordination and new classes on the ordinary reactor.
+NOTEBOOK_CODEC = {
+    f'server/app/src/{source}/java/net/resheim/timekeeper/server/Remarkable{name}.java'
+    for source, names in (
+        ('main', ('Diagram', 'Illustrations', 'Markup', 'NewNotebook', 'Notebook', 'Preview',
+                  'Scene', 'Source', 'Styles', 'Text', 'TextEdit', 'Typeset')),
+        ('test', ('IllustrationsTest', 'MarkupTest', 'NotebookTest', 'SourceTest', 'TextOrderTest')),
+    )
+    for name in names
+}
+
+
+def notebook_only(product):
+    return bool(product) and NOTEBOOK_CODEC.issuperset(product)
+
+
 def changed_paths(event, event_name, ref, head):
     if event_name not in ('push', 'pull_request') or ref.startswith('refs/tags/'):
         return None
@@ -171,7 +188,8 @@ def select_jobs(event, event_name, ref, head):
 def jobs_for_paths(paths, event_name='pull_request', ref='', override=False):
     product = product_paths(paths or [])
     sensitive = any(sensitive_path(p) for p in product)
-    # Main uses the same selection as PRs. Nightly/manual/tag runs certify everything.
+    # Nightly/manual/tag runs certify everything. Main keeps the complete
+    # server reactor for backend changes, including notebook-only merges.
     certify_all = paths is None or override
     full = certify_all or bool(sensitive)
     code = full or bool(product)
@@ -189,6 +207,7 @@ def jobs_for_paths(paths, event_name='pull_request', ref='', override=False):
         'remote_eclipse': full,
         'server': code,  # The exact packaged server supplies browser fixtures.
         'server_tests': full or backend,
+        'remarkable_tests': event_name == 'pull_request' and not full and notebook_only(product),
         'api': full or backend,
         'web': code,
         'web_full': code and not specs,

@@ -78,6 +78,19 @@ npm ci --ignore-scripts --prefix server/web
 npm test --prefix server/web
 ```
 
+For a fast check while editing reMarkable notebook conversion, run
+
+```sh
+./mvnw -B -ntp -f server/pom.xml -pl app -am -Premarkable-tests clean verify
+```
+
+Maven builds the app and the modules it depends on. Their tests run normally.
+In the app, Surefire runs the reMarkable tests, including HTTP and worker
+sync, plus the database image test that checks preserved sync data. The
+independent sign-in service stays outside this build. Use the ordinary
+server command above for shared code or changes to persistence, credentials
+or transport. See [CI selection](../operations/CI.md) for automatic coverage.
+
 On Windows, activate the environment with
 `..\timekeeper-venv\Scripts\Activate.ps1` in PowerShell and use `mvnw.cmd`
 instead of `./mvnw`. With the environment active, use `python` if `python3` is

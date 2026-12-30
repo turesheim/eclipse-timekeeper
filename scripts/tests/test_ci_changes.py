@@ -135,6 +135,27 @@ class ChangesTest(unittest.TestCase):
         self.assertFalse(selected['web_full']);self.assertEqual(8,len(selected['browser_specs']))
         self.assertEqual(2,len(selected['browser_matrix']['include']))
 
+    def test_only_notebook_codec_prs_focus_server_tests(self):
+        source = 'server/app/src/main/java/net/resheim/timekeeper/server/'
+        tests = source.replace('/main/', '/test/')
+        paths = [source + 'RemarkableText.java', source + 'RemarkableTypeset.java',
+                 tests + 'RemarkableTextOrderTest.java', 'scripts/remarkable/FigureProbe.java',
+                 'docs/user/REMARKABLE.md']
+        selected = self.select(paths)
+        self.assertTrue(selected['remarkable_tests'])
+        self.assertTrue(selected['server_tests'] and selected['api'])
+        self.assertEqual(selected['browser_specs'], ['remarkable.spec.js'])
+        for other in ('RemarkableNewFeature.java', 'RemarkableConnections.java', 'RemarkablePublication.java',
+                      'VaultCollection.java', 'RemarkableResource.java'):
+            self.assertFalse(self.select(paths + [source + other])['remarkable_tests'], other)
+        for other in ('server/app/pom.xml', 'server/connect/src/main/java/RemarkableText.java',
+                      'server/web/src/notes.js', 'common/api/openapi.json'):
+            self.assertFalse(self.select(paths + [other])['remarkable_tests'], other)
+        for broader in (self.select(paths, {'before': 'abc'}, 'push', 'refs/heads/main'),
+                        ci.jobs_for_paths(paths, override=True), ci.jobs_for_paths(None)):
+            self.assertTrue(broader['server_tests'])
+            self.assertFalse(broader['remarkable_tests'])
+
     def test_ordinary_backend_and_sensitive_changes(self):
         selected = self.select(['server/app/src/main/java/net/ProjectResource.java'])
         self.assertTrue(selected['server_tests']);self.assertTrue(selected['api']);self.assertTrue(selected['web_full'])

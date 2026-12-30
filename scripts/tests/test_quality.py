@@ -101,6 +101,13 @@ class GitStateTest(RepositoryTest):
         self.assertIn("server-http", checks)
         self.assertIn("calendar.spec.js", checks["browser-1/1"])
 
+    def test_reused_full_server_run_recreates_packaged_restore_classpath(self):
+        checks, _ = quality.pre_pr_commands(self.root, ["server/app/pom.xml"], reused={"server"})
+        self.assertIn("instance-restore", checks)
+        self.assertNotIn("server", checks)
+        self.assertNotIn("-DskipTests", checks["server-fixture"])
+        self.assertIn("-Dtest=InstanceRestoreRecoveryTest", checks["server-fixture"])
+
     def test_rig_uses_tooling_and_keeps_product_checks_when_mixed(self):
         rig = ["scripts/remarkable/FigureProbe.java", "scripts/tests/test_remarkable_cloud_rig.py"]
         self.assertEqual(quality.select_checks(rig), ["quick", "tooling"])
@@ -133,6 +140,34 @@ class GitStateTest(RepositoryTest):
             self.assertFalse(quality.reusable_checks(self.root))
             with self.assertRaises(SystemExit):
                 quality.main(["--server-timeout", "0"])
+
+    def test_notebook_verification_builds_app_and_cannot_replace_full_server_checks(self):
+        paths = ["server/app/src/main/java/net/resheim/timekeeper/server/RemarkableMarkup.java"]
+        focused = "server-remarkable"
+        self.assertEqual(quality.select_checks(paths), ["quick", "contract", focused])
+        checks, _ = quality.pre_pr_commands(self.root, paths)
+        self.assertIn("-Premarkable-tests", checks[focused])
+        self.assertIn("app", checks[focused])
+        self.assertIn("-am", checks[focused])
+        self.assertIn("server-http", checks)
+        self.assertNotIn("connect-distribution", checks)
+        self.assertIn("remarkable.spec.js", checks["browser-1/1"])
+        reused, _ = quality.pre_pr_commands(self.root, paths, reused={focused})
+        self.assertNotIn(focused, reused)
+        self.assertIn("app", reused["server-fixture"])
+        for full, extra in ((True, []), (False, ["server/app/pom.xml"])):
+            checks, _ = quality.pre_pr_commands(self.root, paths + extra, full, reused={focused})
+            self.assertIn("server", checks)
+            self.assertNotIn("-pl", checks["server"])
+            self.assertIn("connect-distribution", checks)
+        receipt = quality.receipt_path(self.root, "affected")
+        def record(check):
+            quality.write_json(receipt, {"passed": True, "fingerprint": quality.fingerprint(self.root),
+                                         "checks": [check]})
+        record(focused)
+        self.assertFalse(quality.verified(self.root, ["server"]))
+        record("server")
+        self.assertTrue(quality.verified(self.root, [focused]))
 
     def test_affected_results_survive_commit_but_not_source_command_or_environment_changes(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
