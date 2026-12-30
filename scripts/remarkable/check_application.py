@@ -260,6 +260,9 @@ def exercise():
         worker('automatic-updated')
         if not PREVIOUS.is_file():
             with server():
+                desktop(role='member', automatic='extend')
+            worker('automatic-extended')
+            with server():
                 desktop(role='member', automatic='trail')
             worker('trail-sent')
             with server():
@@ -609,6 +612,7 @@ def main():
                                  'restored-connection.png', 'remarkable-drawing.png', 'tasks-completed.png',
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
                                  'route-layout.png', 'route-refreshed.png', 'route-saved.png',
+                                 'automatic-prefixed.png', 'automatic-extended.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')

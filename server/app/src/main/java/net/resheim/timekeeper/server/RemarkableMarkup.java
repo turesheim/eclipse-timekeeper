@@ -41,6 +41,12 @@ final class RemarkableMarkup {
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
     record Span(int start, int end, int source, int format) {}
     record Format(int offset, int code) {}
+    record Insertion(int switchIndex, boolean before, int source, String text) {
+        String apply(String markdown) {
+            return markdown.substring(0, source) + text + markdown.substring(source);
+        }
+        @Override public String toString() { return "Insertion[]"; }
+    }
     record Block(String original, String text, int style, int marker, List<Span> spans) {
         @Override public String toString() { return "Block[" + style + "]"; }
 
@@ -57,15 +63,51 @@ final class RemarkableMarkup {
             return result;
         }
 
-        /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
-        String restore(Identity note, String value, int actual) {
-            if (original.equals(text)) return value;
-            String source = original;
+        /** The offsets of the native switches distinguish e.g. **blue sky** from **blue** sky. */
+        Insertion besideSwitch(String value, List<Format> updated) {
+            int added = value.length() - text.length();
+            if (added <= 0 || updated.isEmpty()) return null;
+            var prior = formats();
+            if (prior.size() != updated.size()) return null;
+            // The insertion leaves an initial group of switches in place and shifts all the rest.
+            int gap = 0;
+            for (int i = 0; i < prior.size(); i++) {
+                if (updated.get(i).code != prior.get(i).code) return null;
+                int shift = updated.get(i).offset - prior.get(i).offset;
+                if (shift == 0 && gap == i) gap++;
+                else if (shift != added) return null;
+            }
+            var styled = spans.stream().filter(s -> s.format != 0).toList();
+            for (int i = Math.max(0, gap - 1); i <= gap && i < prior.size(); i++) {
+                int at = prior.get(i).offset;
+                if (!value.regionMatches(0, text, 0, at)
+                        || !value.regionMatches(at + added, text, at, text.length() - at)) continue;
+                var span = styled.get(i / 2);
+                int width = span.format == ITALIC ? 1 : 2;
+                boolean before = i == gap;
+                int source = span.source + at - span.start;
+                if (i % 2 == 0 && before) source -= width;
+                if (i % 2 == 1 && !before) source += width;
+                return new Insertion(i, before, source, value.substring(at, at + added));
+            }
+            return null;
+        }
+
+        String withTaskState(int actual) {
             if (marker >= 0 && actual != style && (actual == OPEN || actual == CHECKED))
-                source = original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
-            else if (style != PLAIN && actual != style)
+                return original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
+            return original;
+        }
+
+        /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
+        String restore(Identity note, String value, int actual, List<Format> updated) {
+            if (original.equals(text)) return value;
+            String source = withTaskState(actual);
+            if (style != PLAIN && actual != style && source.equals(original))
                 throw new Conflict(note, "changed native paragraph style");
             if (value.equals(text)) return source;
+            var insertion = besideSwitch(value, updated);
+            if (insertion != null) return insertion.apply(source);
             int first = 0, last = text.length(), limit = value.length();
             while (first < last && first < limit && text.charAt(first) == value.charAt(first)) first++;
             while (last > first && limit > first && text.charAt(last - 1) == value.charAt(limit - 1)) {

@@ -101,6 +101,45 @@ class RemarkableMarkupTest {
         }
     }
 
+    @Test void typingOnEitherSideOfTheSameStyleBoundaryRoundTripsWithoutMovingTheDelimiters() throws Exception {
+        for (String marks : List.of("**", "_", "==")) {
+            var marked = marks + "blå" + marks;
+            var original = HEADER + "# Plan\r\n* [ ] Pack " + marked + " wool 🐦\r\nSee [the map](https://example.org)";
+            var source = original.getBytes(UTF_8);
+            var book = book(original);
+            var baseline = RemarkableText.read(book).bind(note, source);
+            for (var replacement : List.of("light " + marked, marks + "light blå" + marks,
+                    marks + "blå🫐" + marks, marked + "🫐")) {
+                var edited = original.replace(marked, replacement).getBytes(UTF_8);
+                var sent = RemarkableMerge.compare(note, source, book, baseline, edited, book, UUID.randomUUID());
+                assertEquals(RemarkableMerge.Issue.NONE, sent.issue(), replacement);
+                var next = sent.cloudEdit();
+                assertNotNull(next);
+                var returned = RemarkableMerge.compare(note, source, book, baseline, source, next, UUID.randomUUID());
+                assertEquals(RemarkableMerge.Issue.NONE, returned.issue(), replacement);
+                assertArrayEquals(edited, returned.localEdit());
+                assertNull(returned.cloudEdit());
+                var updated = RemarkableText.read(next).bind(note, edited);
+                assertEquals(baseline.spans().stream().map(RemarkableSource.Span::anchor).toList(),
+                        updated.spans().stream().map(RemarkableSource.Span::anchor).toList());
+            }
+        }
+    }
+
+    @Test void addingAWordInsideEmphasisAndCheckingItsTaskPreservesTheOtherSpans() throws Exception {
+        var original = HEADER + "* [ ] Ask _Ada_ about **Lake** and [the trail](https://example.org).\r\n";
+        var revised = original.replace("[ ]", "[x]").replace("**Lake", "**Blue Lake");
+        var source = original.getBytes(UTF_8);
+        var book = book(original);
+        var prior = RemarkableText.read(book);
+        var baseline = prior.bind(note, source);
+        var changed = edit(book, original, revised);
+        var received = RemarkableText.read(changed);
+        assertEquals(RemarkableMarkup.CHECKED, received.style(baseline.spans().getFirst().anchor()));
+        assertArrayEquals(revised.getBytes(UTF_8), received.patch(note, source, baseline, prior).orElseThrow());
+        assertThrows(RemarkableSource.Conflict.class, () -> edit(book, original, revised.replace("**", "_")));
+    }
+
     @Test void addingInlineFormattingToAPlainParagraphKeepsItsAnchorAndSubsequentWordEdits() throws Exception {
         var original = HEADER + "# Plans\r\nPack the blue bag.\r\n";
         var revised = original.replace("blue", "**blue**");

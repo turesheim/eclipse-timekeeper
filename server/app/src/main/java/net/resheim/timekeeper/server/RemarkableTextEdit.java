@@ -35,6 +35,7 @@ final class RemarkableTextEdit {
     static final int MAX_SOURCE_BYTES = 4 * 1024 * 1024;
     private final List<Edit> edits = new ArrayList<>();
     private final Map<Anchor, Integer> styles = new LinkedHashMap<>();
+    private SwitchInsertion switchInsertion;
     private int applied;
     private int nextCounter = 1;
     private int author;
@@ -92,9 +93,8 @@ final class RemarkableTextEdit {
                 }
                 anchors.add(prior.anchor());
                 if (prior.anchor().page().equals(changed)) {
-                    if (added == 0 && !prior.text().equals(after.get(i)) && !updatedBlocks.isEmpty()
-                            && originalBlocks.get(i).formats().isEmpty() && !updatedBlocks.get(i).formats().isEmpty())
-                        patch.formattedLine(visible, updatedBlocks.get(i));
+                    if (added == 0 && !prior.text().equals(after.get(i)) && !updatedBlocks.isEmpty())
+                        patch.editLine(previous, prior.anchor(), originalBlocks.get(i), updatedBlocks.get(i));
                     else patch.line(visible, added == 0 ? shown.get(i) : visible);
                 }
                 if (grows && i + 1 == at)
@@ -121,7 +121,7 @@ final class RemarkableTextEdit {
                     if (saved.isEmpty() && !formats.isEmpty()) require(!previous.hasInlineStyle(key));
                     else require(formats.equals(saved));
                 }
-                if (patch.styles.isEmpty() && patch.edits.isEmpty()) {
+                if (patch.styles.isEmpty() && patch.edits.isEmpty() && patch.switchInsertion == null) {
                     require(previous.bind(note, revised).equals(target));
                     return Optional.empty();
                 }
@@ -221,6 +221,25 @@ final class RemarkableTextEdit {
         addedLines = -1;
     }
 
+    private void editLine(RemarkableText previous, Anchor anchor, RemarkableMarkup.Block old,
+            RemarkableMarkup.Block next) throws IOException {
+        var marks = next.formats();
+        if (!marks.isEmpty() && old.formats().isEmpty()) {
+            formattedLine(old.text(), next);
+            return;
+        }
+        var insertion = old.besideSwitch(next.text(), marks);
+        if (insertion == null || !insertion.apply(old.withTaskState(next.style())).equals(next.original())) {
+            line(old.text(), next.text());
+            return;
+        }
+        require(switchInsertion == null);
+        var item = previous.switchItem(anchor, insertion.switchIndex());
+        switchInsertion = new SwitchInsertion(item, insertion.before(), insertion.text());
+        delta += insertion.text().codePointCount(0, insertion.text().length());
+        line(old.text(), old.text());
+    }
+
     /** Keep the existing glyph IDs when a save only adds emphasis. No prior switches may be present. */
     private void formattedLine(String old, RemarkableMarkup.Block block) {
         line(old, old);
@@ -281,7 +300,7 @@ final class RemarkableTextEdit {
         });
         require(!authors.isEmpty() && !authors.containsValue(operation) && !SYSTEM_AUTHOR.equals(operation));
         for (author = 1; authors.containsKey(author); author++) { /* Allocate only a new author slot. */ }
-        boolean insert = !styles.isEmpty() || edits.stream().anyMatch(Edit::insertsItems);
+        boolean insert = switchInsertion != null || !styles.isEmpty() || edits.stream().anyMatch(Edit::insertsItems);
         require(!insert || author <= 255);
         var attributes = new LinkedHashMap<Item, Integer>();
         if (!styles.isEmpty()) {
@@ -360,6 +379,10 @@ final class RemarkableTextEdit {
             offset += run.value.codePointCount(0, run.value.length());
         }
         require(offset == length);
+        if (switchInsertion != null) {
+            require(edits.isEmpty() && n < 65_536);
+            n++;
+        }
         var output = new Bytes().count(n);
         for (var record : records.entrySet()) {
             var run = record.getKey();
@@ -367,11 +390,27 @@ final class RemarkableTextEdit {
             if (parts == null) output.block(0x0c, new Bytes().append(record.getValue()));
             else output.append(parts.array());
         }
+        if (switchInsertion != null) output.block(0x0c, switchInsertion.encode(runs, author));
         // Preserve the complete style wrapper on ordinary edits, and always preserve bounds and opaque tails.
         var updated = new Bytes().block(0x1c, new Bytes().block(0x1c, output));
         if (!attributes.isEmpty()) updated.block(0x2c, RemarkableStyles.update(nested(content, 0x2c), author, attributes));
         updated.append(bytes(content));
         return new Bytes().octet(0x1f).id(END).block(0x2c, updated).append(bytes(body)).array();
+    }
+
+    /** A switch has its own ID even where there is no visible text on one side of it. */
+    private record SwitchInsertion(Item item, boolean before, String text) {
+        Bytes encode(List<Run<String>> runs, int author) throws IOException {
+            for (int i = 0; i < runs.size(); i++) {
+                if (!runs.get(i).first.equals(item)) continue;
+                int at = before ? i : i + 1;
+                Item left = at == 0 ? END : runs.get(at - 1).last;
+                Item right = at == runs.size() ? END : runs.get(at).first;
+                return new Piece(new Item(author, 1), text, 0).encoded(left, right);
+            }
+            throw new IOException("Missing native formatting switch");
+        }
+        @Override public String toString() { return "SwitchInsertion[]"; }
     }
 
     /** Keep the original insertion history, including deleted IDs. Only new items use the gap between fragments. */

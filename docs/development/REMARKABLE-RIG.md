@@ -384,6 +384,10 @@ peer checks that receiving the edit caused no extra publication. After
 another restart, the user adds a bold word to an ordinary paragraph in
 the Markdown editor and saves. The peer checks the native emphasis,
 the absence of visible delimiters and each original page ID and PNG.
+In a fresh installation the peer then changes **compass** to **brass compass**.
+After restart Desktop verifies the exact Markdown and adds **case** inside
+the same bold phrase. The peer checks the full phrase, both images and
+checkboxes, and counts one publication for each edit.
 The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
