@@ -78,6 +78,28 @@ final class RemarkableMerge {
         }
     }
 
+    /** Validate the exact draft both during review and when publishing it. Keep automatic merge rules separate. */
+    static Result reviewed(Identity note, RemarkableCopy.Contents copy, byte[] local, RemarkableNotebook remote,
+            UUID operation, RemarkablePanels panels, boolean createdHere) {
+        if (!sameMembers(copy.notebook(), remote) || !panels.links().equals(copy.previews()) || copy.inkOnly())
+            return review(Issue.STALE_BASE);
+        try {
+            byte[] body = copy.typed(local);
+            if (!RemarkableImages.preservesReferences(note, copy, body)) return review(Issue.LAYOUT);
+            var candidate = RemarkableTextEdit.reviewed(remote, note, copy.typed(copy.source()), copy.baseline(),
+                    body, operation, copy.figures(), createdHere).orElse(null);
+            if (candidate != null && touchesGraphics(copy.notebook(), remote, candidate)) return review(Issue.LAYOUT);
+            RemarkableIllustrations.Refresh graphics = null;
+            if (!copy.figures().isEmpty()) {
+                graphics = RemarkableIllustrations.refresh(note, copy, candidate == null ? remote : candidate, body, List.of());
+                if (graphics.changed()) return review(Issue.LAYOUT);
+            }
+            return new Result(Issue.NONE, null, candidate, true, graphics);
+        } catch (Conflict | IOException unsafe) {
+            return review(Issue.STRUCTURE);
+        }
+    }
+
     /** A missing or partial cloud response must never reach this comparison as a deletion. */
     static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation) {
@@ -194,7 +216,7 @@ final class RemarkableMerge {
         return result;
     }
 
-    private static boolean preservesPages(RemarkableNotebook earlier, RemarkableNotebook current) {
+    static boolean preservesPages(RemarkableNotebook earlier, RemarkableNotebook current) {
         if (current.pages().size() < earlier.pages().size()) return false;
         for (int i = 0; i < earlier.pages().size(); i++)
             if (!earlier.pages().get(i).id().equals(current.pages().get(i).id())) return false;

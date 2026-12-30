@@ -87,6 +87,33 @@ final class RemarkableSource {
         return new String(source, offset, source.length - offset, UTF_8).replace("\r\n", "\n");
     }
 
+    /** A reviewed body may change paragraph count. Keep the private prefix and reuse the note's separators. */
+    static byte[] reviewedBody(Identity identity, byte[] source, String body) {
+        if (body == null || body.length() > RemarkableTextEdit.MAX_SOURCE_BYTES || body.indexOf('\r') >= 0
+                || body.indexOf('\0') >= 0 || !UTF_8.newEncoder().canEncode(body))
+            throw new Conflict(identity, "invalid reviewed text");
+        int prefix = bodyStart(identity, source);
+        var out = new ByteArrayOutputStream();
+        out.write(source, 0, prefix);
+        int cursor = prefix;
+        boolean crlf = prefix >= 2 && source[prefix - 2] == '\r';
+        for (byte b : body.getBytes(UTF_8)) {
+            if (b == '\n') {
+                while (cursor < source.length && source[cursor] != '\n') cursor++;
+                if (cursor < source.length) {
+                    crlf = cursor > prefix && source[cursor - 1] == '\r';
+                    cursor++;
+                }
+                if (crlf) out.write('\r');
+            }
+            out.write(b);
+        }
+        byte[] result = out.toByteArray();
+        if (result.length > RemarkableTextEdit.MAX_SOURCE_BYTES || bodyStart(identity, result) != prefix)
+            throw new Conflict(identity, "review would change the private header or exceed the note limit");
+        return result;
+    }
+
     private static int bodyStart(Identity identity, byte[] source) {
         try {
             String text = UTF_8.newDecoder().decode(ByteBuffer.wrap(source)).toString();
@@ -120,6 +147,51 @@ final class RemarkableSource {
         int at = prior.size();
         while (at > 0 && prior.get(at - 1).text().equals(after.get(at - 1 + offset))) at--;
         return at;
+    }
+
+    /**
+     * Align an explicitly reviewed, single-page draft. Keep the root and matching paragraph anchors.
+     * Pair replacements in order within each gap. An unpaired new line needs a fresh newline ID.
+     */
+    static int[] reviewedParagraphs(List<Line> before, List<String> after) {
+        int[] source = new int[after.size()];
+        Arrays.fill(source, -1);
+        source[0] = 0;
+        int start = 1, oldEnd = before.size(), end = after.size();
+        while (start < oldEnd && start < end && before.get(start).text().equals(after.get(start))) {
+            source[start] = start;
+            start++;
+        }
+        while (oldEnd > start && end > start && before.get(oldEnd - 1).text().equals(after.get(end - 1)))
+            source[--end] = --oldEnd;
+        // Bound the longest common subsequence table. A large rewrite still preserves both outer ranges.
+        int rows = oldEnd - start + 1, columns = end - start + 1;
+        if (rows > 1 && columns > 1 && (long) rows * columns <= 1_048_576) {
+            var lengths = new int[rows * columns];
+            for (int i = rows - 2; i >= 0; i--) {
+                for (int j = columns - 2; j >= 0; j--) {
+                    int at = i * columns + j;
+                    lengths[at] = before.get(start + i).text().equals(after.get(start + j))
+                            ? 1 + lengths[at + columns + 1] : Math.max(lengths[at + 1], lengths[at + columns]);
+                }
+            }
+            int i = 0, j = 0;
+            while (i + 1 < rows && j + 1 < columns) {
+                int at = i * columns + j;
+                if (before.get(start + i).text().equals(after.get(start + j))) source[start + j++] = start + i++;
+                else if (lengths[at + columns] > lengths[at + 1]) i++;
+                else j++;
+            }
+        }
+        int old = start, next = start;
+        for (int i = start; i <= end; i++) {
+            if (i < end && source[i] < 0) continue;
+            int limit = i == end ? oldEnd : source[i];
+            while (next < i && old < limit) source[next++] = old++;
+            next = i + 1;
+            old = limit + 1;
+        }
+        return source;
     }
 
     /** Only one gap can separate an unchanged prefix and suffix. An overlap makes the location ambiguous. */

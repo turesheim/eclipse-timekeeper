@@ -33,7 +33,8 @@ final class RemarkableReviews {
     }
 
     record Snapshot(Identity note, Binding binding, String validator, String name, String reason, byte[] local, boolean changed,
-            String revision, Location location, RemarkableCopy base, RemarkableCopy variant, Device device) {
+            String revision, Location location, RemarkableCopy base, RemarkableCopy variant, Device device,
+            boolean createdHere, boolean imagesCurrent) {
         @Override public String toString() { return "Snapshot[]"; }
     }
 
@@ -95,7 +96,8 @@ final class RemarkableReviews {
                 MAPPER.convertValue(work.get("location"), Location.class),
                 RemarkableCopy.load(store, uuid(work.get("base")), note),
                 RemarkableCopy.load(store, uuid(work.get("variant")), note),
-                new RemarkableConnections(store, key).workerDevice());
+                new RemarkableConnections(store, key).workerDevice(), work.path("createdHere").asBoolean(),
+                RemarkableImages.current(store, current.scope, id, RemarkableImages.tracked(work)));
     }
 
     void check(Snapshot snapshot) {
@@ -145,7 +147,8 @@ final class RemarkableReviews {
             var validator = etag(object().put("snapshot", snapshot.validator).put("revision", revision)
                     .put("online", library != null));
             var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator,
-                    library != null, attachment);
+                    library != null, attachment, snapshot.createdHere,
+                    snapshot.imagesCurrent && !"LAYOUT".equals(snapshot.reason));
             return new View(snapshot, review, library, revision);
         } catch (IOException corrupt) {
             throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
@@ -164,6 +167,7 @@ final class RemarkableReviews {
         // Keep one resolved comparison per note in private quota, even when ordinary revisions are pruned.
         retire(state, "previousVariant", snapshot.note);
         state.set("previousVariant", state.remove("variant"));
+        state.remove("reviewedTag");
         if (decision.separate() != null) {
             var target = separate(path(entry), snapshot.note.entry());
             vault.put(target, null, true, decision.separate());
@@ -176,11 +180,16 @@ final class RemarkableReviews {
             state.set("previousBase", state.remove("base"));
             var id = UUID.randomUUID();
             decision.next().put(store, limits, id, snapshot.note);
+            if (!RemarkableImages.current(store, current.scope, snapshot.note.entry(), decision.next().images())) throw stale();
+            if (!decision.next().images().isEmpty()) state.set("images", MAPPER.valueToTree(decision.next().images()));
             state.put("base", id.toString()).put("revision", view.revision).put("presentationVersion", 1);
             if (decision.accepted()) {
                 if (!decision.next().matchesSource(entry)) throw stale();
                 state.put("acceptedTag", etag(entry)).put("acceptedAt", store.now().toString());
-            } else state.remove(List.of("acceptedTag", "acceptedAt"));
+            } else {
+                state.remove(List.of("acceptedTag", "acceptedAt"));
+                state.put("reviewedTag", etag(entry));
+            }
         }
         state.remove(List.of("problem", "problemRevision", "problemTag", "lease", "fence", "until"));
         state.put("resolvedAt", store.now().toString()).put("resolution", decision.choice());

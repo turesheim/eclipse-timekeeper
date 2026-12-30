@@ -115,8 +115,20 @@ final class RemarkableText {
     }
 
     Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline, RemarkableText previous) {
+        return patch(note, source, baseline, previous, false);
+    }
+
+    /** An explicit comparison can show concurrent insertions and deletions without guessing a three-way patch. */
+    byte[] reviewedSource(Identity note, byte[] source, Baseline baseline, RemarkableText previous) {
+        if (!previous.bind(note, source).equals(baseline) || !hasText())
+            throw new Conflict(note, "missing comparison text");
+        return patch(note, source, baseline, previous, true).orElse(source);
+    }
+
+    private Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline, RemarkableText previous,
+            boolean reviewed) {
         checkDocument(note);
-        if (lines.size() < baseline.spans().size()) {
+        if (!reviewed && lines.size() < baseline.spans().size()) {
             // A single deletion record proves the full extent only for one original run of consecutive IDs.
             if (previous == null || !previous.bind(note, source).equals(baseline))
                 throw new Conflict(note, "missing original text run");
@@ -126,7 +138,7 @@ final class RemarkableText {
         }
         var prior = RemarkableSource.project(note, source, baseline);
         var blocks = previous == null ? matching(note, prior) : previous.formatting(note, prior);
-        if (blocks.isEmpty()) return RemarkableSource.patch(note, source, baseline, lines, tombstones);
+        if (blocks.isEmpty() && !reviewed) return RemarkableSource.patch(note, source, baseline, lines, tombstones);
         var mapped = new HashMap<Anchor, RemarkableMarkup.Block>();
         var deletions = new HashMap<>(tombstones);
         for (int i = 0; i < blocks.size(); i++) {
@@ -146,6 +158,12 @@ final class RemarkableText {
             var block = mapped.get(line.anchor());
             restored.add(block == null ? line : new Line(line.anchor(),
                     block.restore(note, line.text(), style(line.anchor()), nativeFormats(line.anchor()))));
+        }
+        if (reviewed) {
+            String body = restored.stream().map(Line::text).collect(Collectors.joining("\n"));
+            byte[] result = RemarkableSource.reviewedBody(note, source, body);
+            bind(note, result);
+            return Optional.of(result);
         }
         return RemarkableSource.patch(note, source, baseline, restored, deletions);
     }

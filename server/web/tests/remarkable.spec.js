@@ -887,7 +887,7 @@ test('paused selection and an unsaved Notes choice cannot start a pass', async (
   expect(paused.changes).toEqual([]);
 });
 
-async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false,changes} = {}) {
+async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false,changes,versions} = {}) {
   const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
   const {first} = await progressFixture(page);
   const path = '/api/v1/remarkable/reviews/' + first.entryId;
@@ -937,6 +937,7 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
       common:'# Workshop\nMeet at 10:00\n- [ ] Bring plans',
       local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
       cloud:'# Workshop\nMeet at ' + (version === 1 ? '14:00' : '16:00') + '\n- [ ] Bring plans',
+      ...versions,
       canUseLocal:!layout && !offline,canUseCloud:!offline && !changes,online:!offline,updated:version > 1,page:index,
       graphicChanges:changes && [{page:1,kind:version === 1 ? changes : 'MISSING'}],
       localLayout:graphic && index === 1 ? {...panels,unavailable:version > 1,panels:version > 1 ? [] : [panel]} : undefined,
@@ -950,6 +951,55 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
   await expect(card.getByRole('heading',{level:2})).toContainText(layout ? 'Plan.md' : 'Workshop.md');
   return {card,calls};
 }
+
+for (const language of ['en-GB','nb-NO']) test('merge notebook changes by paragraph in ' + language, async ({page,request}) => {
+  const narrow = language === 'nb-NO';
+  await page.setViewportSize(narrow ? {width:390,height:844} : {width:1440,height:1000});
+  await login(page,request,{language});
+  if (narrow) await setTheme(page,'timekeeper-dark');
+  await fixture(page,true,true);
+  const versions = {
+    common:'# Workshop\nMeet at 10:00\nStudio\n- [ ] Bring plans\n\nCoffee\n',
+    local:'# Workshop\nMeet at 11:00\nMain hall\n- [ ] Bring plans\n\nTea\n',
+    cloud:'# Workshop\nMeet at 14:00\nPier\n- [x] Bring plans\n\nCoffee\n'
+  };
+  const {card,calls} = await reviewFixture(page,{versions});
+  const changes = card.getByRole('group',{name:narrow ? /^Endring / : /^Change /});
+  await expect(changes).toHaveCount(4);
+  const use = (index,name) => changes.nth(index).getByRole('button',{name,exact:true});
+  const cloud = narrow ? 'Bruk reMarkable' : 'Use reMarkable';
+  const local = narrow ? 'Bruk Dagsverk' : 'Use Dagsverk';
+  const apply = card.getByRole('button',{name:narrow ? 'Bruk valget' : 'Apply decision',exact:true});
+  const draft = card.getByLabel(narrow ? 'Sammenslått tekst' : 'Merged text');
+  await expect(use(2,cloud)).toHaveAttribute('aria-pressed','true');
+  await expect(use(3,local)).toHaveAttribute('aria-pressed','true');
+  await use(0,cloud).press('Space');
+  await expect(apply).toBeDisabled();
+  await use(1,narrow ? 'Ta med begge' : 'Include both').press('Enter');
+  await expect(draft).toHaveValue('# Workshop\nMeet at 14:00\nMain hall\nPier\n- [x] Bring plans\n\nTea\n');
+  await use(1,local).click();
+  const text = '# Workshop\nMeet at 14:00\nMain hall\n- [x] Bring plans\n\nTea\n';
+  await expect(draft).toHaveValue(text);
+  await expect(apply).toBeEnabled();
+  await changes.first().evaluate(element => element.scrollIntoView({block:'start',behavior:'instant'}));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+  await captureScreenshot(page,{path:'test-results/remarkable-merge-' + language + '.png',fullPage:true});
+  await draft.fill(text + 'Personal draft');
+  await expect(use(1,cloud)).toBeDisabled();
+  const start = card.getByRole('button',{name:narrow ? 'Begynn på nytt med linjevalg' : 'Start over with line choices'});
+  page.once('dialog',dialog => dialog.dismiss());
+  await start.click();
+  await expect(draft).toHaveValue(text + 'Personal draft');
+  page.once('dialog',dialog => dialog.accept());
+  await start.click();
+  await expect(apply).toBeDisabled();
+  await use(0,cloud).click();
+  await use(1,local).click();
+  await apply.click();
+  await expect(card.getByRole('status')).toContainText(narrow ? 'Valget er lagret' : 'Decision saved');
+  expect(calls).toEqual([{choice:'MERGE',text}]);
+});
 
 test('a stale comparison keeps the merge draft, fetches new text and requires a new choice', async ({page,request}) => {
   await page.setViewportSize({width:1440,height:1000});
@@ -1067,6 +1117,7 @@ test('read-only offline comparison permits retained downloads without a resoluti
   await fixture(page,true,true);
   const {card,calls} = await reviewFixture(page,{offline:true});
   await expect(card).toContainText('Showing the saved comparison');
+  await expect(card.getByRole('button',{name:'Use reMarkable'})).toHaveCount(0);
   await expect(card.getByRole('radio')).toHaveCount(0);
   await expect(card.getByRole('button',{name:'Current notebook'})).toHaveCount(0);
   const pending = page.waitForEvent('download');

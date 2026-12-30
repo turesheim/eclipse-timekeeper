@@ -933,12 +933,32 @@ Changing a linked image invalidates the previous decision even when the
 Markdown stays identical. Editing an unrelated file leaves the comparison
 valid. The server repeats this check when it applies the decision.
 
+Desktop compares both text bodies to their last common version with
+the bounded line comparison used for Notes revisions. It suggests
+one-sided changes and leaves overlaps for the owner. Equal changes
+appear once. If the display budget is exceeded the owner can still
+edit the entire body. A truncated display never becomes the draft.
+Only the final text goes to the server.
+
 An explicit decision checks the latest cloud root and both document
 versions. Choosing the cloud text updates the original note using the
 canonical vault writer. Keeping local text or combining paragraphs
 rebases on the observed cloud version. Only a later, guarded worker
-may publish the result. Ambiguous source and unsafe layout changes
-remain blocked. Keeping both adds the native notebook as a separate
+may publish the result. On a single text page the reviewed draft can
+change several paragraphs, insert lines and remove lines together.
+Keep the root, align matching paragraphs, then pair replacements in
+order. Retain original newline identities for surviving paragraphs.
+New text, formatting switches and separators share a fresh author and
+counter sequence. Read back the result against every expected anchor.
+Mapped pictures must still be attached to their original source and
+the preview references must match. Changes requiring reflow on ink
+or movement of a graphic remain blocked.
+
+The worker can use this explicit edit only for the reviewed local
+entry tag, cloud revision, native members and unchanged attachments.
+Any later edit goes through the normal three-way comparison. Accepting
+a new base or retaining a new conflict clears the previous approval.
+Keeping both adds the native notebook as a separate
 `.rmdoc` next to the original note and excludes the note from sync.
 The original Markdown and cloud notebook stay unchanged.
 

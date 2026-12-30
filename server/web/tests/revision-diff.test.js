@@ -1,6 +1,45 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {lineChanges,revisionDiff} from '../src/revision-diff.js';
+import {mergePlan,mergedText} from '../src/remarkable-diff.js';
+
+test('a three-way notebook draft takes independent edits and lets each overlapping paragraph be resolved',()=>{
+  const plan = mergePlan({
+    common:'# Route\nStart\nBus\nBoat\n- [ ] Book\nEnd\n',
+    local:'# Route\nDawn\nBlue bus\nLate boat\n- [ ] Book\nEnd\n',
+    cloud:'# Route\nStart\nGreen bus\nEarly boat\n- [x] Book\nEnd\n'
+  });
+  const pending = plan.hunks.filter(hunk => !hunk.choice);
+  assert.equal(pending.length,2);
+  pending[0].choice = 'cloud';
+  pending[1].choice = 'local';
+  assert.equal(mergedText(plan),'# Route\nDawn\nGreen bus\nLate boat\n- [x] Book\nEnd\n');
+});
+
+test('concurrent insertions, deletion against a change, blank lines and manual fallback never lose a tail',()=>{
+  const plan = mergePlan({common:'A\nB\n\nC\nD\n', local:'A\nX\nB\n\nD\n', cloud:'A\nY\nB\n\nZ\nD\n'});
+  assert.deepEqual(plan.hunks.map(hunk=>hunk.choice),[null,null]);
+  plan.hunks[0].choice = 'both';
+  plan.hunks[1].choice = 'local';
+  assert.equal(mergedText(plan),'A\nX\nY\nB\n\nD\n');
+  plan.hunks[1].choice = 'cloud';
+  assert.equal(mergedText(plan),'A\nX\nY\nB\n\nZ\nD\n');
+  assert.equal(mergePlan({common:'X\n'.repeat(250),local:'Y\n'.repeat(250),cloud:'Z\n'.repeat(250)}),null);
+});
+
+test('taking one side throughout reconstructs that exact notebook even with repeated and empty paragraphs',()=>{
+  let state = 1234;
+  const pick = () => (state = (state * 1664525 + 1013904223) >>> 0) % 7;
+  const sample = () => Array.from({length:1 + pick() * 2},()=>['🦉','', 'A', 'B', '', 'A', 'ø'][pick()]).join('\n');
+  for (let i = 0; i < 200; i++) {
+    const versions = {common:sample(),local:sample(),cloud:sample()};
+    const plan = mergePlan(versions);
+    for (const side of ['local','cloud']) {
+      for (const hunk of plan.hunks) hunk.choice = side;
+      assert.equal(mergedText(plan),versions[side]);
+    }
+  }
+});
 
 test('line operations reconstruct both texts including repeated lines',()=>{
  let seed=31;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed;};
