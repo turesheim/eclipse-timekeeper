@@ -54,7 +54,7 @@ final class RemarkableArchive {
                 row.path("collection").asText()).toString();
         var record = object().put("format", 1).put("selection", scope);
         for (String field : List.of("local", "document", "revision", "base", "variant", "previousBase", "previousVariant",
-                "problem", "problemRevision", "acceptedAt", "resolution", "resolvedAt"))
+                "previousTrash", "problem", "problemRevision", "acceptedAt", "resolution", "resolvedAt"))
             if (row.hasNonNull(field)) record.put(field, row.path(field).asText());
         for (String field : List.of("location", "sentLocation")) {
             if (row.hasNonNull(field)) record.set(field, MAPPER.valueToTree(

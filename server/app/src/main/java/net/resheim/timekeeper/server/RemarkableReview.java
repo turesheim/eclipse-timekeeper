@@ -27,7 +27,7 @@ final class RemarkableReview {
     private final Contents retained;
     private final byte[] local;
     private final RemarkableNotebook remote;
-    private record Incoming(Contents copy, RemarkablePanels panels) {}
+    record Incoming(Contents copy, RemarkablePanels panels) {}
     private final Incoming incoming;
     private final boolean createdHere;
     private final String tag;
@@ -51,24 +51,24 @@ final class RemarkableReview {
         this.online = online;
         this.attachment = attachment;
         this.createdHere = createdHere;
-        incoming = textReview ? applyRemote() : null;
+        incoming = textReview ? rebase(note, base, local, remote) : null;
     }
 
     /** Restore mapped text for comparison independently of whether the layout permits a text-only resolution. */
-    private byte[] mappedText(RemarkableText text) throws IOException {
+    private static byte[] mappedText(Identity note, Contents base, RemarkableText text) throws IOException {
         var original = base.typed(base.source());
         var prior = RemarkableText.read(base.notebook());
         return text.reviewedSource(note, original, base.baseline(), prior);
     }
 
     /** Use the current note as the source of untouched bytes, including its private header. */
-    private Incoming applyRemote() {
+    static Incoming rebase(Identity note, Contents base, byte[] local, RemarkableNotebook remote) {
         if (base.inkOnly() || !RemarkableMerge.preservesPages(base.notebook(), remote)) return null;
         try {
             var panels = RemarkablePanels.render(remote, base.figures());
             if (!panels.links().equals(base.previews())) return null;
             var text = RemarkableText.read(remote);
-            var body = RemarkableSource.literalBody(note, mappedText(text));
+            var body = RemarkableSource.literalBody(note, mappedText(note, base, text));
             var result = RemarkableSource.reviewedBody(note, base.typed(local), body);
             if (!RemarkableImages.preservesReferences(note, base, result)) return null;
             var baseline = text.bind(note, result);
@@ -191,7 +191,7 @@ final class RemarkableReview {
             var text = RemarkableText.read(remote);
             if (base.baseline() != null) {
                 try {
-                    var mapped = mappedText(text);
+                    var mapped = mappedText(note, base, text);
                     text.bind(note, mapped);
                     return RemarkableSource.literalBody(note, mapped);
                 } catch (Conflict | IOException changed) {
