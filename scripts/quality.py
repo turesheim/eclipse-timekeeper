@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 import re
 import shlex
 import shutil
@@ -122,7 +123,7 @@ def eclipse_command(maven, *options):
     return command
 
 
-def pre_pr_commands(root, paths, full=False):
+def pre_pr_commands(root, paths, full=False, reused=()):
     from ci_browser import command as browser_command
 
     jobs = jobs_for_paths(paths, override=full)
@@ -139,17 +140,22 @@ def pre_pr_commands(root, paths, full=False):
         steps["web"] = available["web"]
     if jobs["server"]:
         commit = git(root, "rev-parse", "HEAD").decode().strip()
-        build = ["verify"] if jobs["server_tests"] else ["package", "-DskipTests"]
-        steps["server" if jobs["server_tests"] else "server-fixture"] = [
-            maven, "-B", "-ntp", "-f", "server/pom.xml", "clean", *build]
+        reactor = [maven, "-B", "-ntp", "-f", "server/pom.xml"]
+        if not jobs["server_tests"]:
+            reactor += ["-pl", "app", "-am"]
+        if jobs["server_tests"] and "server" not in reused:
+            steps["server"] = [*reactor, "clean", "verify"]
+        else:
+            steps["server-fixture"] = [*reactor, "clean", "package", "-DskipTests"]
         steps["server-distribution"] = [sys.executable, "server/scripts/package_server.py",
                                          "--output", distribution_dir, "--commit", commit]
+        if jobs["full"]:
+            steps["instance-restore"] = [sys.executable, "server/scripts/instance_restore_acceptance.py",
+                                         "--distribution", distribution]
         if jobs["server_tests"]:
-            for name, script in (("instance-restore", "instance_restore_acceptance.py"),
-                                 ("server-http", "acceptance.py")):
-                steps[name] = [sys.executable, "server/scripts/" + script, "--distribution", distribution]
-        steps["connect-distribution"] = [sys.executable, "server/scripts/package_connect.py",
-                                          "--output", "server/target/connect-distribution", "--commit", commit]
+            steps["server-http"] = [sys.executable, "server/scripts/acceptance.py", "--distribution", distribution]
+            steps["connect-distribution"] = [sys.executable, "server/scripts/package_connect.py",
+                                              "--output", "server/target/connect-distribution", "--commit", commit]
     if jobs["web"]:
         for row in jobs["browser_matrix"]["include"]:
             shard = f"{row['shard']}/{row['shards']}"
@@ -182,6 +188,18 @@ def pre_pr_commands(root, paths, full=False):
     return steps, jobs
 
 
+def check_document_links(path):
+    """Check relative Markdown links outside fenced and inline code examples."""
+    text = re.sub(r"^ *(`{3,}|~{3,}).*?^ *\1 *$", "", path.read_text(), flags=re.M | re.S)
+    text = re.sub(r"(`+).*?\1", "", text)
+    for link in re.findall(r"\]\(([^\s)]+)\)", text):
+        url = urlsplit(link)
+        if url.scheme or url.netloc or not url.path or url.path.startswith("/"):
+            continue
+        if not (path.parent / unquote(url.path)).exists():
+            raise ValueError("Missing documentation link: " + link)
+
+
 def quick_check(root, paths, base="HEAD"):
     errors = []
     diff = subprocess.run(["git", "diff", "--check", base, "--", *paths], cwd=root,
@@ -193,7 +211,9 @@ def quick_check(root, paths, base="HEAD"):
         if not path.is_file() or path.is_symlink():
             continue
         try:
-            if path.suffix == ".py":
+            if name == "README.md" or name.startswith("docs/") and path.suffix == ".md":
+                check_document_links(path)
+            elif path.suffix == ".py":
                 ast.parse(path.read_bytes(), filename=name)
             elif path.suffix == ".json":
                 json.loads(path.read_text())
@@ -243,6 +263,41 @@ def verified(root, required):
     return False
 
 
+# These suites depend on source contents, not the Git commit or packaged output.
+REUSABLE = {"web", "contract", "tooling", "server"}
+
+
+def source_digest(root):
+    """Keep validation valid across staging and committing identical files."""
+    paths = git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    files = {os.fsdecode(p): file_digest(root, os.fsdecode(p)) for p in paths.split(b"\0") if p}
+    # A tracked deletion disappears from ls-files once staged.
+    files = {p: digest for p, digest in files.items() if digest != "missing"}
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def validation_environment():
+    # Store only a digest. Tool options may include local credentials.
+    keys = ("PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "MAVEN_ARGS", "MAVEN_OPTS",
+            "NODE_OPTIONS", "npm_config_ignore_scripts", "PYTHONPATH")
+    values = [sys.version, *(os.environ.get(key) for key in keys)]
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def reusable_checks(root):
+    try:
+        receipt = json.loads(receipt_path(root, "affected").read_text())
+        if (receipt["passed"] is not True or not 0 <= time.time() - receipt["created_at"] < 86400
+                or receipt["environment"] != validation_environment()
+                or receipt["source"] != source_digest(root)):
+            return set()
+        current = commands(root)
+        return {name for name in REUSABLE if name in receipt["checks"]
+                and receipt["commands"][name] == current[name]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -272,8 +327,16 @@ def main(argv=None):
             if any(Path(p).is_absolute() or ".." in Path(p).parts for p in args.paths):
                 raise ValueError("--paths must stay inside the repository")
             paths = sorted(set(args.paths))
+        reused = set()
         if args.pre_pr:
-            available, jobs = pre_pr_commands(ROOT, paths, args.ci_full)
+            if not args.ci_full:
+                reused = reusable_checks(ROOT)
+            available, jobs = pre_pr_commands(ROOT, paths, args.ci_full, reused)
+            reused.intersection_update(set(available) | ({"server"} if jobs["server_tests"] else set()))
+            if reused:
+                print("Reusing successful affected checks: " + ", ".join(sorted(reused)))
+                for name in reused:
+                    available.pop(name, None)
             checks = ["quick", *available]
             print("Desktop CI matrix: " + ("selected" if jobs["eclipse"] else "skipped"))
             if jobs["containers"]:
@@ -291,7 +354,9 @@ def main(argv=None):
         if args.pre_pr and jobs["server"] and git(ROOT, "status", "--porcelain"):
             raise ValueError("Packaged acceptance requires a clean committed checkout. Commit the changes before running --pre-pr.")
         before = fingerprint(ROOT)
-        results = []
+        reusable = REUSABLE.intersection(checks) if mode == "affected" else set()
+        source = source_digest(ROOT) if reusable else None
+        results = [{"check": name, "exit_code": 0, "reused": True} for name in sorted(reused)]
         for check in checks:
             print("Checking " + check, flush=True)
             if check == "quick":
@@ -309,8 +374,10 @@ def main(argv=None):
             if code:
                 break
         unchanged = before == fingerprint(ROOT)
-        passed = unchanged and len(results) == len(checks) and all(r["exit_code"] == 0 for r in results)
+        passed = unchanged and len(results) == len(checks) + len(reused) and all(r["exit_code"] == 0 for r in results)
         write_json(receipt_path(ROOT, mode), {"fingerprint": before, "base": base,
+                   "source": source, "environment": validation_environment(),
+                   "commands": {name: available[name] for name in reusable},
                    "mode": mode, "checks": [r["check"] for r in results], "passed": passed,
                    "results": results, "created_at": time.time()})
         if not unchanged:

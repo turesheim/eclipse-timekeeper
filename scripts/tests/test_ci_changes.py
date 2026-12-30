@@ -78,6 +78,40 @@ class ChangesTest(unittest.TestCase):
         self.assertEqual(['performance.spec.js'], self.select(['server/web/tests/performance-metrics.js'])['browser_specs'])
         self.assertTrue(self.select(['server/web/tests/acceptance.py'])['web_full'])
 
+    def test_sidebar_pr_combines_startup_feature_layout_and_regression_specs(self):
+        paths = ['server/web/src/' + name for name in ('app.js', 'today.js', 'planned-tasks.js', 'style.css')]
+        paths += ['server/web/tests/planned-tasks.spec.js', 'server/web/tests/recent-notes.spec.js']
+        jobs = self.select(paths)
+        for key in ('server_tests', 'api', 'web_full', 'containers', 'remote_eclipse', 'site'):
+            self.assertFalse(jobs[key], key)
+        self.assertTrue(jobs['server'])
+        self.assertTrue(jobs['web'])
+        self.assertTrue({'planned-tasks.spec.js', 'recent-notes.spec.js', 'startup.spec.js',
+                         'themes.spec.js', 'synchronization.spec.js'} <= set(jobs['browser_specs']))
+        self.assertEqual(1, len(self.select(['server/web/src/planned-tasks.js'])['browser_matrix']['include']))
+        for extra in ('server/web/src/auth.js', 'server/web/src/mobile/app.js',
+                      'server/app/src/main/java/net/ServerStore.java', 'server/deploy/compose.yaml'):
+            self.assertTrue(self.select(paths + [extra])['containers'], extra)
+        self.assertTrue(self.select(paths + ['server/web/src/unmapped.js'])['web_full'])
+
+    def test_endpoint_and_mixed_changes_keep_server_and_relevant_web_tests(self):
+        paths = ['server/app/src/main/java/net/CalendarResource.java',
+                 'server/app/src/test/java/net/CalendarHttpTest.java', 'server/web/src/planned-tasks.js']
+        jobs = self.select(paths)
+        self.assertTrue(jobs['server_tests'] and jobs['api'])
+        self.assertFalse(jobs['web_full'] or jobs['containers'])
+        self.assertTrue({'calendar.spec.js', 'planned-tasks.spec.js'} <= set(jobs['browser_specs']))
+        self.assertTrue(self.select(paths + ['server/app/src/main/java/net/TimekeeperResource.java'])['web_full'])
+        self.assertTrue(self.select(paths + ['server/app/src/main/java/net/CalendarStore.java'])['full'])
+
+    def test_contract_only_preserves_interoperability_and_full_override(self):
+        paths = ['common/api/openapi.json', 'common/api/tests/test_contract.py']
+        jobs = self.select(paths)
+        self.assertTrue(jobs['api'] and jobs['server_tests'] and jobs['remote_eclipse'] and jobs['web_full'])
+        self.assertFalse(jobs['containers'] or jobs['site'])
+        self.assertTrue(ci.jobs_for_paths(paths, override=True)['containers'])
+        self.assertTrue(self.select(paths + ['server/app/src/main/java/net/ServerStore.java'])['containers'])
+
     def test_larger_known_feature_unions_are_selected_without_expanding_to_every_spec(self):
         selected = self.select(['server/web/src/style.css', 'server/web/src/calendar.js'])
         self.assertFalse(selected['web_full']);self.assertEqual(8,len(selected['browser_specs']))
