@@ -1,8 +1,9 @@
 # Run pre-PR checks on a Linux builder
 
 Use a trusted machine on a private network when local builds compete with
-your other work. Your development machine sends committed Git history over
-SSH. A separate account runs the [same quality checks](AGENT-WORKFLOW.md#before-opening-a-pr)
+your other work. The development machine needs Git, Bash, OpenSSH and
+`rsync`. It sends committed Git history over SSH. A separate account runs
+the [same quality checks](AGENT-WORKFLOW.md#before-opening-a-pr)
 in a clean worktree. Your GitHub session, local edits, vault and reMarkable
 test service stay on the development machine. GitHub Actions remains the
 merge gate.
@@ -23,7 +24,7 @@ for the pinned Playwright release. Create the build account once.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y openssh-server git rsync curl ca-certificates xz-utils unzip \
+sudo apt-get install -y openssh-server git rsync curl ca-certificates xz-utils unzip util-linux \
   openjdk-21-jdk python3.13-venv openssl xvfb xauth xdotool libgtk-3-0t64 libxss1 \
   libxtst6 fonts-noto-color-emoji fonts-unifont libfontconfig1 libfreetype6 \
   xfonts-scalable fonts-liberation fonts-ipafont-gothic fonts-wqy-zenhei \
@@ -66,16 +67,22 @@ Run `sudo chmod 600 /home/dvbuild/.ssh/authorized_keys` on the builder.
 disables forwarding and terminal allocation. The key still permits shell
 commands as the build user.
 
-Add this block to `~/.ssh/config` on the development machine, replacing
-the example hostname with the private address of your builder.
+Add this block to `~/.ssh/config` on the development machine, above any
+`Host *` defaults. Replace the hostname and port with those of your builder.
+Git, SSH and `rsync` all use the same alias. The build opens a separate
+connection so it can leave desktop sessions and their tunnels alone.
 
 ```sshconfig
 Host dagsverk-build
     HostName builder.example.net
+    Port 22
     User dvbuild
     IdentityFile ~/.ssh/dagsverk_build
     IdentitiesOnly yes
     ForwardAgent no
+    ForwardX11 no
+    ClearAllForwardings yes
+    ControlPath none
     RequestTTY no
     ServerAliveInterval 30
     ServerAliveCountMax 4
@@ -86,8 +93,8 @@ accepting the host key. Check that the first command prints `dvbuild` and
 the second needs no input.
 
 ```bash
-ssh -T -o HostKeyAlgorithms=ssh-ed25519 dagsverk-build 'id -un'
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build 'nproc && df -h "$HOME"'
+ssh -T -a -x -S none -o ClearAllForwardings=yes -o HostKeyAlgorithms=ssh-ed25519 dagsverk-build 'id -un'
+ssh -T -a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build 'nproc && df -h "$HOME"'
 ```
 
 ## Install the user tools
@@ -100,11 +107,11 @@ The private bare Git repository receives only the requested refs and
 their history. The first transfer can be large.
 
 ```bash
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build bash -s <<'INSTALL'
+ssh -T -a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build bash -s <<'INSTALL'
 set -euo pipefail
 umask 077
-test "$(id -un)" = dvbuild
-test "$(uname -m)" = x86_64
+test "$(id -un)" = dvbuild || { echo "Expected the dvbuild SSH account." >&2; exit 1; }
+test "$(uname -m)" = x86_64 || { echo "These archives require Linux x86-64." >&2; exit 1; }
 mkdir -p "$HOME/.local/bin" "$HOME/builds"
 scratch=$(mktemp -d)
 cd "$scratch"
@@ -140,6 +147,8 @@ development machine, outside the repository. It uses [an atomic Git push](https:
 to the private builder and [a detached worktree](https://git-scm.com/docs/git-worktree)
 for each run. Builds share download caches and wait for one another.
 Each run gets its own Python environment, Node dependencies and test data.
+Keep the temporary path short. The Linux rig tests create Unix sockets
+below it, and a long checkout path can exceed the socket path limit.
 
 ```bash
 #!/usr/bin/env bash
@@ -154,11 +163,12 @@ mkdir -p target
 out=$(mktemp -d "target/preflight-${head:0:12}-XXXXXXXX")
 job=${out##*/}
 echo "Run $job on dagsverk-build"
-export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
+options=(-a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes)
+export GIT_SSH_COMMAND="ssh ${options[*]}"
 git -c push.followTags=false push --atomic dagsverk-build:dagsverk.git \
   "$base:refs/heads/$job/base" "$head:refs/heads/$job/head"
 
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build \
+ssh -T "${options[@]}" dagsverk-build \
   bash -s -- "$job" "$head" "$base" <<'CHECK' 2>&1 | tee "$out/build.log"
 set -euo pipefail
 umask 077
@@ -169,6 +179,8 @@ root="$HOME/builds/$job"
 mkdir "$root"
 exec 9>"$HOME/builds/preflight.lock"
 flock 9
+export TMPDIR="$HOME/builds/tmp"
+mkdir -p "$TMPDIR"
 mkdir "$root/results"
 git --git-dir="$HOME/dagsverk.git" worktree add --detach "$root/source" "$head"
 cd "$root/source"
