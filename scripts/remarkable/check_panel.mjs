@@ -326,13 +326,17 @@ async function automaticSync(page,api,headers,card) {
   const receiving = data.automatic === 'receive';
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
-  const original = '# Fieldwork\nTake the map.\n';
-  const returned = '# Fieldwork\nTake the compass.\n';
-  const updated = '# Fieldwork\nTake the compass and the map.\n';
-  async function openTrip(line, image) {
+  const {original,returned,updated} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
+  async function openTrip(image) {
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
-    await expect(page.locator('#notes-formatted')).toContainText(line);
+    const note = page.locator('#notes-formatted');
+    await expect(note).toContainText('Take the map.');
+    await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image === 'returned'});
+    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
+    await expect(pictures).toHaveCount(2,{timeout:30000});
+    await expect.poll(() => pictures.evaluateAll(images =>
+      images.filter(image=>image.complete && image.naturalWidth > 0).length),{timeout:30000}).toBe(2);
     await page.mouse.move(1,1);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/automatic-' + image + '.png'});
@@ -343,10 +347,14 @@ async function automaticSync(page,api,headers,card) {
   });
   if (sending) {
     stage = 'create an ordinary user’s test document and private control note';
+    const folder = await api.post('/api/v1/notes/folders',{headers,data:{path:'Field kit'}});
+    if (!folder.ok()) throw new Error('HTTP ' + folder.status());
+    await createNote(api,headers,'Field kit/Schedule.png',readFileSync('/tmp/schedule.png'));
+    await createNote(api,headers,'Trail route.drawio.png',readFileSync('/tmp/route.png'));
     const selected = await createNote(api,headers,'Trip log.md',original);
     const privateNote = await createNote(api,headers,'Keep local.md');
     writeFileSync(ids,JSON.stringify([(await selected.json()).id,(await privateNote.json()).id]),{flag:'wx',mode:0o600});
-    await openTrip('Take the map.', 'original');
+    await openTrip('original');
     stage = 'open account from Trip log';
     await page.locator('#account').click();
     await page.locator('#account-navigation a[href="#account/remarkable"]').click();
@@ -407,13 +415,13 @@ async function automaticSync(page,api,headers,card) {
     await page.screenshot({path:'/evidence/automatic-synced.png'});
     console.log('PASS ordinary user synced one note from Notes through the packaged HTTPS worker without Sync now');
   } else if (receiving) {
-    await openTrip('Take the compass.', 'returned');
+    await openTrip('returned');
     console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');
   } else {
     stage = 'save an edit in the Dagsverk Markdown editor';
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
-    await expect(page.locator('#notes-formatted')).toContainText('Take the compass.');
+    await expect(page.locator('#notes-formatted').getByRole('checkbox',{name:/Check the route/})).toBeChecked();
     const panel = page.locator('#notes-panel');
     await panel.getByRole('button',{name:'Markdown source',exact:true}).click();
     const source = panel.locator('#notes-body');

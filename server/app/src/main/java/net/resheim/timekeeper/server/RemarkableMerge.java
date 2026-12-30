@@ -209,7 +209,7 @@ final class RemarkableMerge {
         return page.strokeRecords() != 0 || !page.placements().isEmpty();
     }
 
-    private static boolean sameMembers(RemarkableNotebook a, RemarkableNotebook b) {
+    static boolean sameMembers(RemarkableNotebook a, RemarkableNotebook b) {
         return a.memberNames().equals(b.memberNames())
                 && a.memberNames().stream().allMatch(name -> a.member(name).equals(b.member(name)));
     }

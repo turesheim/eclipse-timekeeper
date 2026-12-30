@@ -36,10 +36,11 @@ record RemarkableInventory(String owner, String account, String collection, Stri
 
     record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location, Location sentLocation,
             String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged,
-            RemarkableMove.Cursor moveCursor) {
+            RemarkableMove.Cursor moveCursor, UUID originalBase) {
         @Override public String toString() { return "Known[]"; }
         boolean current(Item item, String remoteRevision, Place requested) {
-            return !pending && !imageChanged && problem == null && revision != null && revision.equals(remoteRevision)
+            return originalBase == null && !pending && !imageChanged && problem == null && revision != null
+                    && revision.equals(remoteRevision)
                     && item.tag().equals(acceptedTag) && location != null && requested.equals(location.local());
         }
 
@@ -87,7 +88,8 @@ record RemarkableInventory(String owner, String account, String collection, Stri
             mappings.put(local, new Known(remote, row.path("version").asLong(), row.path("revision").textValue(), row.path("acceptedTag").textValue(),
                     row.hasNonNull("receipt"), location, sent, row.path("problem").textValue(), row.path("problemTag").textValue(),
                     row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed,
-                    row.hasNonNull("moveCursor") ? MAPPER.convertValue(row.get("moveCursor"), RemarkableMove.Cursor.class) : null));
+                    row.hasNonNull("moveCursor") ? MAPPER.convertValue(row.get("moveCursor"), RemarkableMove.Cursor.class) : null,
+                    row.hasNonNull("base") && !row.has("presentationVersion") ? uuid(row.get("base")) : null));
         });
         var items = scope.plan();
         var detached = new HashSet<>(mappings.keySet());

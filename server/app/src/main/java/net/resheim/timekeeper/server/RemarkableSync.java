@@ -317,6 +317,18 @@ final class RemarkableSync {
             var copy = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
             byte[] local = work.source(lease);
             var remote = library.download(document, metadata.revision());
+            if (known.originalBase() != null && metadata.revision().equals(lease.revision())
+                    && route.inbound() == null && route.outbound() == null && Location.same(desired).equals(known.location())) {
+                var replacement = RemarkableUpgrade.prepare(work, lease, known, desired, copy, local, remote);
+                if (replacement.isPresent()) {
+                    var upgrade = replacement.get();
+                    var drawing = upgrade.proposal;
+                    var candidate = RemarkableCopy.prepare(lease.note(), local, drawing.notebook(),
+                            RemarkablePanels.EMPTY, drawing.figures());
+                    var ready = work.merged(lease, metadata.revision(), null);
+                    return publish(ready, RemarkablePublication.upgrade(library, upgrade), candidate, route.location());
+                }
+            }
             List<RemarkableImages.Picture> attachments = List.of();
             RemarkablePanels panels;
             try {

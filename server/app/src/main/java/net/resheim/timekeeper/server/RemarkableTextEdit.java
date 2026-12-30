@@ -26,7 +26,8 @@ import net.resheim.timekeeper.server.RemarkableSource.Line;
 
 /** Offline v6 proposals. A successful readback does not establish safe layout or authorize publication. */
 final class RemarkableTextEdit {
-    private record Edit(int start, int end, String inserted) {
+    private record Edit(int start, int end, String inserted, List<RemarkableMarkup.Format> formats) {
+        Edit(int start, int end, String inserted) { this(start, end, inserted, List.of()); }
         @Override public String toString() { return "Edit[]"; }
     }
 
@@ -124,6 +125,36 @@ final class RemarkableTextEdit {
         } catch (BufferUnderflowException | IllegalArgumentException | IOException failure) {
             throw new Conflict(note, "unsupported native text edit");
         }
+    }
+
+    /** Only for an exact, original single-run export. Keep every LF and its stable native paragraph identity. */
+    static RemarkableNotebook typeset(Identity note, RemarkableNotebook original, byte[] source, UUID operation)
+            throws IOException {
+        var page = original.pages().getFirst().id();
+        var previous = RemarkableText.read(original).bind(note, source);
+        var blocks = RemarkableMarkup.project(RemarkableSource.literalBody(note, source));
+        var patch = new RemarkableTextEdit();
+        require(blocks.size() == previous.spans().size());
+        for (int i = 0; i < blocks.size(); i++) {
+            var block = blocks.get(i);
+            var anchor = previous.spans().get(i).anchor();
+            if (block.style() != RemarkableMarkup.PLAIN) patch.styles.put(anchor, block.style());
+            var formats = block.formats();
+            if (formats.isEmpty()) {
+                patch.line(block.original(), block.text());
+            } else {
+                // Format switches need fresh IDs between the new glyphs. Retire just this line's old glyphs.
+                patch.line(block.original(), block.original());
+                int count = block.original().codePointCount(0, block.original().length());
+                patch.edits.add(new Edit(patch.length - count, patch.length, block.text(), formats));
+                patch.delta += block.text().codePointCount(0, block.text().length()) - count;
+            }
+        }
+        if (patch.styles.isEmpty() && patch.edits.isEmpty()) return original;
+        var scene = original.member(note.notebook() + "/" + page + ".rm");
+        var updated = original.replacePage(page, patch.apply(scene, operation));
+        require(RemarkableText.read(updated).bind(note, source).equals(previous));
+        return updated;
     }
 
     /** Only the saved map identifies trailing illustration pages. The merge verifies their full layout before release. */
@@ -334,8 +365,13 @@ final class RemarkableTextEdit {
             if (cursor < start) result.add(new Piece(at(run, cursor), new String(points, cursor, start - cursor), 0));
             if (stop > start) result.add(new Piece(at(run, start), "", stop - start));
             if (edit.start >= offset && !edit.inserted.isEmpty()) {
-                result.add(new Piece(new Item(author, nextCounter), edit.inserted, 0));
-                nextCounter += edit.inserted.codePointCount(0, edit.inserted.length());
+                int from = 0;
+                for (var format : edit.formats) {
+                    append(result, edit.inserted.substring(from, format.offset()));
+                    result.add(Piece.format(new Item(author, nextCounter++), format.code()));
+                    from = format.offset();
+                }
+                append(result, edit.inserted.substring(from));
             }
             cursor = stop;
             if (edit.end > end) break;
@@ -343,6 +379,12 @@ final class RemarkableTextEdit {
         }
         if (cursor < size) result.add(new Piece(at(run, cursor), new String(points, cursor, size - cursor), 0));
         return result;
+    }
+
+    private void append(List<Piece> result, String text) {
+        if (text.isEmpty()) return;
+        result.add(new Piece(new Item(author, nextCounter), text, 0));
+        nextCounter += text.codePointCount(0, text.length());
     }
 
     private static Item at(Run<String> run, int offset) {

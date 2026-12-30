@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Follow only locally established PNG dependencies. Incoming Markdown can never request a local attachment. */
 final class RemarkableImages {
+    static final int MAX_INPUT_BYTES = 16_000_000;
     private static final Parser MARKDOWN = Parser.builder()
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build();
     static final Pattern WIKI = Pattern.compile(
@@ -189,7 +190,7 @@ final class RemarkableImages {
         var vault = new VaultCollection(store, limits);
         var index = new VaultIndex(store);
         var images = new ArrayList<Picture>();
-        long left = 16_000_000;
+        long left = MAX_INPUT_BYTES;
         for (var link : links) {
             ObjectNode file;
             try {

@@ -396,6 +396,29 @@ class RemarkableIllustrationsTest {
                 "![[one.png]] ![two](two.png)".getBytes(UTF_8)));
     }
 
+    @Test void fillingGapsBetweenOriginalPagesPreservesManifestEntriesAndSceneBytes() throws Exception {
+        var source = ("A ![[A.png|200]]\n\n![[B.png]]\n\nC ![[C.png|100]]\n\n"
+                + "![[D.png]]\n\nE ![[E.png|150]]").getBytes(UTF_8);
+        var png = RemarkableNotebookTest.image();
+        var all = RemarkableImages.references(note, source).stream().map(link -> new RemarkableImages.Picture(
+                new RemarkableImages.Dependency(UUID.randomUUID(), JournalMarkdown.hash(png), link), png)).toList();
+        var plain = RemarkableNewNotebook.create(note, page, author, parent, "Map", 123, source);
+        var old = RemarkableIllustrations.addFigures(note, plain, author, source, List.of(all.get(1), all.get(3)));
+        var revised = RemarkableIllustrations.addFigures(note, plain, author, source, all, old.figures());
+        var name = note.notebook() + ".content";
+        var before = JsonValues.MAPPER.readTree(RemarkableReview.bytes(old.notebook().member(name))).at("/cPages/pages");
+        var after = JsonValues.MAPPER.readTree(RemarkableReview.bytes(revised.notebook().member(name))).at("/cPages/pages");
+        assertEquals(6, after.size());
+        assertEquals(before.get(0), after.get(0));
+        assertEquals(before.get(1), after.get(2));
+        assertEquals(before.get(2), after.get(4));
+        var stamps = new java.util.HashSet<String>();
+        for (var entry : after) assertTrue(stamps.add(entry.at("/idx/timestamp").asText()));
+        for (String member : old.notebook().memberNames())
+            if (member.endsWith(".rm") || member.endsWith(".png"))
+                assertEquals(old.notebook().member(member), revised.notebook().member(member));
+    }
+
     @Test void noEmbeddedInstructionsInCodeFrontMatterOrExternalAddresses() throws Exception {
         for (String literal : List.of("    ![[hidden.png]]", "~~~\n![[hidden.png]]\n~~~",
                 "![photo](https://example.invalid/secret.png)", "![](//server/image.png)", "![[/etc/config.png]]",

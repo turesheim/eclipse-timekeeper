@@ -57,7 +57,7 @@ final class RemarkableStatus {
                 if (known != null && known.problem() != null) {
                     issues.add(issue(item, known.problem(), known.conflict()));
                 } else if (!VaultIndex.ROOT.equals(item.local()) && (known == null || known.pending() || known.imageChanged()
-                        || !item.tag().equals(known.acceptedTag()))) {
+                        || known.originalBase() != null || !item.tag().equals(known.acceptedTag()))) {
                     queued++;
                 }
             }

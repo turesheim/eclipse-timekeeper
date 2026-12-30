@@ -349,6 +349,22 @@ take their own scalar IDs, including the reset after each span. Highlighted
 words use bold. HTTP links show their address. Local picture links become
 captions on the text page.
 
+On the first pass over a previously accepted note without a presentation
+version, the worker checks whether it is still the original Dagsverk
+publication. The saved operation ID must reproduce the original author,
+first scene, metadata, page list and all existing figures byte for byte.
+The local source, location, tracked dependencies and current provider
+revision must still match. Only that proof permits reading newly recognized
+local PNGs under the active selection and lease.
+
+The update retires old glyphs with native deletion records and retains
+paragraph IDs. A separate publication path checks the complete preceding
+manifest and preserves each existing picture and scene. Only the text
+scene and page list may change alongside new picture pages. The normal
+conditional root write, recovery receipt and readback apply. An unverified
+copy follows ordinary reconciliation. The accepted base records the
+presentation version so unchanged notes return to the fast path.
+
 Binding first accepts a byte-preserving literal projection for older and
 imported notebooks. Otherwise the rendered text and mapped paragraph
 styles must match the private source. A tablet checkmark changes the

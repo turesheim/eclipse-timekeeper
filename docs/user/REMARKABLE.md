@@ -103,6 +103,17 @@ Inline code is readable without the backticks. Fenced examples, unsupported
 syntax and very large notes stay literal. Edits across formatting boundaries
 can require review. Check **My Account → reMarkable** if changes stop.
 
+### Notes you synced with an earlier version
+
+The next sync can format an untouched Dagsverk notebook and add PNGs that
+were already linked when you first sent it. The notebook keeps its identity
+and your Markdown stays the same. If a linked file is missing, restore it at
+its original path and sync again.
+
+Imported notebooks and copies you have edited since the first upload keep
+their existing layout. Dagsverk leaves handwriting, annotations and changes
+from other devices in place.
+
 ### Find images on the tablet
 
 When you first sync a note, each linked PNG gets a page after the typed
