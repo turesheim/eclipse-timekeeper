@@ -737,6 +737,9 @@ pages retain UUID ordering.
 Task collections optionally accept `ids` (up to 50 comma-separated UUIDs) and
 `plannedFrom` / `plannedTo` (a half-open stored civil-date range matching
 `scheduledDate` or the date part of `due`). Both date bounds must be supplied.
+With these bounds, `includeOverdue=true` also returns unfinished tasks whose
+stored due date is earlier than `plannedFrom`. An earlier scheduled date alone
+does not qualify.
 A client converting deadline times across zones can request a wider civil-date
 window and apply its exact account-zone date filter. Task ID selection omits
 missing, deleted and foreign tasks. Task source metadata is resolved only for

@@ -39,15 +39,16 @@ test('daily right sidebar combines planned and time-critical tasks once',async({
   };
   const planned=await create('Planned only'),both=await dueTask('Planned and due',date,date);
   const due=await dueTask('Unscheduled deadline',date),late=await dueTask('Late','2026-11-15','2026-11-17');
+  const overdue=await dueTask('Older unfinished task','2026-04-01','2026-03-30');
   await dueTask('Future deadline','2026-11-17');
   const done=await dueTask('Done',date,date),current=await api('GET','/tasks/'+done);
   await api('PUT','/tasks/'+done+'/planning',{status:'COMPLETED',scheduledDate:date,completedAt:date+'T10:00:00Z'},{'If-Match':current.headers().etag});
   await today(page);
   const tasks=page.locator('#today-contents #today-planned-tasks');
-  await expect(tasks.locator('[data-today-task]')).toHaveCount(4);
+  await expect(tasks.locator('[data-today-task]')).toHaveCount(5);
   await expect(card(page,planned.id)).toBeVisible();
   await expect(card(page,planned.id).locator('.bi-alarm')).toHaveCount(0);
-  for(const id of [both,due,late])await expect(card(page,id).locator('strong > .bi-alarm:first-child')).toBeVisible();
+  for(const id of [both,due,late,overdue])await expect(card(page,id).locator('strong > .bi-alarm:first-child')).toBeVisible();
   await expect(card(page,late)).toHaveAccessibleName(/Due 2026-11-15/);
   await chooseTodayDate(page,'2026-11-17');
   await expect(tasks.locator('[data-today-task]')).toHaveCount(1);
@@ -56,8 +57,9 @@ test('daily right sidebar combines planned and time-critical tasks once',async({
   // Notes always uses the account day, even after viewing another journal date.
   await page.locator('[data-tab=notes]').click();
   const notesTasks=page.locator('#notes-contents').getByRole('region',{name:'Planned tasks',exact:true});
-  await expect(notesTasks.getByRole('button')).toHaveCount(4);
-  await expect(notesTasks.locator('.bi-alarm')).toHaveCount(3);
+  await expect(notesTasks.getByRole('button')).toHaveCount(5);
+  await expect(notesTasks.locator('.bi-alarm')).toHaveCount(4);
+  await expect(card(page,overdue)).toHaveAccessibleName(/Due 2026-04-01/);
   const action=notesTasks.getByRole('button',{name:'Open task Planned only',exact:true});
   await action.focus();await action.press('Enter');
   const popup=page.locator('#task-details');await expect(popup).toBeVisible();
@@ -69,7 +71,16 @@ test('daily right sidebar combines planned and time-critical tasks once',async({
   await expect(card(page,late)).toBeVisible();
   await page.locator('[data-tab=tasks]').click();
   await page.locator('[data-tab=notes]').click();
+  await expect(notesTasks.getByRole('button')).toHaveCount(5);
+
+  const previous=await api('GET','/tasks/'+overdue);
+  await api('PUT','/tasks/'+overdue+'/planning',{status:'COMPLETED',scheduledDate:'2026-03-30',completedAt:date+'T11:00:00Z'},{'If-Match':previous.headers().etag});
+  await page.locator('#refresh').click();
   await expect(notesTasks.getByRole('button')).toHaveCount(4);
+  await expect(card(page,overdue)).toHaveCount(0);
+  await page.locator('[data-tab=today]').click();await chooseTodayDate(page,date);
+  await expect(tasks.locator('[data-today-task]')).toHaveCount(4);
+  await expect(card(page,overdue)).toHaveCount(0);
 });
 
 for(const format of ['TEXT','HTML'])test('planned task details show safe links and private images from '+format,async({page,request})=>{

@@ -496,6 +496,12 @@
             "description": "Exclusive end of the stored civil-date window, strictly after plannedFrom."
           },
           {
+            "name": "includeOverdue",
+            "in": "query",
+            "schema": { "type": "boolean", "default": false },
+            "description": "With plannedFrom and plannedTo, also include unfinished tasks whose stored due date precedes plannedFrom."
+          },
+          {
             "name": "compact",
             "in": "query",
             "schema": { "type": "boolean", "default": false },
