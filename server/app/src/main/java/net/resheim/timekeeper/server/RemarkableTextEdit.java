@@ -104,21 +104,23 @@ final class RemarkableTextEdit {
             if (reviewed) {
                 if (after.size() == 1 && shown.getFirst().isEmpty()) throw new Conflict(note, "empty reviewed note");
                 patch.review(previous, before, after, originalBlocks, updatedBlocks, shown, changed, operation, anchors);
-            } else for (int i = 0; i < before.size(); i++) {
-                var prior = before.get(i);
-                String visible = originalBlocks.isEmpty() ? prior.text() : originalBlocks.get(i).text();
-                if (added < 0 && i == at) {
-                    patch.remove(visible);
-                    continue;
+            } else {
+                for (int i = 0; i < before.size(); i++) {
+                    var prior = before.get(i);
+                    String visible = originalBlocks.isEmpty() ? prior.text() : originalBlocks.get(i).text();
+                    if (added < 0 && i == at) {
+                        patch.remove(visible);
+                        continue;
+                    }
+                    anchors.add(prior.anchor());
+                    if (prior.anchor().page().equals(changed)) {
+                        if (added == 0 && !prior.text().equals(after.get(i)) && !updatedBlocks.isEmpty())
+                            patch.editLine(previous, prior.anchor(), originalBlocks.get(i), updatedBlocks.get(i));
+                        else patch.line(visible, added == 0 ? shown.get(i) : visible);
+                    }
+                    if (grows && i + 1 == at)
+                        patch.insert(shown, updatedBlocks, at, added, append && prior.text().isEmpty(), changed, operation, anchors);
                 }
-                anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) {
-                    if (added == 0 && !prior.text().equals(after.get(i)) && !updatedBlocks.isEmpty())
-                        patch.editLine(previous, prior.anchor(), originalBlocks.get(i), updatedBlocks.get(i));
-                    else patch.line(visible, added == 0 ? shown.get(i) : visible);
-                }
-                if (grows && i + 1 == at)
-                    patch.insert(shown, updatedBlocks, at, added, append && prior.text().isEmpty(), changed, operation, anchors);
             }
             var target = RemarkableSource.bind(note, revised, anchors);
             if (!originalBlocks.isEmpty()) {

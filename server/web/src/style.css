@@ -546,6 +546,16 @@ button.calendar-summary-card:disabled { opacity: .65; }
 .remarkable-review .form-check { display: flex; gap: .75rem; align-items: flex-start; }
 .remarkable-review .form-check-input { margin-top: .1rem; }
 .remarkable-review .form-label { margin-top: 0; }
+@media (min-width: 72rem) {
+  .remarkable-review form:has(> div:not([hidden])) {
+    align-items: start;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    max-width: none;
+  }
+  .remarkable-review form > button { justify-self: start; }
+}
 .remarkable-hunk {
   border: 1px solid var(--line);
   border-radius: var(--bs-border-radius);

@@ -19,6 +19,16 @@ class RemarkableSourceTest {
         return IntStream.range(0, count).mapToObj(i -> new Anchor(page, author, i)).toList();
     }
 
+    @Test void aReviewedBodyNeverCreatesOrExposesPrivateHeaderFields() {
+        var plain = "First\nSecond".getBytes(UTF_8);
+        for (var draft : List.of("---\nsecret: yes\n---\nBody", "\ufeffNew", "Nul\0", "A\rB", "\ud800"))
+            assertThrows(Conflict.class, () -> reviewedBody(note, plain, draft));
+        String header = "\ufeff---\r\nkeep: !private value\n...\r\n";
+        var prior = (header + "First\r\nSecond\nLast").getBytes(UTF_8);
+        assertArrayEquals((header + "One\r\nSecond\nLast\nNew").getBytes(UTF_8),
+                reviewedBody(note, prior, "One\nSecond\nLast\nNew"));
+    }
+
     @Test void editsOnlyTheSecondIdenticalLineAfterReload() throws Exception {
         String prefix = "\ufeff---\r\nprivate: !opaque value\n...\r\n# Blåbær 🫐  \r\n\n"
                 + "- [ ] Les [[Øya]]\r\n==tekst== and \\*\n";

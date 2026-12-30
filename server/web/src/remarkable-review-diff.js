@@ -49,7 +49,7 @@ export function reviewDiff(plan, choose) {
       for (const value of ['local','cloud','both']) {
         if (value === 'both' && (!hunk.local.length || !hunk.cloud.length)) continue;
         const action = button(message('include_' + value), () => choose(hunk, value),
-          'btn btn-sm btn-outline-primary');
+          'btn btn-sm btn-outline-secondary');
         actions.push({action,hunk,value});
         options.append(action);
       }
@@ -66,10 +66,12 @@ export function reviewDiff(plan, choose) {
       action.disabled = locked || manual;
       const selected = !manual && hunk.choice === value;
       action.setAttribute('aria-pressed', String(selected));
-      action.classList.toggle('active',selected);
+      action.classList.toggle('btn-primary',selected);
+      action.classList.toggle('btn-outline-secondary',!selected);
     }
     const pending = plan.hunks.filter(hunk => !hunk.choice).length;
-    summary.textContent = message(manual ? 'manual_diff' : pending ? 'pending_diff' : 'ready_diff', {pending});
+    const hint = message(manual ? 'manual_diff' : pending ? 'pending_diff' : 'ready_diff', {pending});
+    if (summary.textContent !== hint) summary.textContent = hint;
   }
   return {diff,update};
 }

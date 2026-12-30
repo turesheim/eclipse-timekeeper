@@ -54,7 +54,7 @@ export async function renderRemarkableReview(view, entryId) {
   const draftBox = node('div', undefined, 'mb-3');
   const draft = node('textarea', undefined, 'form-control font-monospace');
   draft.id = 'remarkable-draft';
-  draft.rows = 5;
+  draft.rows = 9;
   draft.maxLength = 4194304;
   const label = node('label', message('combined_text'), 'form-label');
   label.htmlFor = draft.id;
@@ -316,7 +316,11 @@ export async function renderRemarkableReview(view, entryId) {
     }
   }
 
-  draft.addEventListener('input', () => { manual = changed = true; controls(); });
+  draft.addEventListener('input', () => {
+    if (manual) return;
+    manual = changed = true;
+    controls();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     void view.run(resolve,{write:true});

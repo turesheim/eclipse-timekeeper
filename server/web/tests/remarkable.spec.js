@@ -981,10 +981,12 @@ for (const language of ['en-GB','nb-NO']) test('merge notebook changes by paragr
   const text = '# Workshop\nMeet at 14:00\nMain hall\n- [x] Bring plans\n\nTea\n';
   await expect(draft).toHaveValue(text);
   await expect(apply).toBeEnabled();
-  await changes.first().evaluate(element => element.scrollIntoView({block:'start',behavior:'instant'}));
+  await card.evaluate(element => element.scrollIntoView({block:'start',behavior:'instant'}));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-merge-' + language + '.png',fullPage:true});
+  await draft.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
+  await captureScreenshot(page,{path:'test-results/remarkable-draft-' + language + '.png',fullPage:true});
   await draft.fill(text + 'Personal draft');
   await expect(use(1,cloud)).toBeDisabled();
   const start = card.getByRole('button',{name:narrow ? 'Begynn på nytt med linjevalg' : 'Start over with line choices'});
