@@ -527,7 +527,7 @@ public class TimekeeperResource {
     @GET @Path("/{collection}") public Response list(@PathParam("collection") String collection) {
         String type=ContractInputs.type(collection);var query=uri.getQueryParameters();
         if(type.equals("ACTIVITY")) ContractInputs.queries(query,"from","to","taskId","projectId","labelId","limit","cursor");
-        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","compact","ids","plannedFrom","plannedTo","limit","cursor");
+        else if(type.equals("TASK")) ContractInputs.queries(query,"q","projectId","parentTaskId","unassigned","includeNoteSources","compact","ids","plannedFrom","plannedTo","includeOverdue","limit","cursor");
         else if(type.equals("WORK_SESSION")) ContractInputs.queries(query,"q","clientId","projectId","labelId","from","to","latestPerClient","limit","cursor");
         else if(type.equals("PROJECT")) ContractInputs.queries(query,"q","clientId","limit","cursor");
         else if(type.equals("TASK_LIST")) ContractInputs.queries(query,"q","connectionId","limit","cursor");
@@ -539,6 +539,8 @@ public class TimekeeperResource {
         Supplier<ApiReplies> work=() -> {
             boolean noteSources=type.equals("TASK")&&query.containsKey("includeNoteSources");
             if(noteSources&&!Set.of("true","false").contains(query.getFirst("includeNoteSources")))throw ApiFailure.badRequest();
+            String overdue=query.getFirst("includeOverdue");
+            if(overdue!=null&&(!Set.of("true","false").contains(overdue)||!query.containsKey("plannedFrom")))throw ApiFailure.badRequest();
             String compact=query.getFirst("compact");
             if(compact!=null&&!Set.of("true","false").contains(compact))throw ApiFailure.badRequest();
             validateFilters(query,type.equals("ACTIVITY"));
@@ -594,6 +596,7 @@ public class TimekeeperResource {
             String field=type.equals("TASK_SECTION")&&name.equals("listId")?"taskListId":name;
             conditions.add(store.resourceField(field)+"=?");arguments.add(ContractInputs.pathId(query.getFirst(name)).toString());
         }
+        boolean includeOverdue="true".equals(query.getFirst("includeOverdue"));
         if(type.equals("TASK")){
             conditions.add("COALESCE("+store.resourceField("deleted")+",'false')<>'true'");
             if("true".equals(query.getFirst("unassigned")))conditions.add(store.resourceField("projectId")+" IS NULL");
@@ -606,8 +609,10 @@ public class TimekeeperResource {
                 LocalDate from=plannedDate(query.getFirst("plannedFrom")),to=plannedDate(query.getFirst("plannedTo"));
                 if(!to.isAfter(from))throw ApiFailure.validation();
                 String scheduled=store.resourceField("scheduledDate"),due=store.resourceField("due","date");
-                conditions.add("(("+scheduled+">=? AND "+scheduled+"<?) OR ("+due+">=? AND "+due+"<?))");
+                String earlier=includeOverdue?" OR ("+due+"<? AND "+store.resourceField("status")+"<>'COMPLETED')":"";
+                conditions.add("(("+scheduled+">=? AND "+scheduled+"<?) OR ("+due+">=? AND "+due+"<?)"+earlier+")");
                 arguments.addAll(List.of(from.toString(),to.toString(),from.toString(),to.toString()));
+                if(includeOverdue)arguments.add(from.toString());
             }
         }
         boolean latest=false;
@@ -638,8 +643,8 @@ public class TimekeeperResource {
                 }
                 return matches;
             }
-            if(type.equals("TASK")&&query.containsKey("plannedFrom")&&Set.of("plannedFrom","plannedTo","includeNoteSources","compact","limit","cursor","q").containsAll(query.keySet())){
-                var planned=store.plannedTaskRows(query.getFirst("plannedFrom"),query.getFirst("plannedTo"),after,count);
+            if(type.equals("TASK")&&query.containsKey("plannedFrom")&&Set.of("plannedFrom","plannedTo","includeOverdue","includeNoteSources","compact","limit","cursor","q").containsAll(query.keySet())){
+                var planned=store.plannedTaskRows(query.getFirst("plannedFrom"),query.getFirst("plannedTo"),includeOverdue,after,count);
                 if(planned!=null)return planned;
             }
             if(latest||query.containsKey("plannedFrom")||type.equals("WORK_SESSION")&&query.containsKey("from"))

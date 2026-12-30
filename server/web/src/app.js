@@ -167,8 +167,10 @@ function currentDayRange(zone){
   return {week:false,first,end:addDays(first,1)};
 }
 // Stored deadlines can be up to two civil days away from the account date.
-function plannedWindow({first,end}){
-  return {plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+function plannedWindow({week,first,end},zone){
+  const range={plannedFrom:addDays(first,-2),plannedTo:addDays(end,2)};
+  if(!week&&first===dateInZone(Date.now(),zone))range.includeOverdue=true;
+  return range;
 }
 function showNotesTasks(data){
   plannedTasks.showAfter($('notes-outline'),data,currentDayRange(data.profile.data.zoneId));
@@ -178,7 +180,7 @@ function workspaceScope(zone) {
   let sessions,planned=null;
   if(view==='today'){
     const date=openingAccount?(dailyNoteDateFromSearch(location.search)||dateInZone(Date.now(),zone)):today.date;
-    planned=plannedWindow(openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange());
+    planned=plannedWindow(openingAccount?{first:date,end:addDays(date,1)}:today.sidebarRange(),zone);
     const month=date.slice(0,7);
     sessions=sessionWindow(month+'-01',shiftMonth(month,1)+'-01',zone);
   }else if(view==='track'){
@@ -189,7 +191,7 @@ function workspaceScope(zone) {
   }else{
     sessions=snapshot?.profile.data.zoneId===zone?snapshot.scope?.sessions??null:null;
   }
-  if(view==='notes')planned=plannedWindow(currentDayRange(zone));
+  if(view==='notes')planned=plannedWindow(currentDayRange(zone),zone);
   else if(view!=='today'&&view!=='tasks'&&snapshot?.profile.data.zoneId===zone)planned=snapshot.scope?.planned??null;
   return {sessions,planned,allTasks:view==='tasks'};
 }

@@ -47,6 +47,13 @@ class CollectionPaginationTest {
         assertEquals(400,get("test-a","/tasks",Map.of("cursor",cursor,"q","Pagination fixture")).statusCode());
         assertEquals(expected.subList(0,3),ids(get("test-read","/tasks",Map.of("plannedFrom","2026-05-04","plannedTo","2026-05-05"))));
         assertTrue(ids(get("test-a","/tasks",Map.of("plannedFrom","2026-05-05","plannedTo","2026-05-06"))).isEmpty());
+        var overdue=Map.of("plannedFrom","2026-06-01","plannedTo","2026-06-02","includeOverdue","true");
+        assertEquals(List.of(expected.get(2)),ids(get("test-read","/tasks",overdue)));
+        assertTrue(ids(get("test-b","/tasks",overdue)).isEmpty());
+        assertEquals(List.of(expected.get(2)),ids(get("test-a","/tasks",Map.of("plannedFrom","2026-06-01",
+                "plannedTo","2026-06-02","includeOverdue",true,"ids",String.join(",",expected.subList(0,3))))));
+        assertEquals(400,get("test-a","/tasks",Map.of("includeOverdue",true)).statusCode());
+        assertEquals(400,get("test-a","/tasks",Map.of("plannedFrom","2026-06-01","plannedTo","2026-06-02","includeOverdue","invalid")).statusCode());
         var compact=get("test-read","/tasks",Map.of("compact",true,"limit",500));
         assertEquals(expected.subList(0,500),ids(compact));
         assertFalse(compact.jsonPath().getMap("items[0]").containsKey("body"));
