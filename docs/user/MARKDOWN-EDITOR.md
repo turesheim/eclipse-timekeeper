@@ -4,6 +4,10 @@ Daily, weekly, calendar-event and vault notes use the same editor. A day label i
 an independent resource: erasing a note body does not erase its day label.
 Saving is explicit. Formatted and Markdown source are two views of the same draft.
 
+For a synced notebook, see [Markdown styles on reMarkable](REMARKABLE.md#markdown-styles-on-remarkable).
+It shows which styles you can edit on the tablet, what stays as text
+and where to find images, tables and diagrams.
+
 ## Source preservation and supported syntax
 
 Opening, changing modes and saving without editing preserves the original file,
