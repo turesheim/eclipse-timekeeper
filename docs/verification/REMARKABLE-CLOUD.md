@@ -588,6 +588,22 @@ After a server restart, Desktop showed all three markers and 26 tasks.
 Only the expected checkbox changed in the Markdown. The service received
 no duplicate write.
 
+## Mixed device sample on 30 December 2026
+
+On the Paper Pro, edits to the earlier mixed sample worked. Its heading,
+checkbox and highlighted word still had visible Markdown punctuation.
+The table, colour grid and pen mark were visible. This sample had come
+from the literal import test. It did not exercise the Dagsverk writer
+for a new formatted note.
+
+The [device kit](../development/REMARKABLE-DEVICE.md) now uses the
+packaged writer for the text and the same synthetic pen and image
+records. The independent reader rejected the literal sample as a
+formatted page. It confirmed the native heading, checkbox, bold word,
+pen coordinates and image rectangles in the new sample and both edits.
+The packaged reader recovered the exact Markdown after each change.
+The offline layout check still held both automatic edits for review.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
