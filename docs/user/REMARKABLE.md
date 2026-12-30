@@ -61,6 +61,18 @@ versions stay manual. Check **Sync changes automatically** and save to
 switch the whole selection over. In manual mode, the note menu sends
 the chosen note once. Use **Sync now** for later changes.
 
+### Pause and resume
+
+Open **My Account → reMarkable** and turn **Synchronization** off or on
+next to the sync status. The switch takes effect immediately. Pausing keeps
+the connection, both copies of each note, and your folder and exclusion
+rules. Turning it back on resumes automatic sync if you had enabled it.
+In manual mode, use **Sync now** when you are ready.
+
+When editing **Choose notes and folders**, use **Enable synchronization
+when saved** to set the same preference for the selection you are editing.
+It takes effect when you choose **Save selection**.
+
 ### Try a round trip
 
 1. Create a short Markdown note in Dagsverk. Open its **Note tools**
@@ -85,7 +97,7 @@ reads only the cloud index. Neither starts a sync.
 | Leave out a note inside a selected folder | Clear the note's checkbox. It now shows **Excluded**. |
 | Keep an inherited note selected after moving it | Choose **Keep on move** to give it its own rule. |
 | Follow the parent folder again | Choose **Clear rule**. The closest remaining rule applies. |
-| Suspend the whole selection without losing the rules | Choose **Pause this selection and keep its rules**, then save. |
+| Pause or resume all selected notes | Turn **Synchronization** off or on in **My Account → reMarkable**. |
 
 A move changes what a note inherits. Direct rules follow the item through
 a rename or move. Clearing a selection does not delete either copy.

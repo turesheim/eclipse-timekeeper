@@ -68,8 +68,9 @@ final class RemarkableStatus {
         if (offset > issues.size()) throw ApiFailure.validation();
         int blocked = current ? state.path("blocked").asInt() : 0;
         String phase;
-        if (!scope.configured()) phase = "NOT_SELECTED";
-        else if (scope.paused()) phase = "PAUSED";
+        // Removing the last note while paused must still leave a way to resume before adding a note.
+        if (scope.paused()) phase = "PAUSED";
+        else if (!scope.configured()) phase = "NOT_SELECTED";
         else if (scheduler.isEmpty()) phase = "UNAVAILABLE";
         else if (running) phase = "SYNCING";
         else if (waiting) phase = "RETRYING";

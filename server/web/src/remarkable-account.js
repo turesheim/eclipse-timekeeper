@@ -181,7 +181,7 @@ export async function renderRemarkable(view) {
       choose.prepend(icon('folder'), ' ');
       content.append(choose);
       progress = remarkableProgress(view, columns, timeZone, {
-        automatic:state.automaticWrites, blocked:() => !!view.dirty.size, onDisconnect:checkDisconnect
+        automatic:state.automaticWrites, allowToggle:true, blocked:() => !!view.dirty.size, onDisconnect:checkDisconnect
       });
     }
     if (!view.canWrite) return;

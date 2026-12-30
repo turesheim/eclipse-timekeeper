@@ -193,14 +193,15 @@ test('read-only sessions never see pairing or disconnect actions', async ({page,
 });
 
 async function selectionFixture(page, {entry, failure, inherited:byFolder = !!entry, paused = false,
-  automaticWrites = false, automaticAvailable = automaticWrites, selectionRevision = progress.selectionRevision} = {}) {
+  automaticWrites = false, automaticAvailable = automaticWrites, excludePrivate = false,
+  selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const team = {id:randomUUID(), name:'Studio', kind:'FOLDER'};
   const grouped = entry || {id:randomUUID(), name:'Workshop.md', kind:'MARKDOWN'};
   const privateFile = {id:randomUUID(), name:'Private notes.md', kind:'MARKDOWN'};
   const child = {id:randomUUID(), name:'Research', kind:'FOLDER'};
   const writes = [];
-  let rules = {included:byFolder ? [team.id] : [], excluded:[], paused};
+  let rules = {included:byFolder ? [team.id] : [], excluded:excludePrivate ? [privateFile.id] : [], paused};
   let version = 1;
   const tag = () => '"scope-' + version + '"';
   await page.route('**/api/v1/remarkable/selection**', async route => {
@@ -240,7 +241,9 @@ async function selectionFixture(page, {entry, failure, inherited:byFolder = !!en
     return reply({...rules, automaticAvailable, automaticWrites, selectionRevision, ancestors:inside ? [describe(team,false)] : [],
       items:items.map(item => describe(item,inherited)), ...(inside && !focus && !second ? {nextOffset:3} : {})});
   });
-  return {writes,team,grouped,privateFile};
+  return {writes,team,grouped,privateFile,
+    get paused() { return rules.paused; },
+    get automaticWrites() { return automaticWrites; }};
 }
 
 test('choose a folder, review inherited pages, pin, exclude and pause without publishing', async ({page,request}) => {
@@ -268,7 +271,7 @@ test('choose a folder, review inherited pages, pin, exclude and pause without pu
   await expect(card).toContainText('Included by folder');
   await expect(card).toContainText('Excluded');
   await expect(card).toContainText('Included directly');
-  await card.getByLabel('Pause this selection').check();
+  await card.getByRole('switch',{name:'Enable synchronization when saved'}).uncheck();
   expect(writes).toEqual([]);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-selection.png',fullPage:true});
@@ -319,12 +322,16 @@ test('a read-only user can review the selection in Norwegian on narrow Desktop',
   await fixture(page,true);
   const {writes} = await selectionFixture(page);
   await page.setViewportSize({width:390,height:844});
-  await (await open(page)).getByRole('link',{name:'Velg notater og mapper'}).click();
+  await progressFixture(page,{paused:true});
+  const account = await open(page);
+  await expect(account).toContainText('Synkronisering satt på pause');
+  await expect(account.getByRole('switch')).toHaveCount(0);
+  await account.getByRole('link',{name:'Velg notater og mapper'}).click();
   const card = page.locator('.remarkable-selection');
   await expect(card.getByLabel('Ta med Studio')).toBeDisabled();
   await card.getByRole('button',{name:'Åpne mappen Studio'}).click();
   await expect(card.getByLabel('Ta med Workshop.md')).toBeDisabled();
-  await expect(card.getByLabel('Sett utvalget på pause')).toBeDisabled();
+  await expect(card.getByRole('switch',{name:'Aktiver synkronisering ved lagring'})).toBeDisabled();
   await expect(card.getByRole('button',{name:'Lagre utvalg'})).toHaveCount(0);
   await card.evaluate(element => element.scrollIntoView({block:'center',behavior:'instant'}));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -484,7 +491,7 @@ for (const readOnly of [false,true]) {
   });
 }
 
-async function progressFixture(page, {failure, retry, paused, issue, ready, problem,
+async function progressFixture(page, {failure, retry, paused, issue, ready, problem, selection,
   selectionRevision = progress.selectionRevision} = {}) {
   const owner = (await (await browserRequest(page).get('/api/v1/auth/session')).json()).ownerId;
   const first = {name:'Workshop',folder:false,entryId:randomUUID(),reason:'OVERLAP',comparison:true};
@@ -519,6 +526,10 @@ async function progressFixture(page, {failure, retry, paused, issue, ready, prob
       expect(params.get('offset')).toBe('2');
       return reply({...state, selectionRevision, issues:[last], nextOffset:undefined});
     }
+    if (selection) {
+      const current = selection.paused ? {...progress,phase:'PAUSED'} : state;
+      return reply({...current,selectionRevision,automaticWrites:selection.automaticWrites});
+    }
     return reply({...state,selectionRevision});
   });
   return {changes, first, complete() {state = {...progress,phase:'UP_TO_DATE',canRequest:true};version++;}};
@@ -528,6 +539,41 @@ for (const [language,width,height,include,save,saved,action,running,done] of [
   ['en-GB',1440,1000,'Include Studio','Save selection','Selection saved','Sync now','Synchronizing','Up to date in the cloud'],
   ['nb-NO',390,844,'Ta med Studio','Lagre utvalg','Utvalget er lagret','Synkroniser nå','Synkroniserer','Oppdatert i skyen']
 ]) {
+  test('account switch resumes and pauses the saved selection in ' + language, async ({page,request}) => {
+    await page.setViewportSize({width,height});
+    await login(page,request,{language});
+    const narrow = width === 390;
+    if (narrow) await setTheme(page,'timekeeper-dark');
+    await fixture(page,true,true);
+    const selection = await selectionFixture(page,{inherited:true,excludePrivate:true,paused:true,
+      automaticAvailable:true,automaticWrites:!narrow});
+    const {changes} = await progressFixture(page,{selection,ready:true});
+    const panel = (await open(page)).locator('.remarkable-progress');
+    const sync = panel.getByRole('button',{name:action,exact:true});
+    const toggle = panel.getByRole('switch',{name:narrow ? 'Synkronisering' : 'Synchronization',exact:true});
+    const paused = narrow ? 'Synkronisering satt på pause' : 'Sync paused';
+    await expect(panel).toContainText(paused);
+    await expect(sync).toBeDisabled();
+    await panel.scrollIntoViewIfNeeded();
+    await captureScreenshot(page,{path:'test-results/remarkable-paused-' + language + '.png',fullPage:true});
+    await expect(toggle).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await toggle.press('Space');
+    await expect(sync).toBeEnabled();
+    await expect(panel).toContainText(narrow ? 'Klar til å synkronisere' : 'Waiting to sync');
+    await expect(toggle).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
+    await captureScreenshot(page,{path:'test-results/remarkable-resumed-' + language + '.png',fullPage:true});
+    await toggle.click();
+    await expect(panel).toContainText(paused);
+    await expect(toggle).not.toBeChecked();
+    await expect(sync).toBeDisabled();
+    const rules = {included:[selection.team.id],excluded:[selection.privateFile.id]};
+    expect(selection.writes).toEqual([{...rules,paused:false},{...rules,paused:true}]);
+    expect(changes).toEqual([]);
+  });
+
   test('automatic selection can be paused or switched to manual in ' + language, async ({page,request}) => {
     await page.setViewportSize({width,height});
     await login(page,request,{language});
@@ -538,15 +584,15 @@ for (const [language,width,height,include,save,saved,action,running,done] of [
     await (await open(page)).locator('a[href="#account/remarkable/selection"]').click();
     const card = page.locator('.remarkable-selection');
     const auto = card.getByLabel(narrow ? 'Synkroniser endringer automatisk' : 'Sync changes automatically');
-    const pause = card.getByLabel(narrow ? 'Sett utvalget på pause' : 'Pause this selection');
+    const active = card.getByRole('switch',{name:narrow ? 'Aktiver synkronisering ved lagring' : 'Enable synchronization when saved'});
     const submit = card.getByRole('button',{name:save});
     await expect(auto).toBeChecked();
     await expect(submit).toBeDisabled();
     await card.getByLabel(include,{exact:true}).check();
-    await pause.check();
+    await active.uncheck();
     await expect(card).toContainText(narrow ? 'Synkronisering satt på pause' : 'Sync paused');
     await expect(auto).toBeChecked();
-    await pause.uncheck();
+    await active.check();
     const {changes} = await progressFixture(page,{ready:true});
     await submit.click();
     await expect(card.getByRole('status')).toContainText(saved);
@@ -796,6 +842,26 @@ test('read-only Norwegian progress explains a provider delay on a narrow Desktop
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-progress-narrow.png',fullPage:true});
+  expect(changes).toEqual([]);
+});
+
+test('the account switch never resumes newer rules or retries an uncertain change', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true,true);
+  const newer = await selectionFixture(page,{inherited:true,paused:true,selectionRevision:'b'.repeat(64)});
+  const {changes} = await progressFixture(page,{paused:true});
+  const panel = (await open(page)).locator('.remarkable-progress');
+  const toggle = panel.getByRole('switch');
+  await toggle.click();
+  await expect(panel.getByRole('alert')).toContainText('selection or sync status changed');
+  await expect(toggle).toBeEnabled();
+  expect(newer.writes).toEqual([]);
+  const uncertain = await selectionFixture(page,{inherited:true,paused:true,failure:'lost'});
+  await toggle.click();
+  await expect(panel.getByRole('alert')).toContainText('could not be confirmed');
+  await expect(panel).toContainText('Sync paused');
+  await expect(toggle).not.toBeChecked();
+  expect(uncertain.writes).toHaveLength(1);
   expect(changes).toEqual([]);
 });
 

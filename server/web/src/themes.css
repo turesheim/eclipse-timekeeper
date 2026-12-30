@@ -72,7 +72,7 @@
   & .calendar-create-preview { background: var(--theme-selected); color: var(--bs-body-color); }
   & .calendar-session-select:focus-visible { outline-color: var(--bs-body-color); }
 }
-:root[data-bs-theme=dark] .form-check-input[type=checkbox]:checked { background-image: url('./assets/check-dark.svg'); }
+:root[data-bs-theme=dark] .form-check-input[type=checkbox]:checked { --bs-form-check-bg-image: url('./assets/check-dark.svg'); }
 :root[data-bs-theme=dark] .form-check-input[type=radio]:checked { background-image: url('./assets/radio-dark.svg'); }
 .theme-choice { display: block; padding: .5rem .75rem; margin: 0; font-size: var(--font-theme-choice); font-weight: 600; }
 .account-card .theme-choice { padding: 0; }
