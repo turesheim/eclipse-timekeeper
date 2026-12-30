@@ -499,7 +499,13 @@ the exact UTF-8 byte order mark, comments, metadata and CRLF endings.
 
 The worker also publishes a route with an embedded PNG. Resizing the
 linked file must leave the cloud notebook intact and open a layout
-comparison. A reader can inspect it but cannot decide. While Desktop
+comparison. The worker then loses the receipt for a different notebook.
+During the retry period the comparison must remain available and status
+must show that manual sync is unavailable. The rig waits for the
+same comparison to appear with manual sync enabled again. It verifies
+that the account round trip preserves that state.
+
+A reader can inspect the comparison but cannot decide. While Desktop
 has the comparison open, an independent writer changes just the image.
 The first decision must return HTTP 412. Desktop refreshes the versions,
 returns to the same page with the new local thumbnail between the two

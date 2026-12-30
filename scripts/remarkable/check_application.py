@@ -272,6 +272,25 @@ def exercise():
     def review_layout():
         nonlocal preserved
         from account_rig import roundtrip
+        # The peer deliberately lost a successful creation receipt. A fast restore can finish
+        # before the retry window closes, especially when the PostgreSQL server stays up.
+        status, _ = call(path=API + '/sync')
+        require(not status['automaticWrites'] and status['review'] == 1
+                and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
+                'Expected the held layout beside the uncertain write')
+        held = status['issues']
+        deadline = time.monotonic() + 30
+        waiting = status['phase'] == 'RETRYING'
+        while status['phase'] == 'RETRYING':
+            require(status['problem'] == 'UNCERTAIN' and status['retryAt'] and not status['canRequest']
+                    and status['issues'] == held, 'Lost the held layout or the retry fence')
+            require(time.monotonic() < deadline, 'Uncertain write did not leave the initial retry window')
+            time.sleep(0.5)
+            status, _ = call(path=API + '/sync')
+        require(status['phase'] == 'ATTENTION' and status['canRequest'] and status['issues'] == held,
+                'Expected a manual review after the retry window')
+        if waiting:
+            print('PASS retry window closed with the same layout still available for manual review', flush=True)
         if INSTANCE_PANEL.is_file():
             desktop(instance='backup', password=password, passphrase=passphrase)
         preserved = roundtrip(tokens)
@@ -279,8 +298,7 @@ def exercise():
         call(path=API + '/selection', role='other', status=409)
         desktop(role='other', restored=True)
         status, _ = call(path=API + '/sync')
-        require(status['phase'] == 'ATTENTION' and status['canRequest'] and status['review'] == 1
-                and status['issues'][0]['reason'] == 'LAYOUT' and status['issues'][0]['comparison'],
+        require(status['phase'] == 'ATTENTION' and status['canRequest'] and status['issues'] == held,
                 'Expected a held image and an idle manual worker')
         review = API + '/reviews/' + status['issues'][0]['entryId']
         comparison, tag = call(path=review, role='reader')

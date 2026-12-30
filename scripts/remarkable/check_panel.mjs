@@ -503,6 +503,8 @@ async function automaticSync(page,api,headers,card) {
     }
   } else if (receiving) {
     await openTrip('returned');
+    // Receiving a task changes the vault snapshot. Finish any resulting scan before shutting down.
+    await converged();
     console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');
   } else {
     stage = 'save an edit in the Dagsverk Markdown editor';
