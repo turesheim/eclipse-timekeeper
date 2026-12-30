@@ -76,23 +76,74 @@ class BuilderSetupTest(unittest.TestCase):
             self.assertFalse(public.exists())
 
 
-class GitStateTest(RepositoryTest):
-    @unittest.skipUnless(sys.platform.startswith("linux"), "The remote build client uses Bash")
-    def test_remote_preflight_rejects_unsent_edits_before_contacting_the_builder(self):
+@unittest.skipUnless(sys.platform.startswith("linux"), "The remote build client uses Bash")
+class RemotePreflightTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        # Route a real two-ref push into a disposable bare repository. Neither
+        # Git nor the simulated SSH session can contact a configured builder.
+        self.git("init", "--bare", "-q", "target/builder.git")
+        self.git("config", f"url.{self.root}/target/builder.git.insteadOf", "dagsverk-build:dagsverk.git")
+        for name in ("quality.py", "ci_changes.py", "ci_browser.py"):
+            self.write("scripts/" + name, Path(quality.__file__).with_name(name).read_text())
+        self.write("scripts/tests/test_docs.py",
+                   "import unittest\nfrom pathlib import Path\n"
+                   "class DocsTest(unittest.TestCase):\n"
+                   "    def test_branch(self):\n"
+                   "        self.assertEqual(Path('README.md').read_text().strip(), 'Committed change')\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Quality tools")
         self.git("branch", "parent")
         self.write("README.md", "Committed change\n")
         self.git("commit", "-qam", "Branch")
+
+    def preflight(self, ssh):
         tools = self.root / "target/bin"
-        self.write("target/bin/ssh", "#!/bin/sh\ntouch target/attempted\nexit 1\n")
-        (tools / "ssh").chmod(0o700)
-        self.write("private.md", "Uncommitted work\n")
+        for command, body in (("ssh", ssh), ("rsync", "exit 1")):
+            self.write("target/bin/" + command, "#!/bin/sh\ntouch target/attempted\n" + body + "\n")
+            (tools / command).chmod(0o700)
         runner = Path(quality.__file__).with_name("remote_preflight.sh")
-        result = subprocess.run([runner, "parent"], cwd=self.root, text=True, capture_output=True,
-                                env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
+        return subprocess.run([runner, "parent"], cwd=self.root, text=True, capture_output=True, timeout=30,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                                   "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
+
+    def test_rejects_unsent_edits_before_contacting_the_builder(self):
+        self.write("private.md", "Uncommitted work\n")
+        result = self.preflight("exit 255")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Commit your changes", result.stderr)
         self.assertFalse((self.root / "target/attempted").exists())
 
+    def test_unreachable_builder_runs_both_checks_locally_against_the_parent(self):
+        result = self.preflight("exit 255")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("locally", result.stderr)
+        for mode in ("affected", "pre-pr"):
+            receipt = json.loads((self.root / f"target/agent-quality/{mode}.json").read_text())
+            self.assertTrue(receipt["passed"])
+            self.assertEqual(receipt["base"], self.git("rev-parse", "parent").decode().strip())
+
+    def test_failed_remote_check_is_not_retried_locally(self):
+        result = self.preflight('case "$*" in *--is-bare-repository*) exit 0;; esac\necho "Failed on builder"\nexit 1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Failed on builder", result.stdout)
+        self.assertFalse((self.root / "target/agent-quality").exists())
+
+    def test_builder_result_only_satisfies_covered_checks_for_the_same_checkout(self):
+        report = self.root / "target/preflight-fixture/affected.json"
+        quality.write_json(report, {"fingerprint": quality.fingerprint(self.root), "passed": True,
+                                    "mode": "affected", "checks": ["quick", "server"]})
+        reference = quality.receipt_path(self.root, "builder-affected")
+        reference.parent.mkdir(parents=True)
+        reference.symlink_to(report)
+        self.assertTrue(quality.verified(self.root, ["server"]))
+        self.assertFalse(quality.verified(self.root, ["web"]))
+        self.assertFalse(quality.reusable_checks(self.root))
+        self.write("README.md", "New work\n")
+        self.assertFalse(quality.verified(self.root, ["server"]))
+
+
+class GitStateTest(RepositoryTest):
     def test_pre_pr_plan_includes_committed_server_changes_without_desktop_matrix(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
         self.write("server/app/pom.xml", "<project/>")

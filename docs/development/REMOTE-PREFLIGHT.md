@@ -131,13 +131,33 @@ The terminal and `target/preflight-…/build.log` on the development machine
 show progress. Keep the log private. On success, the same directory
 contains the Git IDs in `commits`, both JSON reports and any screenshots
 remaining from the final browser batch. Review images before
-[attaching them to the PR](AGENT-WORKFLOW.md#pr-screenshots). Keep builder
-reports separate from local hook receipts in `target/agent-quality`.
+[attaching them to the PR](AGENT-WORKFLOW.md#pr-screenshots).
+After both revisions are verified, the runner links the returned affected
+report from `target/agent-quality/builder-affected.json`. The stop hook
+recognizes checks covering that exact checkout. Local builds still use their
+own environment and reports when deciding which checks to reuse.
+
+## Local fallback
+
+Use the same command when the builder is offline. The runner checks
+connectivity before transferring any commits. If the builder is unavailable,
+the command announces a local run and invokes both quality plans and
+their checks in the current checkout. It allows up to two hours for
+server verification on slower hardware. Set up the [local toolchain](REPOSITORY.md#build-and-test)
+and [browser prerequisites](AGENT-WORKFLOW.md#before-opening-a-pr)
+in advance. Local runs use your active environment and write reports
+to `target/agent-quality`.
+
+If the SSH connection drops during a transfer or build, the runner checks
+the connection again before falling back. A remote test failure, a rejected
+push to a reachable builder or a change of revision fails the command.
+Check the reported location and exit status before opening a PR.
 
 ## Troubleshooting and cleanup
 
 | Symptom | What to check |
 | --- | --- |
+| The command builds locally | Verify that `ssh` and `rsync` are installed, check the SSH login and run the installer once to initialize `~/dagsverk.git`. |
 | SSH rejects the key | Confirm the remote user and port with `ssh -G dagsverk-build`. Authorize the key from the machine running the build. Keep the SSH directory at mode 700 and its `authorized_keys` file at 600. |
 | Port forwarding or X11 warnings | Put the alias above `Host *` in the client config. Both scripts disable forwarding and connection sharing so existing desktop sessions can stay open. |
 | The job waits for the builder lock | Another build or setup is using the download caches. Wait for it to finish. |

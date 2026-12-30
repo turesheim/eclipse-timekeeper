@@ -267,7 +267,9 @@ def write_json(path, value):
 
 def verified(root, required):
     identity = fingerprint(root)
-    for mode in ("affected", "full", "quick", "pre-pr"):
+    # The builder link is created only after the runner checks both revisions.
+    # Reuse in local builds still requires the local affected report and environment.
+    for mode in ("affected", "full", "quick", "pre-pr", "builder-affected"):
         try:
             receipt = json.loads(receipt_path(root, mode).read_text())
             if receipt["fingerprint"] != identity or receipt["passed"] is not True:

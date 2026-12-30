@@ -194,12 +194,12 @@ Agent-assisted development uses
 
 ### Remote pre-PR builds
 
-You can run the affected checks and the pre-PR suite on a faster Linux
-machine. The development machine needs Git, Bash, OpenSSH and `rsync`.
-Git sends the committed branch and target history to a trusted builder over
-SSH. The builder checks out the exact commit in a fresh worktree, reuses
-download caches and runs one build at a time. GitHub Actions still checks
-the PR.
+Use `scripts/remote_preflight.sh` to run affected checks and pre-PR builds
+on a faster Linux machine. The development machine needs Git, Bash, OpenSSH
+and `rsync`. Git sends the committed branch and target history to a trusted
+builder over SSH. The builder checks out the exact commit in a fresh worktree,
+reuses download caches and runs one build at a time. GitHub Actions still
+checks the PR.
 
 1. **On the development machine**, run `scripts/setup_linux_builder.sh --key`.
    This creates or reuses a dedicated SSH key. Copy the printed public line.
@@ -236,9 +236,13 @@ scripts/remote_preflight.sh origin/main
 
 For a stacked PR, pass its immediate parent, for example
 `scripts/remote_preflight.sh feature/parent`. The command streams the log
-and returns validation reports and available screenshots under
-`target/preflight-…/`. See the [Linux builder guide](docs/development/REMOTE-PREFLIGHT.md)
-for prerequisites, verification, troubleshooting and cleanup.
+and returns reports and available screenshots under `target/preflight-…/`.
+
+**Local fallback** runs the same checks on the development machine when
+the builder is unavailable. Keep the [local prerequisites](docs/development/REPOSITORY.md#build-and-test)
+ready for that case. A failed remote test still fails the command.
+See the [Linux builder guide](docs/development/REMOTE-PREFLIGHT.md) for
+verification, troubleshooting and cleanup.
 
 ## License
 

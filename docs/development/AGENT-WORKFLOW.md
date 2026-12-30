@@ -100,10 +100,11 @@ See [GitHub CLI attachments](https://docs.github.com/en/github-cli/github-cli/at
 
 ## Before opening a PR
 
-For a clean committed branch, a [Linux builder](REMOTE-PREFLIGHT.md)
-can run both the affected checks and the preflight over SSH. Pass the
-target branch to `scripts/remote_preflight.sh`. Keep the returned reports
-separate from the local hook receipts and record where the checks ran.
+When the user has configured a [Linux builder](REMOTE-PREFLIGHT.md) for
+the repository, prefer `scripts/remote_preflight.sh <target-branch>` on a
+clean committed branch. It runs both the affected checks and the preflight,
+falling back locally if the builder is unavailable. Report where the
+checks ran. Keep quick checks and uncommitted work on the development machine.
 
 To run the preflight locally, use these commands from the repository root.
 
