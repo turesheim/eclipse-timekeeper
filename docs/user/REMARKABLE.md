@@ -288,8 +288,9 @@ including strokes and placements.
 ### Merge changes and keep syncing
 
 1. Open **My Account → reMarkable** and choose **Compare** next to the
-   note. Dagsverk shows changed paragraphs side by side. Expand **Last
-   common version** to see what both copies started with.
+   note. The comparison uses the same view as **Note revisions**.
+   Lines with − come from Dagsverk and lines with + come from reMarkable.
+   Expand **Last common version** to see what both copies started with.
 2. A change made on just one side is preselected. Where both sides
    changed, choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
    Including both puts the Dagsverk lines first in the same note. Choosing

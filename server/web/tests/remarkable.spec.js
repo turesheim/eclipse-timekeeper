@@ -966,6 +966,10 @@ for (const language of ['en-GB','nb-NO']) test('merge notebook changes by paragr
   const {card,calls} = await reviewFixture(page,{versions});
   const changes = card.getByRole('group',{name:narrow ? /^Endring / : /^Change /});
   await expect(changes).toHaveCount(4);
+  const comparison = changes.first().getByRole('region');
+  await expect(comparison.locator('[data-diff=removed]')).toContainText('Meet at 11:00');
+  await expect(comparison.locator('[data-diff=added]')).toContainText('Meet at 14:00');
+  await expect(comparison.locator('[data-diff=context]')).toContainText('# Workshop');
   const use = (index,name) => changes.nth(index).getByRole('button',{name,exact:true});
   const cloud = narrow ? 'Bruk reMarkable' : 'Use reMarkable';
   const local = narrow ? 'Bruk Dagsverk' : 'Use Dagsverk';

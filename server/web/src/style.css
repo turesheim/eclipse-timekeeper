@@ -570,26 +570,9 @@ button.calendar-summary-card:disabled { opacity: .65; }
   gap: .375rem .75rem;
   padding: .5rem;
 }
-.remarkable-diff-sides {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-}
-.remarkable-diff-sides > div {
-  min-width: 0;
-  padding: .5rem;
-}
-.remarkable-local { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
-.remarkable-cloud { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
-.remarkable-diff-line {
-  display: grid;
-  font-size: .875rem;
-  gap: .625rem;
-  grid-template-columns: max-content minmax(0, 1fr);
-  padding-block: .125rem;
-}
-.remarkable-diff-line > span:first-child { user-select: none; }
-.remarkable-hunk pre,
-.remarkable-diff-line > span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.remarkable-hunk .markdown-revision-diff { border: none; margin: 0; padding: .5rem; }
+.remarkable-hunk .markdown-diff-hunk:first-child { margin-top: 0; }
+.remarkable-hunk details pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .remarkable-sources {
   display: grid;
   gap: 1rem;

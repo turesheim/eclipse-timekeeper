@@ -54,7 +54,7 @@ export function mergePlan({common, local, cloud}) {
     const b = theirs.slice(right, right + end - start + delta.cloud);
     if (same(a, b)) parts.push(a);
     else {
-      rows += a.length + b.length + before.length;
+      rows += a.length + b.length + before.length + 6;
       if (rows > 2000 || hunks.length === 200) return null;
       const suggested = same(before, a) ? 'cloud' : same(before, b) ? 'local' : null;
       const hunk = {before, local:a, cloud:b, left:left + 1, right:right + 1, suggested, choice:suggested};
@@ -66,6 +66,11 @@ export function mergePlan({common, local, cloud}) {
     right += b.length;
   }
   parts.push(base.slice(at));
+  for (const [index, part] of parts.entries()) {
+    if (Array.isArray(part)) continue;
+    part.leading = Array.isArray(parts[index - 1]) ? parts[index - 1].slice(-3) : [];
+    part.trailing = Array.isArray(parts[index + 1]) ? parts[index + 1].slice(0,3) : [];
+  }
   return {parts,hunks};
 }
 

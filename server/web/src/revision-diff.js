@@ -44,7 +44,18 @@ export function revisionDiff(current,previous){
       operations=[{kind:'removed',text:escaped(previous.slice(0,4000))},{kind:'added',text:escaped(current.slice(0,4000))}];truncated=true;
     }else operations=lineChanges(before,after);
   }
-  let oldLine=1,newLine=1;for(const row of operations){row.oldLine=oldLine;row.newLine=newLine;if(row.kind!=='added')oldLine++;if(row.kind!=='removed')newLine++;}
+  return unifiedHunks(operations,1,1,truncated);
+}
+
+/** Keep original document line numbers, including ranges where one side has no lines at all. */
+export function revisionRange(previous,current,oldLine,newLine,leading=[],trailing=[]){
+  const context=text=>({kind:'context',text});
+  const rows=[...leading.map(context),...lineChanges(previous,current),...trailing.map(context)];
+  return unifiedHunks(rows,oldLine-leading.length,newLine-leading.length,false);
+}
+
+function unifiedHunks(operations,oldLine,newLine,truncated){
+  for(const row of operations){row.oldLine=oldLine;row.newLine=newLine;if(row.kind!=='added')oldLine++;if(row.kind!=='removed')newLine++;}
   const ranges=[];for(let index=0;index<operations.length;index++)if(operations[index].kind!=='context'){
     const start=Math.max(0,index-3),end=Math.min(operations.length,index+4),last=ranges.at(-1);
     if(last&&start<=last.end)last.end=end;else ranges.push({start,end});
