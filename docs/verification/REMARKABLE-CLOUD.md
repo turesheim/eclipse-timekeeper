@@ -570,10 +570,23 @@ styles, left neighbours and scalar IDs within their respective pages.
 | B | Each run used the previous scalar and an open right boundary | START, Trail 07 and FINISH were visible. |
 | C | One text run without inline emphasis | All three markers were visible. |
 
+On the Paper Pro the tester then changed a word near START in B, closed
+and reopened the notebook, checked **Point 07.1**, and closed and reopened
+it again. Both edits and all three markers survived.
+
 The writer now uses B for new formatted text. The [test kit](../development/REMARKABLE-DEVICE.md)
-includes a separate long note with the same markers. This comparison
-checks visibility. It does not establish repeated editing on a tablet,
-exercise live pairing or modify notebooks already in the cloud.
+includes a separate long note with the same markers. These checks cover
+an imported text notebook. They did not exercise live pairing, ink or
+picture edits, or change any existing cloud notebook.
+
+In a separate run with rmfakecloud v0.0.34 and Desktop in Chromium
+156.0.8078.4, the packaged server (distribution SHA-256
+`d1c4fabc9f2eb79e2e7493cc958fd3363c189c27fd1257a2c511bba9d68a090e`)
+published the kit's long note automatically after selection. A second
+client read all 13 sections from one native page and checked **Point 07.1**.
+After a server restart, Desktop showed all three markers and 26 tasks.
+Only the expected checkbox changed in the Markdown. The service received
+no duplicate write.
 
 ## Provider attempt
 
