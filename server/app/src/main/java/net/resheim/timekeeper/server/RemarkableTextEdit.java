@@ -28,6 +28,7 @@ import net.resheim.timekeeper.server.RemarkableSource.Line;
 final class RemarkableTextEdit {
     private record Edit(int start, int end, String inserted, List<RemarkableMarkup.Format> formats) {
         Edit(int start, int end, String inserted) { this(start, end, inserted, List.of()); }
+        boolean insertsItems() { return !inserted.isEmpty() || !formats.isEmpty(); }
         @Override public String toString() { return "Edit[]"; }
     }
 
@@ -48,6 +49,12 @@ final class RemarkableTextEdit {
 
     static Optional<RemarkableNotebook> propose(RemarkableNotebook book, Identity note, byte[] original,
             Baseline baseline, byte[] revised, UUID operation, List<RemarkableIllustrations.Figure> figures) throws IOException {
+        return propose(book, note, original, baseline, revised, operation, figures, false);
+    }
+
+    static Optional<RemarkableNotebook> propose(RemarkableNotebook book, Identity note, byte[] original,
+            Baseline baseline, byte[] revised, UUID operation, List<RemarkableIllustrations.Figure> figures,
+            boolean createdHere) throws IOException {
         if (original.length > MAX_SOURCE_BYTES || revised.length > MAX_SOURCE_BYTES || baseline.spans().size() > 65_536)
             throw new Conflict(note, "text edit exceeds the supported size");
         var previous = RemarkableText.read(book);
@@ -71,7 +78,7 @@ final class RemarkableTextEdit {
         if (changed == null) return Optional.empty();
         try {
             require(operation != null);
-            var originalBlocks = previous.formatting(note, before);
+            var originalBlocks = previous.forEdit(note, before, createdHere);
             var updatedBlocks = originalBlocks.isEmpty() ? List.<RemarkableMarkup.Block>of() : RemarkableMarkup.project(body);
             var shown = updatedBlocks.isEmpty() ? after : updatedBlocks.stream().map(RemarkableMarkup.Block::text).toList();
             var anchors = new ArrayList<Anchor>();
@@ -84,11 +91,14 @@ final class RemarkableTextEdit {
                     continue;
                 }
                 anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) patch.line(visible, added == 0 ? shown.get(i) : visible);
-                if (grows && i + 1 == at) {
-                    String lead = append && prior.text().isEmpty() ? shown.get(i) : "";
-                    patch.insert(lead, shown.subList(at, at + added), changed, operation, anchors);
+                if (prior.anchor().page().equals(changed)) {
+                    if (added == 0 && !prior.text().equals(after.get(i)) && !updatedBlocks.isEmpty()
+                            && originalBlocks.get(i).formats().isEmpty() && !updatedBlocks.get(i).formats().isEmpty())
+                        patch.formattedLine(visible, updatedBlocks.get(i));
+                    else patch.line(visible, added == 0 ? shown.get(i) : visible);
                 }
+                if (grows && i + 1 == at)
+                    patch.insert(shown, updatedBlocks, at, added, append && prior.text().isEmpty(), changed, operation, anchors);
             }
             var target = RemarkableSource.bind(note, revised, anchors);
             if (!originalBlocks.isEmpty()) {
@@ -108,7 +118,8 @@ final class RemarkableTextEdit {
                     var formats = block.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
                     var saved = prior == null ? List.of()
                             : prior.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
-                    require(formats.equals(saved));
+                    if (saved.isEmpty() && !formats.isEmpty()) require(!previous.hasInlineStyle(key));
+                    else require(formats.equals(saved));
                 }
                 if (patch.styles.isEmpty() && patch.edits.isEmpty()) {
                     require(previous.bind(note, revised).equals(target));
@@ -139,16 +150,8 @@ final class RemarkableTextEdit {
             var block = blocks.get(i);
             var anchor = previous.spans().get(i).anchor();
             if (block.style() != RemarkableMarkup.PLAIN) patch.styles.put(anchor, block.style());
-            var formats = block.formats();
-            if (formats.isEmpty()) {
-                patch.line(block.original(), block.text());
-            } else {
-                // Format switches need fresh IDs between the new glyphs. Retire just this line's old glyphs.
-                patch.line(block.original(), block.original());
-                int count = block.original().codePointCount(0, block.original().length());
-                patch.edits.add(new Edit(patch.length - count, patch.length, block.text(), formats));
-                patch.delta += block.text().codePointCount(0, block.text().length()) - count;
-            }
+            if (block.formats().isEmpty()) patch.line(block.original(), block.text());
+            else patch.formattedLine(block.original(), block);
         }
         if (patch.styles.isEmpty() && patch.edits.isEmpty()) return original;
         var scene = original.member(note.notebook() + "/" + page + ".rm");
@@ -218,16 +221,42 @@ final class RemarkableTextEdit {
         addedLines = -1;
     }
 
-    private void insert(String lead, List<String> extra, UUID page, UUID operation, List<Anchor> anchors) {
-        var text = new StringBuilder(lead);
-        delta = lead.codePointCount(0, lead.length());
-        for (String line : extra) {
-            anchors.add(new Anchor(page, operation, delta + 1L));
-            text.append('\n').append(line);
-            delta += 1 + line.codePointCount(0, line.length());
+    /** Keep the existing glyph IDs when a save only adds emphasis. No prior switches may be present. */
+    private void formattedLine(String old, RemarkableMarkup.Block block) {
+        line(old, old);
+        int count = old.codePointCount(0, old.length());
+        if (!old.equals(block.text())) {
+            edits.add(new Edit(length - count, length, block.text(), block.formats()));
+            delta += block.text().codePointCount(0, block.text().length()) - count;
+            return;
         }
-        addedLines = extra.size();
-        edits.add(new Edit(length, length, text.toString()));
+        int from = 0, position = length - count;
+        for (var mark : block.formats()) {
+            position += old.codePointCount(from, mark.offset());
+            edits.add(new Edit(position, position, "", List.of(new RemarkableMarkup.Format(0, mark.code()))));
+            from = mark.offset();
+        }
+    }
+
+    private void insert(List<String> shown, List<RemarkableMarkup.Block> blocks, int at, int count, boolean fillLast,
+            UUID page, UUID operation, List<Anchor> anchors) {
+        var text = new StringBuilder();
+        var formats = new ArrayList<RemarkableMarkup.Format>();
+        // A final LF already anchors the first new paragraph. Each switch takes an ID but adds no visible text.
+        for (int i = fillLast ? at - 1 : at; i < at + count; i++) {
+            if (i >= at) {
+                anchors.add(new Anchor(page, operation, delta + formats.size() + 1L));
+                text.append('\n');
+                delta++;
+            }
+            if (!blocks.isEmpty()) for (var mark : blocks.get(i).formats())
+                formats.add(new RemarkableMarkup.Format(text.length() + mark.offset(), mark.code()));
+            String line = shown.get(i);
+            text.append(line);
+            delta += line.codePointCount(0, line.length());
+        }
+        addedLines = count;
+        edits.add(new Edit(length, length, text.toString(), formats));
     }
 
     private void line(String old, String next) {
@@ -252,7 +281,7 @@ final class RemarkableTextEdit {
         });
         require(!authors.isEmpty() && !authors.containsValue(operation) && !SYSTEM_AUTHOR.equals(operation));
         for (author = 1; authors.containsKey(author); author++) { /* Allocate only a new author slot. */ }
-        boolean insert = !styles.isEmpty() || edits.stream().anyMatch(edit -> !edit.inserted.isEmpty());
+        boolean insert = !styles.isEmpty() || edits.stream().anyMatch(Edit::insertsItems);
         require(!insert || author <= 255);
         var attributes = new LinkedHashMap<Item, Integer>();
         if (!styles.isEmpty()) {
@@ -364,7 +393,7 @@ final class RemarkableTextEdit {
             require(cursor <= start && start <= stop && stop <= size);
             if (cursor < start) result.add(new Piece(at(run, cursor), new String(points, cursor, start - cursor), 0));
             if (stop > start) result.add(new Piece(at(run, start), "", stop - start));
-            if (edit.start >= offset && !edit.inserted.isEmpty()) {
+            if (edit.start >= offset && edit.insertsItems()) {
                 int from = 0;
                 for (var format : edit.formats) {
                     append(result, edit.inserted.substring(from, format.offset()));

@@ -330,9 +330,13 @@ async function automaticSync(page,api,headers,card) {
   async function openTrip(image) {
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+    await captureTrip(image);
+  }
+  async function captureTrip(image) {
     const note = page.locator('#notes-formatted');
-    await expect(note).toContainText('Take the map.');
-    await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image === 'returned'});
+    if (image === 'updated') await expect(note.locator('strong')).toContainText(['compass']);
+    else await expect(note).toContainText('Take the map.');
+    await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image !== 'original'});
     const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
     await expect(pictures).toHaveCount(2,{timeout:30000});
     await expect.poll(() => pictures.evaluateAll(images =>
@@ -432,7 +436,9 @@ async function automaticSync(page,api,headers,card) {
     await expect(panel.locator('.notes-footer > [role=status]')).toHaveText('Saved');
     stage = 'automatic sync of the saved edit';
     await converged();
-    console.log('PASS an ordinary Desktop save synced automatically after restart');
+    await panel.getByRole('button',{name:'Formatted',exact:true}).click();
+    await captureTrip('updated');
+    console.log('PASS Desktop added emphasis to an existing paragraph and synced the save automatically after restart');
   }
 }
 

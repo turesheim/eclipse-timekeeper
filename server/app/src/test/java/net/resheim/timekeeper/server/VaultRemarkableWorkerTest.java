@@ -1279,6 +1279,26 @@ class VaultRemarkableWorkerTest {
         assertEquals(JournalMarkdown.hash(latest), f.accepted(f.note).figures().getFirst().imageHash());
     }
 
+    @Test void firstChecklistAfterAPlainUploadBecomesEditableWithoutReplacingTheNotebook() throws Exception {
+        var f = new Fixture(false);
+        var original = "Pack the bag\n";
+        f.write(original.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var before = f.accepted(f.note);
+        var revised = ("* [ ] " + original).getBytes(UTF_8);
+        f.write(revised);
+        assertEquals(1, f.run().accepted());
+        var after = f.accepted(f.note);
+        var text = RemarkableText.read(after.notebook());
+        var paragraph = before.baseline().spans().getFirst().anchor();
+        assertEquals(before.baseline().identity(), after.baseline().identity());
+        assertEquals(paragraph, after.baseline().spans().getFirst().anchor());
+        assertEquals(RemarkableMarkup.OPEN, text.style(paragraph));
+        assertArrayEquals(original.getBytes(UTF_8), text.initialSource(after.baseline().identity()).orElseThrow());
+        assertArrayEquals(revised, after.source());
+        assertEquals(0, f.run().accepted());
+    }
+
     @Test void firstPassPublishesASizedTaskScreenshotAndAPercentEncodedDiagramAndKeepsThemOnCheckoff()
             throws Exception {
         var f = new Fixture(false);

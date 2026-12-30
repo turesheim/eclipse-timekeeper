@@ -40,6 +40,11 @@ final class RemarkableMerge {
 
     static Result compare(Identity note, RemarkableCopy.Contents copy, byte[] local,
             RemarkableNotebook remote, UUID operation, RemarkablePanels panels, List<RemarkableImages.Picture> attachments) {
+        return compare(note, copy, local, remote, operation, panels, attachments, false);
+    }
+
+    static Result compare(Identity note, RemarkableCopy.Contents copy, byte[] local, RemarkableNotebook remote,
+            UUID operation, RemarkablePanels panels, List<RemarkableImages.Picture> attachments, boolean createdHere) {
         try {
             byte[] ours = copy.typed(local);
             byte[] merged;
@@ -52,7 +57,7 @@ final class RemarkableMerge {
                 // A new fence can hide a mapped link and change its display before text readback can check it.
                 if (!RemarkableImages.preservesReferences(note, copy, ours)) return review(Issue.LAYOUT);
                 var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote,
-                        operation, copy.figures());
+                        operation, copy.figures(), createdHere);
                 if (result.issue != Issue.NONE) return result;
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
@@ -76,11 +81,12 @@ final class RemarkableMerge {
     /** A missing or partial cloud response must never reach this comparison as a deletion. */
     static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation) {
-        return compare(note, original, retained, baseline, local, remote, operation, List.of());
+        return compare(note, original, retained, baseline, local, remote, operation, List.of(), false);
     }
 
     private static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
-            byte[] local, RemarkableNotebook remote, UUID operation, List<RemarkableIllustrations.Figure> figures) {
+            byte[] local, RemarkableNotebook remote, UUID operation, List<RemarkableIllustrations.Figure> figures,
+            boolean createdHere) {
         if (local == null || remote == null) return review(Issue.DELETE_REVIEW);
         if (local.length > RemarkableTextEdit.MAX_SOURCE_BYTES || original.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
             return review(Issue.UNSUPPORTED);
@@ -149,7 +155,8 @@ final class RemarkableMerge {
                     merged = RemarkableSource.patch(note, local, localMap, combined).orElse(local);
                 }
             }
-            var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation, figures);
+            var candidate = RemarkableTextEdit.propose(remote, note, incoming, incomingMap, merged, operation, figures,
+                    createdHere);
             if (candidate.isPresent()) {
                 // A peer can match one part of a local swap, making the remaining change look like a single edit.
                 if (localAdded == 0 && !prior.equals(theirs)) RemarkableTextEdit.editedPage(note, prior, ours);

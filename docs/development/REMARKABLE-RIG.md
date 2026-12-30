@@ -363,9 +363,9 @@ whose filename contains a space. The peer verifies the native heading,
 checkbox states and both pictures, then checks off the task. On restart,
 the browser verifies the exact updated Markdown, task and images. The
 peer checks that receiving the edit caused no extra publication. After
-another restart, the user edits the same note in the Markdown editor
-and saves. The peer reads the new prose in the original notebook and
-checks each page ID and PNG against the first upload.
+another restart, the user adds a bold word to an ordinary paragraph in
+the Markdown editor and saves. The peer checks the native emphasis,
+the absence of visible delimiters and each original page ID and PNG.
 The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
@@ -685,7 +685,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Client | Viewport | Files |
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
-| Desktop before and after the peer edit | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png` |
+| Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
 | Desktop note menu and automatic sync status | 1440 × 1120 px | `automatic-selection.png`, `automatic-synced.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |

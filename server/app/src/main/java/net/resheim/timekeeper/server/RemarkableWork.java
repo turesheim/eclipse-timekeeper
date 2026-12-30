@@ -364,7 +364,11 @@ final class RemarkableWork {
         return checked(lease, false, current -> {
             if (!receipt.equals(receipt(current.state))) throw stale();
             if (result == Outcome.CONFIRMED) {
-                if (!lease.folder) replaceBase(current.state, receipt.target().operation(), lease.note);
+                if (!lease.folder) {
+                    // Only an observed create proves that a plain notebook started as Dagsverk Markdown.
+                    if (receipt.target().revision() == null) current.state.put("createdHere", true);
+                    replaceBase(current.state, receipt.target().operation(), lease.note);
+                }
                 current.state.put("acceptedTag", current.state.path("sentTag").textValue())
                         .put("revision", receipt.itemHash()).put("acceptedAt", store.now().toString());
                 if (current.state.has("sentLocation")) current.state.set("location", current.state.remove("sentLocation"));

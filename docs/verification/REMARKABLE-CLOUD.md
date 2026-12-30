@@ -517,6 +517,41 @@ This was a schema 3 service. Separate simulated schema 4 tests at
 `2d3b94af` checked creation, update, readback and a lost response.
 Neither result establishes live service compatibility or tablet delivery.
 
+## Automatic transfers with formatted tasks and pictures on 28–29 December 2026
+
+The [isolated rehearsal](../development/REMARKABLE-RIG.md) at `aef4f0f4`
+used rmfakecloud v0.0.34, OpenJDK 21.0.13.1, Python 3.13.18, Node
+24.24.0 and Chromium 156.0.8078.4 on Linux. Both runs used
+`provision_rig.py` with the pinned offline downloads, a packaged
+distribution, fresh evidence and export directories and
+`--instance-restore`. The second run used the PostgreSQL-profile
+package with `--postgres` and `--postgres-desktop`.
+
+| Packaged Desktop server | Distribution SHA-256 | Observed result |
+| --- | --- | --- |
+| H2 | `6c1f0a979a232a612d523f1e91f44b85f675d90cbd5db2bd87539c93fad79b71` | Automatic transfers in both directions, successful encrypted restore and mandatory re-pairing with the selection paused. |
+| PostgreSQL 17.12 | `61da70caf1f36b0e62076685da2df5c9ff6bfd87d8a3dc7915700da09e45975d` | Same transfer and restore checks. A separate replica stopped after cloud acceptance. The replacement worker recovered without a duplicate publication. |
+
+A regular user created **Trip log.md** with a sized wiki embed next
+to a task and a second Markdown PNG link containing an encoded space.
+Both images were present at first save. After pairing, **Sync with
+reMarkable** in the open note created a folder and one notebook. A
+second client verified the heading, native task states, page order and
+both original PNGs, then completed the first task. Following a server
+restart, Desktop showed the checked task and both images. The stored
+Markdown differed only at the task marker. The return pass made no
+cloud write. After another restart a normal Markdown save updated the
+same notebook with the same page IDs and PNGs. The browser made no
+manual sync request. **Keep local.md** and unrelated cloud entries
+were unchanged.
+
+The separate offline check used two Paper Pro 3.30.0.115 browser
+exports. Two successive text proposals per export preserved the native
+ink, placed pictures, styles, opaque records and rendered previews.
+The layout guard held all four proposals for review. The export pair
+also required review. These checks left the input files unchanged
+and did not test reopening a published change on a tablet.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
