@@ -61,10 +61,12 @@ final class RemarkableTypeset {
 
     Bytes runs() {
         var output = new Bytes().count(pieces.size());
-        for (int i = 0; i < pieces.size(); i++) {
-            Item left = i == 0 ? END : pieces.get(i - 1).last();
-            Item right = i + 1 == pieces.size() ? END : pieces.get(i + 1).first();
-            output.block(0x0c, pieces.get(i).encoded(left, right));
+        // Each new item is appended to the text that already exists, including format switches.
+        // A forward reference can hide the beginning of the page in reMarkable clients.
+        Item left = END;
+        for (var piece : pieces) {
+            output.block(0x0c, piece.encoded(left, END));
+            left = piece.last();
         }
         return output;
     }

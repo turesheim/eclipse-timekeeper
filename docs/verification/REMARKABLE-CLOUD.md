@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–27 December 2026
+# reMarkable cloud verification on 21–30 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -551,6 +551,42 @@ ink, placed pictures, styles, opaque records and rendered previews.
 The layout guard held all four proposals for review. The export pair
 also required review. These checks left the input files unchanged
 and did not test reopening a published change on a tablet.
+
+## Long scrolling text on 30 December 2026
+
+The reporter saw only the end of a long note on reMarkable and in its
+desktop app. An offline read of the browser export found the opening
+heading, all sections and the end on one native page. The original
+document and its contents remain outside the repository.
+
+Three synthetic notebooks had identical visible text on one page each.
+The independent reader recovered 35,226 characters and 473 paragraphs
+from each. A and B had the same 133 text and formatting runs, paragraph
+styles, left neighbours and scalar IDs within their respective pages.
+
+| Synthetic notebook | Encoding | Reported result |
+| --- | --- | --- |
+| A | Each run except the last pointed ahead to the next run | The start was cut off. |
+| B | Each run used the previous scalar and an open right boundary | START, Trail 07 and FINISH were visible. |
+| C | One text run without inline emphasis | All three markers were visible. |
+
+On the Paper Pro the tester then changed a word near START in B, closed
+and reopened the notebook, checked **Point 07.1**, and closed and reopened
+it again. Both edits and all three markers survived.
+
+The writer now uses B for new formatted text. The [test kit](../development/REMARKABLE-DEVICE.md)
+includes a separate long note with the same markers. These checks cover
+an imported text notebook. They did not exercise live pairing, ink or
+picture edits, or change any existing cloud notebook.
+
+In a separate run with rmfakecloud v0.0.34 and Desktop in Chromium
+156.0.8078.4, the packaged server (distribution SHA-256
+`d1c4fabc9f2eb79e2e7493cc958fd3363c189c27fd1257a2c511bba9d68a090e`)
+published the kit's long note automatically after selection. A second
+client read all 13 sections from one native page and checked **Point 07.1**.
+After a server restart, Desktop showed all three markers and 26 tasks.
+Only the expected checkbox changed in the Markdown. The service received
+no duplicate write.
 
 ## Provider attempt
 

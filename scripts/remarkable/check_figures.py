@@ -68,6 +68,42 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
     print('PASS independent read of native heading, diagram source, two image objects, raster bytes, source ranges and placements')
 
 
+def check_trail(directory):
+    import rmscene as rm
+    from rmscene.scene_items import ParagraphStyle as Style
+    from rmscene.text import TextDocument
+
+    with ZipFile(directory / 'trail.rmdoc') as archive:
+        content, = (name for name in archive.namelist() if name.endswith('.content'))
+        page, = json.loads(archive.read(content))['cPages']['pages']
+        scene = content.removesuffix('.content') + '/' + page['id'] + '.rm'
+        root = rm.read_tree(BytesIO(archive.read(scene))).root_text
+    # A reader can reconstruct the full string even when a reMarkable client shows only the tail.
+    # Every item on this fresh page must be insertable at the instant its author creates it.
+    for item in root.items.sequence_items():
+        for origin in (item.left_id, item.right_id):
+            if origin.part1 == item.item_id.part1 and origin.part2 >= item.item_id.part2:
+                raise ValueError('Text refers to a future item on the scrolling page')
+    paragraphs = TextDocument.from_scene_item(root).contents
+    expected = []
+    for line in (directory / 'trail.md').read_text(encoding='utf-8').splitlines():
+        for prefix in ('# ', '## ', '- [ ] ', '- [x] ', '- '):
+            if line.startswith(prefix):
+                line = line.removeprefix(prefix)
+                break
+        expected.append(line.replace('*', ''))
+    if len('\n'.join(expected)) <= 32768 or list(map(str, paragraphs)) != expected:
+        raise ValueError('Incomplete text on the scrolling page')
+    styles = [paragraph.style.value for paragraph in paragraphs]
+    if styles.count(Style.CHECKBOX) != 13 or styles.count(Style.CHECKBOX_CHECKED) != 13:
+        raise ValueError('Missing tasks on the scrolling page')
+    for word, prop, value in [('before sunrise', 'font-weight', 'bold'), ('one path', 'font-style', 'italic')]:
+        if sum(str(run) == word and run.properties[prop] == value
+               for paragraph in paragraphs for run in paragraph.contents) != 13:
+            raise ValueError('Missing emphasis on the scrolling page')
+    print('PASS independent read of every paragraph, all 13 sections, emphasis and 26 tasks on one scrolling page')
+
+
 def check_checklist(directory):
     import rmscene as rm
     from rmscene.scene_items import ParagraphStyle as Style
@@ -291,6 +327,7 @@ def main():
                         'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
         check(args.output)
         check_checklist(args.output)
+        check_trail(args.output)
         check_sequence(classes, args.output, Path(work))
         if args.mixed:
             check_mixed(classes, Path(work), args.images, args.output / 'mixed')

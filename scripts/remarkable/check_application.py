@@ -258,6 +258,13 @@ def exercise():
         with server():
             desktop(role='member', automatic='update')
         worker('automatic-updated')
+        if not PREVIOUS.is_file():
+            with server():
+                desktop(role='member', automatic='trail')
+            worker('trail-sent')
+            with server():
+                desktop(role='member', automatic='trail-returned')
+            worker('trail-received')
 
     def review_layout():
         nonlocal preserved
@@ -586,7 +593,8 @@ def main():
         if args.desktop_fixture:
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])
-            classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'DesktopWorkerProbe.java'))
+            classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'FigureProbe.java',
+                                                'DesktopWorkerProbe.java'))
             command.extend(['--ro-bind', classes, WORKER])
             samples = ['note.md', 'panel.png']
             if args.instance_restore:
@@ -600,7 +608,8 @@ def main():
                 captures.extend(['automatic-selection.png', 'automatic-synced.png', 'restored-drawing.png',
                                  'restored-connection.png', 'remarkable-drawing.png', 'tasks-completed.png',
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
-                                 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
+                                 'route-layout.png', 'route-refreshed.png', 'route-saved.png',
+                                 'trail-start.png', 'trail-middle.png', 'trail-finish.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]

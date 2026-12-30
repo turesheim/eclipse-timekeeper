@@ -256,6 +256,13 @@ becoming checked, ordinary bold, highlighted and italic words, a link
 and two original PNGs. The checkmark must leave all paragraph anchors
 and every other archive member unchanged.
 
+The same reader checks `trail.rmdoc` against `trail.md`. It follows a
+single scrolling text page through 13 sections with open and checked
+tasks, bold and italic text. A reference to an item created later by
+the same author fails the check even if the reader can still recover
+every paragraph. Use the [device check](REMARKABLE-DEVICE.md) to verify
+that **START**, **Trail 07** and **FINISH** are all visible after reopening.
+
 To keep a set for inspection, use the variables
 from [the individual stages](#run-individual-stages).
 
@@ -372,6 +379,12 @@ the absence of visible delimiters and each original page ID and PNG.
 The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
+
+Next the user selects **North trail.md**. A peer reads all 13 sections
+from a single native page and checks one task in the middle. Desktop
+reopens the same note after restart, verifies the exact Markdown and
+all 26 tasks, and shows the opening, middle and closing markers. The
+last peer read checks that Dagsverk did not publish the checkmark again.
 
 The disposable rehearsal also restarts rmfakecloud once with a new
 signing key. Dagsverk keeps its encryption key and its database. The
@@ -723,6 +736,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
+| Desktop after the peer checks a task on the long page | 1440 × 1000 px | `trail-start.png`, `trail-middle.png`, `trail-finish.png` |
 | Desktop note menu and automatic sync status | 1440 × 1120 px | `automatic-selection.png`, `automatic-synced.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
 | Desktop | 1440 × 1550 px | `remarkable-drawing.png`, `route-layout.png`, `route-refreshed.png`, `restored-drawing.png` |

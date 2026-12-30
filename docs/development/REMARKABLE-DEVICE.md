@@ -1,6 +1,6 @@
 # Check synthetic notebooks on a test tablet
 
-This kit contains three synthetic notebooks and successive local edits.
+This kit contains four synthetic notebooks and successive local edits.
 It was checked with a packaged Dagsverk reader. A physical tablet may
 reject the format or change the document during import. Use only a
 disposable test library and a tablet intended for testing. Keep personal
@@ -30,6 +30,7 @@ Importing several versions could overwrite or duplicate the notebook.
 | `mixed/original.rmdoc` | Typed Norwegian prose, emoji, a checkbox, a code block, a pen stroke and two images on one page | Change `Første` to `Midtre`, then `Midtre` to `Tredje`. |
 | `figures.rmdoc` | Typed text on page 1, the table on page 2 and the flowchart on page 3 | Change `Field notes` to `Field plans`, then `Field plans` to `Field tests`. Insert `Bring the map` directly below the heading. Finally delete just that paragraph, including its line break. |
 | `checklist.rmdoc` | Native heading, subheading, checkboxes, bold, italic, a bullet and two picture pages | Check **Pack the blue bag**, sync, reopen and export. Compare against `checked.md`. Keep `checked.rmdoc` offline. |
+| `trail.rmdoc` | One scrolling text page with **START**, **Trail 07** and **FINISH** in that order | Edit a word near **START**, then close and reopen. Check **Point 07.1** and reopen again. Verify both edits, all three markers and the neighbouring tasks. |
 
 The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
