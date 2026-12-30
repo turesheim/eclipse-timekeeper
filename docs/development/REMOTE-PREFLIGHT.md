@@ -1,238 +1,152 @@
 # Run pre-PR checks on a Linux builder
 
-Use a trusted machine on a private network when local builds compete with
-your other work. The development machine needs Git, Bash, OpenSSH and
-`rsync`. It sends committed Git history over SSH. A separate account runs
-the [same quality checks](AGENT-WORKFLOW.md#before-opening-a-pr)
-in a clean worktree. Your GitHub session, local edits, vault and reMarkable
-test service stay on the development machine. GitHub Actions remains the
-merge gate.
+Set up one trusted machine that can check several branches in turn. The
+development machine keeps your working copy, GitHub session and local
+test services. The builder receives the committed history for the two
+specified revisions and can run any code in that history. Use only trusted
+branches and keep credentials, vaults and private exports out of Git.
 
 ## Prepare the builder
 
-These commands target Debian 13 on x86-64. For one build at a time,
-eight fast cores, 16–32 GiB of RAM and 50 GiB of free SSD space are a
-reasonable starting point. Allow SSH from the development machine and
-outbound HTTPS for dependencies. Tests bind to loopback. No inbound HTTP
-port, graphical login, GitHub token, cloud credentials or Docker access
-is necessary.
+Use a private Ubuntu 24.04 or Debian 13 machine on x86-64. Eight fast
+cores, 16–32 GiB of memory and 50 GiB of free SSD space are a reasonable
+starting point. Allow SSH from the development machine and outbound
+HTTPS for dependencies. The test servers listen on loopback. The builder
+needs no inbound HTTP port, Docker access or GitHub token.
 
-As the administrator, install [JDK 21](https://packages.debian.org/trixie/openjdk-21-jdk),
-[Python 3.13](https://packages.debian.org/trixie/python3.13-venv), Xvfb and
-the [Chromium dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
-for the pinned Playwright release. Create the build account once.
+**On the development machine**, install Git, Bash, OpenSSH and `rsync`.
+Run the following from the repository root. The [setup script](../../scripts/setup_linux_builder.sh)
+creates an unattended Ed25519 key at `~/.ssh/dagsverk_build` or reuses
+an existing pair there. Protect the private file. Copy only the printed
+`restrict ssh-ed25519 …` line.
 
-```bash
+```sh
+scripts/setup_linux_builder.sh --key
+```
+
+**On the builder**, an administrator installs the system packages and
+creates the Linux account once. Skip the account creation if `dvbuild`
+already exists. Leave the user outside the sudo and Docker groups. The
+system packages include [Chromium dependencies](https://playwright.dev/docs/browsers#install-system-dependencies)
+and Xvfb for headless Eclipse checks.
+
+```sh
 sudo apt-get update
 sudo apt-get install -y openssh-server git rsync curl ca-certificates xz-utils unzip util-linux \
-  openjdk-21-jdk python3.13-venv openssl xvfb xauth xdotool libgtk-3-0t64 libxss1 \
+  openssl xvfb xauth xdotool libgtk-3-0t64 libxss1 \
   libxtst6 fonts-noto-color-emoji fonts-unifont libfontconfig1 libfreetype6 \
   xfonts-scalable fonts-liberation fonts-ipafont-gothic fonts-wqy-zenhei \
   fonts-tlwg-loma-otf fonts-freefont-ttf libasound2t64 libatk-bridge2.0-0t64 \
   libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 \
   libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
   libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
-sudo adduser --disabled-password --gecos '' dvbuild
+sudo useradd -m -s /bin/bash dvbuild
 sudo -u dvbuild mkdir -p -m 700 /home/dvbuild/.ssh
 sudo systemctl enable --now ssh
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Keep the displayed host fingerprint for the first connection. Leave
-`dvbuild` outside the sudo and Docker groups. A build can run any code
-in its checkout as this account. Send only trusted commits to this machine.
+Keep the displayed SSH host fingerprint. On the builder, run the next
+command, paste the single public line and press Enter followed by Ctrl-D.
 
-## Set up SSH
-
-On the development machine, use a dedicated key. Skip creation if you
-already have the key. The example uses an unattended key, so keep the
-private file readable only by its owner. Copy only the printed public line.
-
-```bash
-umask 077
-mkdir -p "$HOME/.ssh"
-ssh-keygen -t ed25519 -f "$HOME/.ssh/dagsverk_build" -N '' -C dagsverk-preflight
-sed 's/^/restrict /' "$HOME/.ssh/dagsverk_build.pub"
-```
-
-As the builder administrator, run the next command, paste the single
-`restrict ssh-ed25519 …` line and press Enter and Ctrl-D.
-
-```bash
+```sh
 sudo -u dvbuild tee -a /home/dvbuild/.ssh/authorized_keys >/dev/null
 ```
 
-Run `sudo chmod 600 /home/dvbuild/.ssh/authorized_keys` on the builder.
+Run `sudo chmod 600 /home/dvbuild/.ssh/authorized_keys` afterwards.
 [OpenSSH restrict](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT)
-disables forwarding and terminal allocation. The key still permits shell
+disables forwarding and terminal allocation. It still allows shell
 commands as the build user.
 
-Add this block to `~/.ssh/config` on the development machine, above any
-`Host *` defaults. Replace the hostname and port with those of your builder.
-Git, SSH and `rsync` all use the same alias. The build opens a separate
-connection so it can leave desktop sessions and their tunnels alone.
+## Configure the development machine
 
-```sshconfig
-Host dagsverk-build
-    HostName builder.example.net
-    Port 22
-    User dvbuild
-    IdentityFile ~/.ssh/dagsverk_build
-    IdentitiesOnly yes
-    ForwardAgent no
-    ForwardX11 no
-    ClearAllForwardings yes
-    ControlPath none
-    RequestTTY no
-    ServerAliveInterval 30
-    ServerAliveCountMax 4
-```
+Use the [SSH configuration in the README](../../README.md#remote-pre-pr-builds).
+Set `HostName` and `Port` to the address and SSH port reachable from the
+machine that runs the checks. For example, set `Port 2224` for a service on
+port 2224. Keep `dagsverk-build` as the alias. Git, SSH and `rsync` use it.
 
-Verify the fingerprint against the one printed by the administrator before
-accepting the host key. Check that the first command prints `dvbuild` and
-the second needs no input.
+Verify the host fingerprint against the builder console before accepting
+the first connection. Expect `dvbuild` and then a CPU count and disk usage
+with no password prompt.
 
-```bash
+```sh
 ssh -T -a -x -S none -o ClearAllForwardings=yes -o HostKeyAlgorithms=ssh-ed25519 dagsverk-build 'id -un'
 ssh -T -a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build 'nproc && df -h "$HOME"'
+scripts/setup_linux_builder.sh
 ```
 
-## Install the user tools
+Run the installer on the development machine. It connects as `dvbuild`,
+waits for running builds and prepares a private bare repository and tools
+under that user's home. It leaves system Java and Python defaults alone.
+On hosts without JDK 21 or Python 3.13 it installs [Temurin 21](https://adoptium.net/installation/archives/)
+or [standalone CPython](https://github.com/astral-sh/python-build-standalone/releases).
+It also provisions [Node.js 24](https://nodejs.org/dist/latest-v24.x/) and
+[GitHub CLI](https://github.com/cli/cli/releases/tag/v2.107.0). The CLI
+version check works without a login. The installer checks archive digests
+before extraction. The final Xvfb check should print `1280 900`.
 
-Run this once on the development machine. It installs [Node.js 24](https://nodejs.org/dist/latest-v24.x/)
-and [GitHub CLI](https://github.com/cli/cli/releases/tag/v2.107.0)
-under the build user's home after checking their published SHA-256 sums.
-The prerequisite checker inspects the CLI version without signing in.
-The private bare Git repository receives only the requested refs and
-their history. The first transfer can be large.
+### Existing Ubuntu desktop
 
-```bash
-ssh -T -a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes dagsverk-build bash -s <<'INSTALL'
-set -euo pipefail
+If the machine already has the desktop libraries, `xauth` and `xkbcomp`,
+the builder account can unpack missing Xvfb and xdotool packages without
+sudo. Run this optional step as `dvbuild` before running the installer.
+Both scripts recognize these per-user paths.
+
+```sh
+set -eu
 umask 077
-test "$(id -un)" = dvbuild || { echo "Expected the dvbuild SSH account." >&2; exit 1; }
-test "$(uname -m)" = x86_64 || { echo "These archives require Linux x86-64." >&2; exit 1; }
-mkdir -p "$HOME/.local/bin" "$HOME/builds"
-scratch=$(mktemp -d)
-cd "$scratch"
-node_url=https://nodejs.org/dist/latest-v24.x
-curl -fsSLo node.sums "$node_url/SHASUMS256.txt"
-file=$(awk '$2 ~ /^node-v24\.[0-9]+\.[0-9]+-linux-x64\.tar\.xz$/ {print $2}' node.sums)
-test -n "$file"
-curl -fsSLo "$file" "$node_url/$file"
-awk -v name="$file" '$2 == name' node.sums | sha256sum -c -
-tar -xf "$file" -C "$HOME/.local"
-ln -sfn "$HOME/.local/${file%.tar.xz}" "$HOME/.local/node24"
-
-version=2.107.0
-url="https://github.com/cli/cli/releases/download/v$version"
-file="gh_${version}_linux_amd64.tar.gz"
-curl -fsSLo gh.sums "$url/gh_${version}_checksums.txt"
-curl -fsSLo "$file" "$url/$file"
-awk -v name="$file" '$2 == name' gh.sums | sha256sum -c -
-tar -xzf "$file" "gh_${version}_linux_amd64/bin/gh"
-install -m 755 "gh_${version}_linux_amd64/bin/gh" "$HOME/.local/bin/gh"
-export PATH="$HOME/.local/node24/bin:$HOME/.local/bin:$PATH"
-node --version
-npm --version
-gh --version
-git init --quiet --bare "$HOME/dagsverk.git"
-INSTALL
+mkdir -p "$HOME/.local/x11" "$HOME/.local/share/fonts"
+cd "$(mktemp -d)"
+apt-get download xvfb libxdo3 xdotool fonts-unifont
+for pkg in ./*.deb; do dpkg-deb -x "$pkg" "$HOME/.local/x11"; done
+cp -a "$HOME/.local/x11/usr/share/fonts/." "$HOME/.local/share/fonts/"
 ```
 
-## Run a check
+## Run and verify a build
 
-Save the following Bash script as `~/bin/dagsverk-preflight` on the
-development machine, outside the repository. It uses [an atomic Git push](https://git-scm.com/docs/git-push)
-to the private builder and [a detached worktree](https://git-scm.com/docs/git-worktree)
-for each run. Builds share download caches and wait for one another.
-Each run gets its own Python environment, Node dependencies and test data.
-Keep the temporary path short. The Linux rig tests create Unix sockets
-below it, and a long checkout path can exceed the socket path limit.
+Start with a small committed change. From a clean development checkout,
+fetch the current target and run one of the examples below.
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-cd "$(git rev-parse --show-toplevel)"
-test -z "$(git status --porcelain)" || { echo "Commit your changes first." >&2; exit 1; }
-head=$(git rev-parse --verify 'HEAD^{commit}')
-base=$(git rev-parse --verify --end-of-options "${1:-origin/main}^{commit}")
-test "$head" != "$base" || { echo "Choose a base different from HEAD." >&2; exit 1; }
-mkdir -p target
-out=$(mktemp -d "target/preflight-${head:0:12}-XXXXXXXX")
-job=${out##*/}
-echo "Run $job on dagsverk-build"
-options=(-a -x -S none -o ClearAllForwardings=yes -o BatchMode=yes -o StrictHostKeyChecking=yes)
-export GIT_SSH_COMMAND="ssh ${options[*]}"
-git -c push.followTags=false push --atomic dagsverk-build:dagsverk.git \
-  "$base:refs/heads/$job/base" "$head:refs/heads/$job/head"
-
-ssh -T "${options[@]}" dagsverk-build \
-  bash -s -- "$job" "$head" "$base" <<'CHECK' 2>&1 | tee "$out/build.log"
-set -euo pipefail
-umask 077
-job=$1
-head=$2
-base=$3
-root="$HOME/builds/$job"
-mkdir "$root"
-exec 9>"$HOME/builds/preflight.lock"
-flock 9
-export TMPDIR="$HOME/builds/tmp"
-mkdir -p "$TMPDIR"
-mkdir "$root/results"
-git --git-dir="$HOME/dagsverk.git" worktree add --detach "$root/source" "$head"
-cd "$root/source"
-test "$(git rev-parse HEAD)" = "$head"
-ancestor=$(git merge-base "$base" HEAD)
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-export PATH="$HOME/.local/node24/bin:$HOME/.local/bin:$JAVA_HOME/bin:$PATH"
-python3.13 -m venv "$root/venv"
-source "$root/venv/bin/activate"
-python3 -m pip install -r common/api/tests/requirements.txt
-npm ci --ignore-scripts --prefix server/web
-server/web/node_modules/.bin/playwright install chromium
-python3 scripts/check_dev_environment.py tooling server contract web browser eclipse --browser chromium --https
-python3 scripts/quality.py --affected --base "$ancestor" --plan
-python3 scripts/quality.py --affected --base "$ancestor"
-cp target/agent-quality/affected.json "$root/results/"
-python3 scripts/quality.py --pre-pr --base "$base" --plan
-python3 scripts/quality.py --pre-pr --base "$base"
-cp target/agent-quality/pre-pr.json "$root/results/"
-if test -d server/web/test-results; then
-  find server/web/test-results -maxdepth 1 -type f -name '*.png' \
-    -exec cp -t "$root/results" -- {} +
-fi
-test "$(git rev-parse HEAD)" = "$head"
-test -z "$(git status --porcelain)"
-printf '%s %s\n' "$head" "$base" > "$root/results/commits"
-CHECK
-rsync -rt -e "$GIT_SSH_COMMAND" "dagsverk-build:builds/$job/results/" "$out/"
-test "$(cat "$out/commits")" = "$head $base"
-test "$(git rev-parse HEAD)" = "$head"
-test -z "$(git status --porcelain)"
-echo "Preflight passed for $head against $base. Evidence in $out."
+```sh
+git fetch origin main
+scripts/remote_preflight.sh origin/main
 ```
 
-Run `git fetch origin main` in the development checkout, then
-`bash ~/bin/dagsverk-preflight origin/main`. For a stacked PR, pass
-the immediate parent branch instead of `origin/main`. The parent can
-also be local and unpublished. Start with a small documentation change
-to check connectivity, provisioning and results before moving a full build.
+For a stacked PR, pass its immediate parent. A local branch that has
+never been published works as a target.
 
-The command exits on failure. Inspect `build.log` in the printed
-`target/preflight-…` directory and keep it private. On success, compare
-the two IDs in `commits` with the intended head and base. The JSON
-receipts belong to the builder. Keep them separate from local hook
-receipts in `target/agent-quality`. Report where the tests ran. Only
-screenshots remaining in the final browser output are copied. Run the
-specific browser scenario again if you need earlier screenshots. Review
-images before [attaching them to a PR](AGENT-WORKFLOW.md#pr-screenshots).
+```sh
+scripts/remote_preflight.sh feature/parent
+```
 
-The builder retains each worktree and virtual environment for diagnosis.
-Check free disk space between builds. After collecting evidence, remove
-only the completed job's worktree with `git --git-dir="$HOME/dagsverk.git" worktree remove "$HOME/builds/$job/source"`
-on the builder, where `job` is the exact run name printed at startup.
-Archive or discard that job's remaining results and virtual environment
-as needed. Keep the Maven, browser and package caches for subsequent runs.
+The [runner](../../scripts/remote_preflight.sh) uses an
+[atomic push](https://git-scm.com/docs/git-push) to send the head and base.
+The builder creates a [detached worktree](https://git-scm.com/docs/git-worktree),
+a fresh Python environment and a clean npm install. Builds take turns
+using a file lock. The first build populates the download caches. The
+runner checks prerequisites, then runs the plan and the checks for both
+`--affected` and `--pre-pr`. GitHub Actions remains the merge gate.
+
+The terminal and `target/preflight-…/build.log` on the development machine
+show progress. Keep the log private. On success, the same directory
+contains the Git IDs in `commits`, both JSON reports and any screenshots
+remaining from the final browser batch. Review images before
+[attaching them to the PR](AGENT-WORKFLOW.md#pr-screenshots). Keep builder
+reports separate from local hook receipts in `target/agent-quality`.
+
+## Troubleshooting and cleanup
+
+| Symptom | What to check |
+| --- | --- |
+| SSH rejects the key | Confirm the remote user and port with `ssh -G dagsverk-build`. Authorize the key from the machine running the build. Keep the SSH directory at mode 700 and its `authorized_keys` file at 600. |
+| Port forwarding or X11 warnings | Put the alias above `Host *` in the client config. Both scripts disable forwarding and connection sharing so existing desktop sessions can stay open. |
+| The job waits for the builder lock | Another build or setup is using the download caches. Wait for it to finish. |
+| A prerequisite or check failed | Inspect the first failing command in the log. The runner exits with a failure status. Fix the cause and run again. |
+| The branch or target changed | Compare `commits` with the intended revisions. Run again on the new committed head and base. |
+
+The builder retains each worktree for diagnosis. Check free space
+periodically. Once you have collected evidence, set `job` to the exact
+completed run name on the builder. Use
+`git --git-dir="$HOME/dagsverk.git" worktree remove "$HOME/builds/$job/source"`
+and archive or discard that job's results and virtual environment. Keep
+the shared Maven, browser and package caches.

@@ -2,7 +2,9 @@
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,7 +53,46 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(quality.select_checks(["common/Record.java"], "quick"), ["quick"])
 
 
+class BuilderSetupTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("ssh-keygen"), "Needs OpenSSH")
+    def test_setup_reuses_the_key_and_never_replaces_an_incomplete_pair(self):
+        setup = Path(quality.__file__).with_name("setup_linux_builder.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            def run_setup():
+                return subprocess.run([setup, "--key"], text=True, capture_output=True,
+                                      env={**os.environ, "HOME": directory}, stdin=subprocess.DEVNULL)
+
+            key = Path(directory) / ".ssh/dagsverk_build"
+            public = key.with_suffix(".pub")
+            first = run_setup()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout, "restrict " + public.read_text())
+            self.assertEqual(key.stat().st_mode & 0o077, 0)
+            original = key.stat().st_ino
+            self.assertEqual(run_setup().stdout, first.stdout)
+            public.unlink()
+            self.assertNotEqual(run_setup().returncode, 0)
+            self.assertEqual(key.stat().st_ino, original)
+            self.assertFalse(public.exists())
+
+
 class GitStateTest(RepositoryTest):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "The remote build client uses Bash")
+    def test_remote_preflight_rejects_unsent_edits_before_contacting_the_builder(self):
+        self.git("branch", "parent")
+        self.write("README.md", "Committed change\n")
+        self.git("commit", "-qam", "Branch")
+        tools = self.root / "target/bin"
+        self.write("target/bin/ssh", "#!/bin/sh\ntouch target/attempted\nexit 1\n")
+        (tools / "ssh").chmod(0o700)
+        self.write("private.md", "Uncommitted work\n")
+        runner = Path(quality.__file__).with_name("remote_preflight.sh")
+        result = subprocess.run([runner, "parent"], cwd=self.root, text=True, capture_output=True,
+                                env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Commit your changes", result.stderr)
+        self.assertFalse((self.root / "target/attempted").exists())
+
     def test_pre_pr_plan_includes_committed_server_changes_without_desktop_matrix(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
         self.write("server/app/pom.xml", "<project/>")

@@ -16,6 +16,7 @@ def agent_tooling(path):
     return path.startswith((".agents/", ".codex/", "evals/agent/")) or path in {
         "AGENTS.md", "skills-lock.json", "scripts/quality.py", "scripts/agent_hooks.py",
         "scripts/check_dev_environment.py", "scripts/tests/test_check_dev_environment.py",
+        "scripts/remote_preflight.sh", "scripts/setup_linux_builder.sh",
         "scripts/tests/test_quality.py", "scripts/tests/test_agent_hooks.py",
     }
 
