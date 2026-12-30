@@ -13,7 +13,8 @@ from urllib.request import urlopen
 import venv
 
 from check_cloud import IMAGE_REVISION, IMAGE_SHA256
-from cloud_rig import PYTHON, RELEASE, ROOT, SERVER_SHA256, check_user_manager, namespace, verify
+from cloud_rig import (PYTHON, RELEASE, ROOT, SERVER_SHA256, check_user_manager, distribution_digest,
+                       namespace, verify, verify_upgrade)
 from postgres_rig import check_desktop, launcher
 
 
@@ -147,6 +148,7 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Restore an encrypted backup in the disposable Desktop test')
+    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a manual selection from a previous trusted server ZIP')
     parser.add_argument('--evidence', type=Path, help='Include the Desktop test in a new screenshot directory')
     parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     parser.add_argument('--exports', type=Path, help='Keep verified synthetic device samples in a new directory')
@@ -158,13 +160,9 @@ def main():
         parser.error('A rehearsal requires --distribution')
     if args.distribution:
         distribution = args.distribution.resolve()
-        checksum = distribution.with_suffix(distribution.suffix + '.sha256')
-        if not distribution.is_file() or not checksum.is_file():
-            parser.error('Provide a trusted distribution ZIP and its .sha256 file')
-        fields = checksum.read_text().split()
-        if not fields:
-            parser.error('Empty distribution checksum')
-        digest = verify(distribution, fields[0])
+        digest = distribution_digest(distribution)
+        if args.upgrade_from:
+            verify_upgrade(args.upgrade_from.resolve(), digest)
     if args.evidence and args.evidence.exists():
         parser.error('--evidence needs a new directory')
     if args.save_downloads and args.save_downloads.exists():
@@ -203,6 +201,8 @@ def main():
             extra.append('--postgres-desktop')
         if args.instance_restore:
             extra.append('--instance-restore')
+        if args.upgrade_from:
+            extra.extend(['--upgrade-from', args.upgrade_from.resolve()])
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve(), '--browser', args.browser or 'chromium'])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)

@@ -27,7 +27,7 @@ async function exercise() {
   // Keep the independent writer separate from the signed-in browser's cookie jar.
   const api = await request.newContext({baseURL:origin,ignoreHTTPSErrors:true});
   const headers = {Authorization:'Bearer ' + data.token};
-  if (data.setup) await prepareNotes(api,headers);
+  if (data.setup && !data.automatic) await prepareNotes(api,headers);
   stage = 'Desktop sign-in';
   const page = await context.newPage();
   await page.goto('/web/');
@@ -322,7 +322,9 @@ async function setupAccount(context) {
 }
 
 async function automaticSync(page,api,headers,card) {
-  const sending = data.automatic === 'send';
+  const previous = data.automatic === 'legacy';
+  const repairing = data.automatic === 'repair';
+  const sending = data.automatic === 'send' || previous;
   const receiving = data.automatic === 'receive';
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
@@ -368,6 +370,44 @@ async function automaticSync(page,api,headers,card) {
     await code.fill(data.code);
     await code.press('Enter');
     await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible({timeout:30000});
+  }
+  const poll = {timeout:120000,intervals:[500,1000,2000]};
+  if (previous || repairing) {
+    stage = previous ? 'save a manual selection on the previous server' : 'check the upgraded manual selection';
+    await page.setViewportSize({width:1440,height:1120});
+    await card.getByRole('link',{name:'Choose notes and folders'}).click();
+    const scope = page.locator('.remarkable-selection');
+    const selected = scope.getByLabel('Include Trip log.md');
+    await expect(scope.getByLabel('Include Keep local.md')).not.toBeChecked();
+    if (previous) {
+      await selected.check();
+    } else {
+      await expect(selected).toBeChecked();
+      const automatic = scope.getByLabel('Sync changes automatically');
+      await expect(automatic).not.toBeChecked();
+      await page.mouse.move(1,1);
+      await page.screenshot({path:'/evidence/upgrade-before.png'});
+      stage = 'enable automatic sync for the existing selection';
+      await automatic.check();
+    }
+    await scope.getByRole('button',{name:'Save selection'}).click();
+    await expect(scope).toContainText('Selection saved',{timeout:30000});
+    if (previous) {
+      stage = 'request one manual sync on the previous server';
+      page.once('dialog',dialog=>dialog.accept());
+      await scope.getByRole('button',{name:'Sync now',exact:true}).click();
+      await expect.poll(async()=>{
+        const {value} = await resource(api,headers,url);
+        return value.canRequest && value.lastSuccess && value.phase;
+      },poll).toBe('UP_TO_DATE');
+      await expect(scope).toContainText('Up to date in the cloud',{timeout:30000});
+      expect(manualRequests).toEqual(['POST']);
+      await page.mouse.move(1,1);
+      await page.screenshot({path:'/evidence/manual-previous.png'});
+      console.log('PASS previous Desktop synced the original note on one manual request');
+      return;
+    }
+  } else if (sending) {
     stage = 'reopen Trip log after pairing';
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
@@ -398,7 +438,6 @@ async function automaticSync(page,api,headers,card) {
   }
   const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
   const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
-  const poll = {timeout:120000,intervals:[500,1000,2000]};
   async function converged() {
     await expect.poll(async()=>{
       const {value} = await resource(api,headers,url);
@@ -408,16 +447,25 @@ async function automaticSync(page,api,headers,card) {
     expect(manualRequests).toEqual([]);
   }
 
-  stage = sending ? 'wait for automatic HTTPS upload' : 'wait for automatic peer edit after restart';
-  await expect.poll(() => content(document),poll).toBe(sending ? original : returned);
+  const outbound = sending || repairing;
+  stage = outbound ? 'wait for automatic HTTPS upload' : 'wait for automatic peer edit after restart';
+  await expect.poll(() => content(document),poll).toBe(outbound ? original : returned);
   await converged();
-  if (sending) {
+  if (outbound) {
     stage = 'refresh the automatic progress indicator';
-    await card.locator('.remarkable-progress').getByRole('button',{name:'Refresh status'}).click();
-    await expect(card).toContainText('Up to date in the cloud',{timeout:30000});
+    const panel = repairing ? page.locator('.remarkable-selection') : card;
+    const progress = panel.locator('.remarkable-progress');
+    await progress.getByRole('button',{name:'Refresh status'}).click();
+    await expect(progress).toContainText('Up to date in the cloud',{timeout:30000});
     await page.mouse.move(1,1);
-    await page.screenshot({path:'/evidence/automatic-synced.png'});
-    console.log('PASS ordinary user synced one note from Notes through the packaged HTTPS worker without Sync now');
+    if (repairing) {
+      await expect(panel.getByLabel('Sync changes automatically')).toBeChecked();
+      await page.screenshot({path:'/evidence/upgrade-after.png'});
+      console.log('PASS upgraded selection stayed manual until opt-in, then synced without Sync now');
+    } else {
+      await page.screenshot({path:'/evidence/automatic-synced.png'});
+      console.log('PASS ordinary user synced one note from Notes through the packaged HTTPS worker without Sync now');
+    }
   } else if (receiving) {
     await openTrip('returned');
     console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');

@@ -41,6 +41,23 @@ def verify(path, expected):
     return actual
 
 
+def distribution_digest(path):
+    checksum = path.with_suffix(path.suffix + '.sha256')
+    if not path.is_file() or not checksum.is_file():
+        raise SystemExit('Provide a trusted server ZIP and its adjacent .sha256 checksum')
+    fields = checksum.read_text().split()
+    if not fields:
+        raise SystemExit('Empty distribution checksum')
+    return verify(path, fields[0])
+
+
+def verify_upgrade(previous, current_digest):
+    digest = distribution_digest(previous)
+    if digest == current_digest:
+        raise SystemExit('The upgrade requires two different server packages')
+    return digest
+
+
 def private(directory):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = directory.lstat()

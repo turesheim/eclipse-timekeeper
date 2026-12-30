@@ -716,7 +716,8 @@ affected document for review. No document deletion is propagated.
 The H2 and PostgreSQL scenarios exercise hierarchy, pause, future
 descendants, simultaneous independent edits, overlapping edits, lost
 response recovery, a blocked empty source, a second unaffected note and
-an idle pass. In the shipped application each pass needs a user request.
+an idle pass. Manual selections wait for **Sync now**. Automatic selections
+let the server pick up saved edits and periodically check for peer changes.
 
 ### Names and moves
 

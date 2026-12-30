@@ -11,6 +11,8 @@ import sys
 
 
 def check_desktop(parser, args):
+    if args.upgrade_from and not (args.distribution and args.evidence):
+        parser.error('--upgrade-from requires --distribution and --evidence in a fresh directory')
     if args.browser and not args.evidence:
         parser.error('--browser requires --evidence in a fresh directory')
     if args.instance_restore and not args.evidence:

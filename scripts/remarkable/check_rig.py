@@ -74,10 +74,14 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat the disposable worker scenario on PostgreSQL')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Recover a fresh synthetic Desktop instance')
+    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a manual selection from a previous trusted server ZIP')
     parser.add_argument('--evidence', type=Path, help='Include the application and its Desktop UI with synthetic evidence')
     parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     args = parser.parse_args()
     check_desktop(parser, args)
+    if args.upgrade_from:
+        from cloud_rig import distribution_digest, verify_upgrade
+        verify_upgrade(args.upgrade_from.resolve(), distribution_digest(args.distribution.resolve()))
     # Keep the socket path below the Linux sockaddr_un limit even on long CI workspace paths.
     with tempfile.TemporaryDirectory(prefix='dv-rig-', dir='/tmp') as home:
         env = dict(os.environ, HOME=home)
@@ -113,12 +117,16 @@ def main():
             if args.application or args.evidence:
                 app = [sys.executable, '-B', HERE / 'check_application.py', '--distribution', args.distribution]
                 if args.evidence:
-                    app.extend(['--evidence', args.evidence, '--browser', args.browser or 'chromium', *sample])
+                    app.extend(['--browser', args.browser or 'chromium', *sample])
                 if args.postgres_desktop:
                     app.extend(['--postgres', args.postgres])
-                if args.instance_restore:
-                    app.append('--instance-restore')
-                application(app, env, running, Path(home))
+                evidence = ['--evidence', args.evidence] if args.evidence else []
+                restore = ['--instance-restore'] if args.instance_restore else []
+                application([*app, *evidence, *restore], env, running, Path(home))
+                if args.upgrade_from:
+                    # A new namespace gives the previous version an empty database and its own keys.
+                    subprocess.run([*app, '--upgrade-from', args.upgrade_from, '--evidence', args.evidence / 'upgrade'],
+                                   env=env, check=True)
 
 
 if __name__ == '__main__':

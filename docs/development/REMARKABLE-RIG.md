@@ -46,6 +46,7 @@ The options determine which additional checks run.
 | `--postgres DIR` | A disposable PostgreSQL 17 or 18 cluster starts and stops inside the isolated namespace. |
 | `--postgres-desktop` | Both `--postgres` and `--evidence` are present. The rehearsal checks the server profile at startup. |
 | `--instance-restore` | A disposable Desktop run with `--evidence` is requested. Only the full rehearsal restores data. |
+| `--upgrade-from` | The previous server ZIP matches its own adjacent checksum, has a different digest and accompanies a Desktop run with `--distribution` and `--evidence`. |
 | `--application` | The isolated application can find OpenSSL 3 and the JDK includes keytool. |
 | `--evidence` | The application prerequisites are present, the output directory is new and Node 24 can open a test page with the selected engine in the namespace. |
 | `--browser` | Choose `chromium` (default) or `webkit` with `--evidence`. A missing engine stops setup before downloads or installation. |
@@ -85,7 +86,9 @@ temporary library when finished.
   HTTPS sign-in, pairing and recovery scenarios in Linux WebKit.
 - With `--evidence`, add [`--instance-restore`](#restore-a-new-instance) to
   test recovery of an encrypted backup in a separate empty database.
-- Add `--exports /new/directory` to keep both
+- With `--evidence`, add [`--upgrade-from`](#upgrade-a-manually-synced-note) to
+  check an existing selection and its native notebook across two server versions.
+- Add `--exports /new/directory` to keep the
   [synthetic device samples](REMARKABLE-DEVICE.md) after a successful
   rehearsal. This works offline. No tablet connection is required.
 - Add `--install` to install the [persistent user service](#keep-a-library-across-sessions)
@@ -478,6 +481,40 @@ returns to the same page with the new local thumbnail between the two
 native previews and requires another explicit choice. Keeping both must preserve the
 latest local PNG and Markdown and save a separate native file that
 matches the cloud download byte for byte.
+
+### Upgrade a manually synced note
+
+Use two trusted Dagsverk server ZIPs and their adjacent `.zip.sha256` files.
+The older version must support manual selection and publish literal tasks
+and a standalone PNG, while leaving the inline PNG out. The reference
+revision is `368ffba8c0370fb22f47070b0f97240f2933fd25`. Use a separate
+checkout to [package that source](WEB-ACCEPTANCE.md#build-and-package-the-exact-source)
+and build the current server in the regular checkout. Use the same
+database profile for both servers.
+
+```sh
+git worktree add --detach ../dagsverk-before 368ffba8c0370fb22f47070b0f97240f2933fd25
+# After building each package, run from the current checkout.
+python3.13 -B scripts/remarkable/provision_rig.py \
+  --distribution server/target/distribution/timekeeper-server.zip \
+  --upgrade-from ../dagsverk-before/server/target/distribution/timekeeper-server.zip \
+  --evidence /path/to/new-evidence
+```
+
+Add `--check` for preflight only. The full command runs the normal tests
+first. A separate namespace then starts the older server with an empty
+database. A regular user selects **Trip log.md** and requests one manual
+sync. A peer checks the original cloud copy before the new server opens
+the same database with the same encryption key. The selection must still
+be manual and the cloud unchanged. The user enables **Sync changes
+automatically**. The peer checks the native tasks, both pictures and the
+identities of the original notebook, paragraphs and picture. The test
+then repeats the peer edit, restart and local save without a manual sync.
+
+The six Desktop screenshots in `upgrade/` show the original note,
+the older selection, the upgraded selection before and after opt-in,
+the returned checkmark and the subsequent local edit. All accounts,
+files and changes in this test are synthetic.
 
 ### Recover an account with an unconfirmed write
 
