@@ -7,6 +7,7 @@ Start with [repository setup](REPOSITORY.md); run commands from the repository r
 | --- | --- |
 | Understand component boundaries | [Architecture](../architecture/README.md) and [API v1](../architecture/API-V1.md) |
 | Make and verify a change | [Agent workflow and affected quality checks](AGENT-WORKFLOW.md) |
+| Run pre-PR checks on a faster machine | [Linux builder over SSH](REMOTE-PREFLIGHT.md) |
 | Change the browser client | [Web implementation](WEB-CLIENT.md) and [browser acceptance](WEB-ACCEPTANCE.md) |
 | Change the editor | [Journal integration](JOURNAL-EDITOR.md) and [Markdown component](MARKDOWN-EDITOR.md) |
 | Verify Google Tasks synchronization | [Connector fixtures and opt-in live round trip](GOOGLE-TASKS-ACCEPTANCE.md) |
