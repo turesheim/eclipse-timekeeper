@@ -650,8 +650,10 @@ function paintFocus(){
   }
   focusMenu.dataset.active=String(!!focusId);
 }
-const showRetiredClients=element('input');showRetiredClients.id='show-retired-clients';showRetiredClients.type='checkbox';showRetiredClients.className='form-check-input me-2';
-const retiredFilter=element('label',undefined,'form-check-label');retiredFilter.append(showRetiredClients,element('span',i18nText('clients.show_retired')));$('add-client').before(retiredFilter);
+const showRetiredClients=element('input');showRetiredClients.id='show-retired-clients';showRetiredClients.type='checkbox';showRetiredClients.className='form-check-input';
+showRetiredClients.setAttribute('role','switch');
+const retiredFilter=element('label',undefined,'form-check form-switch mb-0');
+retiredFilter.append(showRetiredClients,element('span',i18nText('clients.show_retired'),'form-check-label'));$('add-client').before(retiredFilter);
 showRetiredClients.addEventListener('change',()=>render());
 $('focus-select').addEventListener('change',()=>{
   // Keep inline edits intact; switching a filter must not discard an editor.
