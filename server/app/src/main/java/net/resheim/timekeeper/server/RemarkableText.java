@@ -28,7 +28,8 @@ final class RemarkableText {
     private final UUID document;
     private final List<Line> lines = new ArrayList<>();
     private final Map<Anchor, Integer> styles = new HashMap<>();
-    private final Map<Anchor, List<RemarkableMarkup.Format>> formats = new HashMap<>();
+    private record Switch(Item item, RemarkableMarkup.Format format) {}
+    private final Map<Anchor, List<Switch>> formats = new HashMap<>();
     private final Map<Anchor, Integer> tombstones = new HashMap<>();
     private final Set<Anchor> fragmented = new HashSet<>();
     private int remainingItems = 65_536;
@@ -74,6 +75,13 @@ final class RemarkableText {
 
     boolean hasInlineStyle(Anchor anchor) { return formats.containsKey(anchor); }
 
+    Item switchItem(Anchor anchor, int index) { return formats.get(anchor).get(index).item(); }
+
+    private List<RemarkableMarkup.Format> nativeFormats(Anchor anchor) {
+        var items = formats.get(anchor);
+        return items == null ? List.of() : items.stream().map(Switch::format).toList();
+    }
+
     /** An initially plain Dagsverk note can acquire its first heading, task or emphasis on a later save. */
     List<RemarkableMarkup.Block> forEdit(Identity note, List<Line> source, boolean createdHere) {
         var mapped = formatting(note, source);
@@ -96,7 +104,7 @@ final class RemarkableText {
             var marks = block.formats();
             if (!current.anchor().equals(source.get(i).anchor()) || !current.text().equals(block.text())
                     || block.style() != RemarkableMarkup.PLAIN && block.style() != style(current.anchor())
-                    || !marks.isEmpty() && !marks.equals(formats.get(current.anchor())))
+                    || !marks.isEmpty() && !marks.equals(nativeFormats(current.anchor())))
                 throw new Conflict(note, "native text differs from the proposed common source");
         }
         return blocks;
@@ -137,7 +145,7 @@ final class RemarkableText {
         for (var line : lines) {
             var block = mapped.get(line.anchor());
             restored.add(block == null ? line : new Line(line.anchor(),
-                    block.restore(note, line.text(), style(line.anchor()))));
+                    block.restore(note, line.text(), style(line.anchor()), nativeFormats(line.anchor()))));
         }
         return RemarkableSource.patch(note, source, baseline, restored, deletions);
     }
@@ -220,7 +228,7 @@ final class RemarkableText {
         for (var run : order(runs)) {
             var change = switches.get(run.first);
             if (change != null) formats.computeIfAbsent(anchor, key -> new ArrayList<>())
-                    .add(new RemarkableMarkup.Format(line.length(), change));
+                    .add(new Switch(run.first, new RemarkableMarkup.Format(line.length(), change)));
             if (!run.value.isEmpty() && run.value.charAt(0) != '\n' && !anchor.author().equals(SYSTEM_AUTHOR))
                 fragmented.add(anchor);
             long counter = run.first.counter();

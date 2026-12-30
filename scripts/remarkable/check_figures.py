@@ -109,7 +109,9 @@ def check_checklist(directory):
     from rmscene.text import TextDocument
 
     before = None
-    for name, first in [('checklist', Style.CHECKBOX), ('checked', Style.CHECKBOX_CHECKED)]:
+    for name, colour in [('checklist', 'blue'), ('checked', 'blue'), ('checked-prefix', 'light blue'),
+                         ('checked-suffix', 'light blue 🫐'), ('checked-undo', 'light blue')]:
+        first = Style.CHECKBOX if name == 'checklist' else Style.CHECKBOX_CHECKED
         with ZipFile(directory / (name + '.rmdoc')) as archive:
             content, = (path for path in archive.namelist() if path.endswith('.content'))
             prefix = content.removesuffix('.content') + '/'
@@ -117,7 +119,7 @@ def check_checklist(directory):
             scene = prefix + text['id'] + '.rm'
             tree = rm.read_tree(BytesIO(archive.read(scene)))
             paragraphs = TextDocument.from_scene_item(tree.root_text).contents
-            if list(map(str, paragraphs)) != ['Fieldwork 🐦', 'Departure', 'Pack the blue bag',
+            if list(map(str, paragraphs)) != ['Fieldwork 🐦', 'Departure', f'Pack the {colour} bag',
                     'Ask Ada about weather', 'Compare field notes (https://example.org/guide)',
                     'Check distances table.png', '', 'Route']:
                 raise ValueError('Unexpected checklist text')
@@ -125,7 +127,8 @@ def check_checklist(directory):
                     Style.CHECKBOX_CHECKED, Style.BULLET, Style.CHECKBOX, Style.PLAIN, Style.PLAIN]:
                 raise ValueError('Missing or misplaced native paragraph styles')
             runs = {str(run): run.properties for line in paragraphs for run in line.contents}
-            if (any(runs[word]['font-weight'] != 'bold' for word in ('blue', 'weather'))
+            bold = ''.join(str(run) for run in paragraphs[2].contents if run.properties['font-weight'] == 'bold')
+            if (bold != colour or runs['weather']['font-weight'] != 'bold'
                     or runs['Ada']['font-style'] != 'italic' or runs[' bag']['font-weight'] != 'normal'):
                 raise ValueError('Unexpected inline formatting')
             for page, expected in [(table, 'table.png'), (route, 'flowchart.png')]:
@@ -136,9 +139,9 @@ def check_checklist(directory):
             fixed = ([line.start_id for line in paragraphs],
                      {path: archive.read(path) for path in archive.namelist() if path != scene})
             if before is not None and fixed != before:
-                raise ValueError('Checkmark changed paragraph identity or another member')
+                raise ValueError('Checklist edit changed paragraph identity or another member')
             before = fixed
-    print('PASS native checkboxes, headings, bullet, bold, italic, protected links and both mapped pictures')
+    print('PASS native checkboxes, headings, bullet, bold prefix, suffix and undo, italic, protected links and pictures')
 
 
 def check_image_changes(classes, notebook, source, scratch):

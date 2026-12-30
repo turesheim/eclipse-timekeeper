@@ -41,6 +41,12 @@ final class RemarkableMarkup {
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
     record Span(int start, int end, int source, int format) {}
     record Format(int offset, int code) {}
+    record BoundaryEdit(int switchIndex, boolean before, int start, int end, int source, String text) {
+        String apply(String markdown) {
+            return markdown.substring(0, source) + text + markdown.substring(source + end - start);
+        }
+        @Override public String toString() { return "BoundaryEdit[]"; }
+    }
     record Block(String original, String text, int style, int marker, List<Span> spans) {
         @Override public String toString() { return "Block[" + style + "]"; }
 
@@ -57,27 +63,74 @@ final class RemarkableMarkup {
             return result;
         }
 
-        /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
-        String restore(Identity note, String value, int actual) {
-            if (original.equals(text)) return value;
-            String source = original;
+        /** The offsets of the native switches distinguish e.g. **blue sky** from **blue** sky. */
+        BoundaryEdit besideSwitch(String value, List<Format> updated) {
+            int delta = value.length() - text.length();
+            if (delta == 0 || updated.isEmpty()) return null;
+            var prior = formats();
+            if (prior.size() != updated.size()) return null;
+            // One insertion or deletion leaves the first switches in place and shifts all the rest.
+            int gap = 0;
+            for (int i = 0; i < prior.size(); i++) {
+                if (updated.get(i).code != prior.get(i).code) return null;
+                int shift = updated.get(i).offset - prior.get(i).offset;
+                if (shift == 0 && gap == i) gap++;
+                else if (shift != delta) return null;
+            }
+            int removed = Math.max(0, -delta);
+            for (int i = Math.max(0, gap - 1); i <= gap && i < prior.size(); i++) {
+                boolean before = i == gap;
+                int start = prior.get(i).offset - (before ? removed : 0);
+                int end = start + removed, limit = end + delta;
+                if (start < 0 || end > text.length() || !value.regionMatches(0, text, 0, start)
+                        || !value.regionMatches(limit, text, end, text.length() - end)) continue;
+                // A removed range must belong to a single editable span, even next to a link.
+                int source = removed > 0 ? sourceOffset(start, end) : switchOffset(i, before, start);
+                if (source >= 0) return new BoundaryEdit(i, before, start, end, source, value.substring(start, limit));
+            }
+            return null;
+        }
+
+        private int switchOffset(int index, boolean before, int at) {
+            var span = spans.stream().filter(s -> s.format != 0).skip(index / 2).findFirst().orElseThrow();
+            int width = span.format == ITALIC ? 1 : 2;
+            int source = span.source + at - span.start;
+            if (index % 2 == 0 && before) return source - width;
+            if (index % 2 == 1 && !before) return source + width;
+            return source;
+        }
+
+        private int sourceOffset(int start, int end) {
+            for (var span : spans)
+                if (span.source >= 0 && start >= span.start && end <= span.end)
+                    return span.source + start - span.start;
+            return -1;
+        }
+
+        String withTaskState(int actual) {
             if (marker >= 0 && actual != style && (actual == OPEN || actual == CHECKED))
-                source = original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
-            else if (style != PLAIN && actual != style)
+                return original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
+            return original;
+        }
+
+        /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
+        String restore(Identity note, String value, int actual, List<Format> updated) {
+            if (original.equals(text)) return value;
+            String source = withTaskState(actual);
+            if (style != PLAIN && actual != style && source.equals(original))
                 throw new Conflict(note, "changed native paragraph style");
             if (value.equals(text)) return source;
+            var edit = besideSwitch(value, updated);
+            if (edit != null) return edit.apply(source);
             int first = 0, last = text.length(), limit = value.length();
             while (first < last && first < limit && text.charAt(first) == value.charAt(first)) first++;
             while (last > first && limit > first && text.charAt(last - 1) == value.charAt(limit - 1)) {
                 last--;
                 limit--;
             }
-            for (var span : spans) {
-                if (span.source < 0 || first < span.start || last > span.end) continue;
-                int shift = span.source - span.start;
-                return source.substring(0, first + shift) + value.substring(first, limit) + source.substring(last + shift);
-            }
-            throw new Conflict(note, "edit crosses Markdown delimiters");
+            int at = sourceOffset(first, last);
+            if (at < 0) throw new Conflict(note, "edit crosses Markdown delimiters");
+            return source.substring(0, at) + value.substring(first, limit) + source.substring(at + last - first);
         }
     }
 

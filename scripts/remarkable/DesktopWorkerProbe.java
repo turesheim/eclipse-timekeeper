@@ -145,6 +145,8 @@ public final class DesktopWorkerProbe {
             + "* [ ] Ask _Ada_ about ==weather==.\n\n![Trail route](Trail%20route.drawio.png)\n";
     private static final String TRIP_RETURNED = TRIP.replace("[ ] Check", "[x] Check");
     private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
+    private static final String TRIP_PREFIXED = TRIP_UPDATED.replace("**compass**", "**brass compass**");
+    private static final String TRIP_EXTENDED = TRIP_PREFIXED.replace("compass**", "compass case**");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
 
@@ -175,7 +177,8 @@ public final class DesktopWorkerProbe {
     }
 
     private static void tripFiles() throws IOException {
-        var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED);
+        var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED)
+                .put("prefixed", TRIP_PREFIXED).put("extended", TRIP_EXTENDED);
         Files.write(Path.of("/tmp/trip.json"), JsonValues.MAPPER.writeValueAsBytes(notes));
         var graphics = RemarkableDiagram.render("| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
                 + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n\n"
@@ -185,15 +188,17 @@ public final class DesktopWorkerProbe {
         Files.write(Path.of("/tmp/route.png"), graphics.getLast().png());
     }
 
-    private static String checkTrip(RemarkableNotebook book, RemarkableSource.Identity note, boolean sent)
+    private static String checkTrip(RemarkableNotebook book, RemarkableSource.Identity note, String expectedSource)
             throws IOException {
         var text = RemarkableText.read(book);
-        var map = text.bind(note, (sent ? TRIP : TRIP_UPDATED).getBytes(UTF_8));
+        var map = text.bind(note, expectedSource.getBytes(UTF_8));
+        boolean sent = expectedSource.equals(TRIP);
         check(text.style(map.spans().getFirst().anchor()) == RemarkableMarkup.HEADING
                 && text.style(map.spans().get(4).anchor()) == (sent ? RemarkableMarkup.OPEN : RemarkableMarkup.CHECKED)
                 && text.style(map.spans().get(5).anchor()) == RemarkableMarkup.CHECKED, "Missing native task or heading");
         if (!sent) {
-            check(new String(text.initialSource(note).orElseThrow(), UTF_8).contains("\nTake the compass and the map.\n"),
+            String phrase = expectedSource.lines().skip(2).findFirst().orElseThrow().replace("**", "");
+            check(new String(text.initialSource(note).orElseThrow(), UTF_8).contains("\n" + phrase + "\n"),
                     "Markdown delimiters appeared in native text");
             check(text.hasInlineStyle(map.spans().get(2).anchor()), "Missing emphasis added in Desktop");
         }
@@ -269,8 +274,16 @@ public final class DesktopWorkerProbe {
         }
         boolean sent = stage.equals("automatic-sent");
         boolean received = stage.equals("automatic-received");
+        boolean extended = stage.equals("automatic-extended");
         boolean upgraded = Files.isRegularFile(PREVIOUS_TRIP);
-        check(cloud.root().generation() == initial + (upgraded ? 1 : 0) + (sent ? 2 : received ? 3 : 4),
+        int changes = switch (stage) {
+            case "automatic-sent" -> 2;
+            case "automatic-received" -> 3;
+            case "automatic-updated" -> 4;
+            case "automatic-extended" -> 6;
+            default -> throw new IllegalArgumentException("Unexpected automatic sync step");
+        };
+        check(cloud.root().generation() == initial + (upgraded ? 1 : 0) + changes,
                 "Unexpected publication or echo of the tablet edit");
         if (received) {
             System.out.println("PASS automatic download did not echo the peer edit");
@@ -291,10 +304,15 @@ public final class DesktopWorkerProbe {
             var identity = new RemarkableSource.Identity(owner, id, doc);
             var mapping = Path.of("/tmp/automatic-notebook");
             var book = cloud.download(doc, cloud.metadata(doc).revision());
-            String ids = id + "/" + folder + "/" + doc + "/" + checkTrip(book, identity, sent);
+            String expected = sent ? TRIP : extended ? TRIP_EXTENDED : TRIP_UPDATED;
+            String ids = id + "/" + folder + "/" + doc + "/" + checkTrip(book, identity, expected);
             if (!sent) {
                 check(Files.readString(mapping).equals(ids), "A stable identity changed");
-                if (!upgraded) {
+                if (!upgraded && !extended) {
+                    WorkerProbe.peerEdit(peer, identity, TRIP_UPDATED, TRIP_PREFIXED);
+                    System.out.println("PASS peer inserted a word just inside the opening bold switch");
+                } else if (extended) {
+                    System.out.println("PASS peer found both words inside the same emphasis and no duplicate publication");
                     var snapshot = JsonValues.object().put("generation", cloud.root().generation()).put("folder", folder.toString());
                     var prior = snapshot.putObject("entries");
                     cloud.entries().forEach((name, entry) -> prior.put(name, entry.hash()));
@@ -330,7 +348,7 @@ public final class DesktopWorkerProbe {
             return;
         }
         if (args.length == 1 && Set.of("automatic-before", "automatic-legacy", "automatic-manual", "automatic-sent",
-                "automatic-received", "automatic-updated").contains(args[0])) {
+                "automatic-received", "automatic-updated", "automatic-extended").contains(args[0])) {
             automatic(peer, original, key, args[0]);
             return;
         }

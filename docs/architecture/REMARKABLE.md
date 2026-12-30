@@ -394,6 +394,16 @@ consumes one native ID but adds no visible character. An existing final
 newline stays attached to the first paragraph typed there. Changing the
 kind or order of existing switches requires review.
 
+When text changes beside a formatting switch, the position of the switch
+determines which characters belong inside the Markdown delimiters. For example,
+`**blue sky**` and `**blue** sky` have the same visible letters. In the
+first case the closing switch moves by four characters. In the second
+it stays in place. Dagsverk checks the offsets of all switches on the
+line and inserts the new text between existing native IDs. On return
+it uses those offsets to preserve the original delimiters. When a word
+is removed, the same check keeps a space on the other side of the switch
+intact. The deleted text must fit within one editable source span.
+
 ### Proposed native graphic pages
 
 The [offline graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages)

@@ -253,8 +253,10 @@ has no record of the deletion. Using that same older export in place of
 The same rehearsal reads `checklist.rmdoc` and `checked.rmdoc` with the
 pinned independent reader. It checks headings, list styles, an open task
 becoming checked, ordinary bold, highlighted and italic words, a link
-and two original PNGs. The checkmark must leave all paragraph anchors
-and every other archive member unchanged.
+and two original PNGs. The offline test then inserts text inside each
+end of the same bold phrase and undoes the last edit. The reader checks which
+letters and emoji are bold. Each change must leave all paragraph
+anchors and every other archive member unchanged.
 
 The same reader checks `trail.rmdoc` against `trail.md`. It follows a
 single scrolling text page through 13 sections with open and checked
@@ -384,6 +386,10 @@ peer checks that receiving the edit caused no extra publication. After
 another restart, the user adds a bold word to an ordinary paragraph in
 the Markdown editor and saves. The peer checks the native emphasis,
 the absence of visible delimiters and each original page ID and PNG.
+In a fresh installation the peer then changes **compass** to **brass compass**.
+After restart Desktop verifies the exact Markdown and adds **case** inside
+the same bold phrase. The peer checks the full phrase, both images and
+checkboxes, and counts one publication for each edit.
 The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
@@ -495,7 +501,13 @@ the exact UTF-8 byte order mark, comments, metadata and CRLF endings.
 
 The worker also publishes a route with an embedded PNG. Resizing the
 linked file must leave the cloud notebook intact and open a layout
-comparison. A reader can inspect it but cannot decide. While Desktop
+comparison. The worker then loses the receipt for a different notebook.
+During the retry period the comparison must remain available and status
+must show that manual sync is unavailable. The rig waits for the
+same comparison to appear with manual sync enabled again. It verifies
+that the account round trip preserves that state.
+
+A reader can inspect the comparison but cannot decide. While Desktop
 has the comparison open, an independent writer changes just the image.
 The first decision must return HTTP 412. Desktop refreshes the versions,
 returns to the same page with the new local thumbnail between the two

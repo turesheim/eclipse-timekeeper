@@ -326,10 +326,11 @@ async function automaticSync(page,api,headers,card) {
   const repairing = data.automatic === 'repair';
   const sending = data.automatic === 'send' || previous;
   const receiving = data.automatic === 'receive';
+  const extending = data.automatic === 'extend';
   const trail = data.automatic === 'trail';
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
-  const {original,returned,updated} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
+  const {original,returned,updated,prefixed,extended} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
   async function openTrip(image) {
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
@@ -337,7 +338,8 @@ async function automaticSync(page,api,headers,card) {
   }
   async function captureTrip(image) {
     const note = page.locator('#notes-formatted');
-    if (image === 'updated') await expect(note.locator('strong')).toContainText(['compass']);
+    const phrase = {updated:'compass',prefixed:'brass compass',extended:'brass compass case'}[image];
+    if (phrase) await expect(note.locator('strong').first()).toHaveText(phrase);
     else await expect(note).toContainText('Take the map.');
     await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image !== 'original'});
     const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
@@ -445,6 +447,7 @@ async function automaticSync(page,api,headers,card) {
   const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
   const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
   async function converged() {
+    stage = 'verify automatic sync status after ' + data.automatic;
     await expect.poll(async()=>{
       const {value} = await resource(api,headers,url);
       return value.automaticWrites && value.canRequest && value.lastSuccess && value.phase;
@@ -480,7 +483,8 @@ async function automaticSync(page,api,headers,card) {
 
   const outbound = sending || repairing;
   stage = outbound ? 'wait for automatic HTTPS upload' : 'wait for automatic peer edit after restart';
-  await expect.poll(() => content(document),poll).toBe(outbound ? original : returned);
+  const current = extending ? prefixed : returned;
+  await expect.poll(() => content(document),poll).toBe(outbound ? original : current);
   await converged();
   if (outbound) {
     stage = 'refresh the automatic progress indicator';
@@ -499,25 +503,30 @@ async function automaticSync(page,api,headers,card) {
     }
   } else if (receiving) {
     await openTrip('returned');
+    // Receiving a task changes the vault snapshot. Finish any resulting scan before shutting down.
+    await converged();
     console.log('PASS Desktop received the peer edit into the same note after restart and kept the control unchanged');
   } else {
     stage = 'save an edit in the Dagsverk Markdown editor';
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
     await expect(page.locator('#notes-formatted').getByRole('checkbox',{name:/Check the route/})).toBeChecked();
+    if (extending) await captureTrip('prefixed');
     const panel = page.locator('#notes-panel');
     await panel.getByRole('button',{name:'Markdown source',exact:true}).click();
     const source = panel.locator('#notes-body');
-    await expect(source).toHaveValue(returned);
-    await source.fill(updated);
+    const next = extending ? extended : updated;
+    await expect(source).toHaveValue(current);
+    await source.fill(next);
     await source.press('ControlOrMeta+s');
-    await expect.poll(() => content(document),{timeout:30000}).toBe(updated);
+    await expect.poll(() => content(document),{timeout:30000}).toBe(next);
     await expect(panel.locator('.notes-footer > [role=status]')).toHaveText('Saved');
     stage = 'automatic sync of the saved edit';
     await converged();
     await panel.getByRole('button',{name:'Formatted',exact:true}).click();
-    await captureTrip('updated');
-    console.log('PASS Desktop added emphasis to an existing paragraph and synced the save automatically after restart');
+    await captureTrip(extending ? 'extended' : 'updated');
+    console.log(extending ? 'PASS Desktop received a bold prefix and synced a suffix before the closing switch'
+      : 'PASS Desktop added emphasis to an existing paragraph and synced the save automatically after restart');
   }
 }
 

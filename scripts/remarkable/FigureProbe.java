@@ -117,5 +117,20 @@ public final class FigureProbe {
         Files.write(directory.resolve("checklist.rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
         Files.write(directory.resolve("checked.md"), checked, CREATE_NEW);
         Files.write(directory.resolve("checked.rmdoc"), RemarkableReview.bytes(result.cloudEdit().original()), CREATE_NEW);
+
+        // Extra states for the independent reader only. The tablet kit still has one reference edit.
+        book = result.cloudEdit();
+        String done = new String(checked, UTF_8);
+        record Edit(String stem, String colour) {}
+        for (var edit : java.util.List.of(new Edit("prefix", "light blue"), new Edit("suffix", "light blue 🫐"),
+                new Edit("undo", "light blue"))) {
+            var next = done.replace("**blue**", "**" + edit.colour() + "**").getBytes(UTF_8);
+            var baseline = RemarkableText.read(book).bind(note, checked);
+            book = RemarkableTextEdit.propose(book, note, checked, baseline, next, UUID.randomUUID(),
+                    proposal.figures()).orElseThrow();
+            Files.write(directory.resolve("checked-" + edit.stem() + ".rmdoc"),
+                    RemarkableReview.bytes(book.original()), CREATE_NEW);
+            checked = next;
+        }
     }
 }

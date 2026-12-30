@@ -108,4 +108,20 @@ class RemarkableTextOrderTest {
             before = after;
         }
     }
+
+    @Test void styleSwitchesAtThePageEdgesRemainEditableAfterRepeatedInsertions() throws Exception {
+        String before = "**Blue**";
+        var book = create(before);
+        for (var after : List.of("**Bluebird**", "One **Bluebird**", "One **Bluebird** here",
+                "One **little Bluebird** here", "One **little Bluebird** over here")) {
+            byte[] source = before.getBytes(UTF_8);
+            var prior = RemarkableText.read(book);
+            var saved = prior.bind(note, source);
+            book = RemarkableTextEdit.propose(book, note, source, saved, after.getBytes(UTF_8),
+                    UUID.randomUUID()).orElseThrow();
+            assertEquals(after.replace("**", ""), replay(book));
+            assertArrayEquals(after.getBytes(UTF_8), RemarkableText.read(book).patch(note, source, saved, prior).orElseThrow());
+            before = after;
+        }
+    }
 }
