@@ -100,6 +100,8 @@ class ChangesTest(unittest.TestCase):
                      'server/app/src/main/java/net/VaultDavResource.java',
                      'server/app/src/test/java/net/SchemaTest.java', 'server/app/pom.xml',
                      'server/core-domain/pom.xml', 'common/api/openapi.json', 'server/web/package-lock.json',
+                     'common/api/tests/test_contract.py', 'common/api/tests/http_acceptance.py',
+                     'common/api/tests/requirements.txt',
                      'server/web/src/api.js', 'server/synology/INFO',
                      '.github/workflows/build.yml', '.github/workflows/server-containers.yml',
                      'scripts/ci_result.py', 'scripts/tests/test_browser_tls_fixture.py'):
@@ -111,9 +113,20 @@ class ChangesTest(unittest.TestCase):
                     for key in ('full', 'remote_eclipse', 'server_tests', 'api', 'web_full'):
                         self.assertTrue(selected[key], key)
 
+    def test_contract_tests_with_server_and_web_changes_keep_linux_checks(self):
+        paths = ['common/api/openapi.json', 'common/api/tests/test_contract.py',
+                 'server/app/src/main/java/net/RemarkableResource.java', 'server/web/src/remarkable-note.js']
+        self.assertEqual(ci.validation_jobs(paths), {'code': True, 'eclipse': False})
+        selected = self.select(paths)
+        self.assertFalse(selected['eclipse'])
+        for key in ('api', 'server_tests', 'remote_eclipse', 'web_full', 'containers'):
+            self.assertTrue(selected[key], key)
+        self.assertTrue(self.select(paths + ['common/timekeeper-domain/src/Record.java'])['eclipse'])
+        self.assertTrue(ci.jobs_for_paths(paths, override=True)['eclipse'])
+
     def test_desktop_shared_build_inputs_unknown_and_mixed_changes_keep_all_platforms(self):
         for path in ('eclipse/default.target', 'eclipse/net.resheim.eclipse.timekeeper.ui/plugin.xml',
-                     'common/timekeeper-domain/pom.xml', 'common/api/openapi.yaml',
+                     'common/timekeeper-domain/pom.xml', 'common/api/openapi.yaml', 'common/api/tests/pom.xml',
                      'pom.xml', 'mvnw', 'mvnw.cmd', '.mvn/wrapper/maven-wrapper.properties', 'unknown/file'):
             with self.subTest(path=path):
                 selected = self.select(['server/app/pom.xml', path])

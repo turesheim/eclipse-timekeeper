@@ -113,9 +113,13 @@ def desktop_path(path):
     # Server and CI/deployment tooling do not compile into the Eclipse client.
     # Shared code, root build inputs and unknown product paths still select all
     # desktop platforms. Release/nightly/manual/full overrides do so separately.
-    # The published OpenAPI contract has its own validation and Linux
-    # installed-client coverage. Tycho does not consume this file.
-    return path != 'common/api/openapi.json' and not path.startswith(('server/', 'scripts/', '.github/'))
+    # The OpenAPI contract and its Python validators run outside Tycho.
+    # Keep API validation and the Linux installed-client checks for both.
+    if path in {'common/api/openapi.json', 'common/api/tests/requirements.txt'}:
+        return False
+    if path.startswith('common/api/tests/') and path.endswith('.py'):
+        return False
+    return not path.startswith(('server/', 'scripts/', '.github/'))
 
 
 def select_jobs(event, event_name, ref, head):
