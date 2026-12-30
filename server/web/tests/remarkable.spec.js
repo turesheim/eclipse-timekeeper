@@ -583,7 +583,7 @@ for (const [language,width,height,include,save,saved,action,running,done] of [
     const {team,writes} = await selectionFixture(page,{automaticWrites:true});
     await (await open(page)).locator('a[href="#account/remarkable/selection"]').click();
     const card = page.locator('.remarkable-selection');
-    const auto = card.getByLabel(narrow ? 'Synkroniser endringer automatisk' : 'Sync changes automatically');
+    const auto = card.getByRole('switch',{name:narrow ? 'Synkroniser endringer automatisk' : 'Sync changes automatically'});
     const active = card.getByRole('switch',{name:narrow ? 'Aktiver synkronisering ved lagring' : 'Enable synchronization when saved'});
     const submit = card.getByRole('button',{name:save});
     await expect(auto).toBeChecked();
