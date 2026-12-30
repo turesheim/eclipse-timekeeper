@@ -11,11 +11,8 @@ import org.junit.jupiter.api.Test;
 import net.resheim.eclipse.timekeeper.domain.*;
 import net.resheim.eclipse.timekeeper.service.Commands.*;
 
-@QuarkusTest @TestProfile(ImportUndoTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class ImportUndoTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides() {return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:import_undo_tests");}
-    }
     @Inject ServerStore store;
     private ObjectNode job(ImportLedger ledger) {return ledger.create("History",hash("source"),"Europe/Oslo",hash("file"),hash("plan"));}
     private List<Activity> entry(ObjectNode job,int number,Instant start,Instant end) {

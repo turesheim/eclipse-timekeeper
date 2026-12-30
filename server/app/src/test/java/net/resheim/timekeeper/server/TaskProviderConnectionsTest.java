@@ -15,11 +15,8 @@ import jakarta.inject.Inject;
 import net.resheim.eclipse.timekeeper.domain.*;
 import org.junit.jupiter.api.Test;
 
-@QuarkusTest @TestProfile(TaskProviderConnectionsTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class TaskProviderConnectionsTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides(){return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:task_provider_connections");}
-    }
     @Inject ServerStore store;
     @Inject CommandReceipts receipts;
     @Inject ContractInputs inputs;

@@ -12,11 +12,8 @@ import org.junit.jupiter.api.Test;
 import net.resheim.eclipse.timekeeper.domain.*;
 import net.resheim.eclipse.timekeeper.service.Commands.*;
 
-@QuarkusTest @TestProfile(TogglImportTest.Profile.class)
+@QuarkusTest @TestProfile(OwnerScopedTestProfile.class)
 class TogglImportTest {
-    public static class Profile implements QuarkusTestProfile {
-        public Map<String,String> getConfigOverrides() {return Map.of("quarkus.datasource.jdbc.url","jdbc:h2:mem:toggl_import_tests");}
-    }
     @Inject ServerStore store;
     private ObjectNode map(String key,String type,String name,String parent) {
         var value=object().put("key",hash(key)).put("resourceType",type).put("action","CREATE").put("name",name).put("color","#123456");
