@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from ci_changes import agent_tooling, documentation, jobs_for_paths, validation_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
+CHECK_TIMEOUT = 1800
 
 
 def git(root, *args):
@@ -306,10 +307,14 @@ def main(argv=None):
     modes.add_argument("--full", action="store_true", help="All repository command groups; CI also runs acceptance")
     modes.add_argument("--pre-pr", action="store_true", help="Run locally available PR suites against the target branch")
     parser.add_argument("--ci-full", action="store_true", help="With --pre-pr, simulate the ci:full label")
+    parser.add_argument("--server-timeout", type=int, default=CHECK_TIMEOUT, metavar="SECONDS",
+                        help="Time limit for the server Maven verify step (default: %(default)s seconds)")
     parser.add_argument("--base", help="Comparison revision (PR target defaults to origin/main, otherwise HEAD)")
     parser.add_argument("--plan", action="store_true", help="Print selected checks without executing")
     parser.add_argument("--paths", nargs="+", help="Explicit repository-relative task paths; omit unrelated pre-existing work")
     args = parser.parse_args(argv)
+    if args.server_timeout <= 0:
+        parser.error("--server-timeout must be positive")
     mode = "pre-pr" if args.pre_pr else "quick" if args.quick else "full" if args.full else "affected"
     if not args.pre_pr and args.ci_full:
         parser.error("--ci-full requires --pre-pr")
@@ -366,7 +371,8 @@ def main(argv=None):
                 code = int(bool(errors))
             else:
                 try:
-                    code = subprocess.run(available[check], cwd=ROOT, check=False, timeout=1800).returncode
+                    timeout = args.server_timeout if check == "server" else CHECK_TIMEOUT
+                    code = subprocess.run(available[check], cwd=ROOT, check=False, timeout=timeout).returncode
                 except (OSError, subprocess.TimeoutExpired) as error:
                     print(str(error), file=sys.stderr)
                     code = 1

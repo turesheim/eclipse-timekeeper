@@ -8,6 +8,7 @@ layout change does not need the full deployment matrix repeated on GitHub.
 | Change | Automatic PR/main checks |
 | --- | --- |
 | Documentation only | Relative links in changed README and docs Markdown files, packaging/CI tooling tests and website build |
+| reMarkable test scripts and probes only | Quick checks and tooling tests, including the rmfakecloud rig tests |
 | Web CSS/layout | Web unit/asset checks, packaged browser fixture, design/theme/Today/mobile scenarios |
 | Known web feature | Web unit/asset checks and the feature's browser scenarios |
 | Shared or unrecognized web behavior | Web unit/asset checks and complete ordinary browser suite |
@@ -24,6 +25,13 @@ recent notes. Web source changes also select performance checks. Web-only
 fixtures build the server application and its Maven dependencies. They skip
 the separate sign-in service. Authentication modules and sensitive storage
 changes retain the broader checks.
+
+The standalone scripts and probes in `scripts/remarkable/` exercise a packaged
+server. Run the [local rig](../development/REMARKABLE-RIG.md) for the changed
+scenarios. In a mixed PR, product files still select their usual checks.
+For example, editing the notebook writer alongside its probe selects server
+and API tests and `remarkable.spec.js`. Changes to the rig's pinned dependencies
+still select broad validation.
 
 Known feature unions stay selected even when they contain more than six suites.
 Changes to
