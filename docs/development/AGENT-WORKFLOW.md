@@ -100,7 +100,13 @@ See [GitHub CLI attachments](https://docs.github.com/en/github-cli/github-cli/at
 
 ## Before opening a PR
 
-Run the preflight from the repository root:
+When the user has configured a [Linux builder](REMOTE-PREFLIGHT.md) for
+the repository, prefer `scripts/remote_preflight.sh <target-branch>` on a
+clean committed branch. It runs both the affected checks and the preflight,
+falling back locally if the builder is unavailable. Report where the
+checks ran. Keep quick checks and uncommitted work on the development machine.
+
+To run the preflight locally, use these commands from the repository root.
 
 ```sh
 python3 scripts/quality.py --pre-pr --plan

@@ -50,6 +50,10 @@ keys remain `timekeeper` for compatibility. See
 Before opening a PR, run `python3 scripts/quality.py --pre-pr --plan` and
 then `python3 scripts/quality.py --pre-pr` on the committed branch. See the
 [agent workflow](docs/development/AGENT-WORKFLOW.md) for prerequisites and coverage.
+When the user has authorized and configured `dagsverk-build` for this repository,
+prefer `scripts/remote_preflight.sh <target-branch>` for the affected and pre-PR
+checks on a clean commit. It runs both plans and suites, with local fallback
+when the builder is unavailable. Report where the checks ran.
 
 ## Scope
 
