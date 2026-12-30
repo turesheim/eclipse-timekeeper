@@ -38,7 +38,7 @@ function source(text, label) {
 }
 
 function display(host, item) {
-  const choices = node('div', undefined, 'd-flex flex-wrap gap-1 mb-3');
+  const choices = node('div', undefined, 'remarkable-views gap-1 mb-3');
   choices.setAttribute('role', 'group');
   choices.setAttribute('aria-label', message('view'));
   const images = node('div', undefined, 'remarkable-drawings');
@@ -56,7 +56,8 @@ function display(host, item) {
     const annotated = mode === 'annotated', code = mode === 'source';
     for (const [name, control] of controls) {
       control.setAttribute('aria-pressed', String(name === mode));
-      control.classList.toggle('active', name === mode);
+      control.classList.toggle('btn-primary', name === mode);
+      control.classList.toggle('btn-outline-secondary', name !== mode);
     }
     images.hidden = code;
     text.hidden = !code;
@@ -74,7 +75,7 @@ function display(host, item) {
 
   for (const [mode, enabled] of [['clean', current], ['annotated', pair?.ink], ['source', true], ['previous', previous]]) {
     if (!enabled) continue;
-    const control = button(message(mode), () => choose(mode), 'btn btn-sm btn-outline-primary');
+    const control = button(message(mode), () => choose(mode), 'btn btn-sm');
     choices.append(control);
     controls.set(mode, control);
   }

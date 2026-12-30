@@ -599,6 +599,12 @@ button.calendar-summary-card:disabled { opacity: .65; }
   overflow-wrap: anywhere;
 }
 .remarkable-diagrams .remarkable-icon { color: var(--accent); }
+.remarkable-views { display: flex; flex-wrap: wrap; }
+@media (max-width: 32rem) {
+  .remarkable-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .remarkable-views .btn { min-height: 2.375rem; }
+  .remarkable-views .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .remarkable-drawings {
   display: grid;
   gap: 1rem;

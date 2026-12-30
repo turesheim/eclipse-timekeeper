@@ -443,6 +443,7 @@ for (const [language,width,height,name,open,annotated,clean,previous] of [
     const {id,trigger,menu,writes} = await openNote(page,request,{language,name,content,paired:!restored});
     await page.setViewportSize({width,height});
     const calls = await markedDiagram(page,id,{restored});
+    await expect(page.locator('#notes-panel .markdown-mermaid-preview img').first()).toBeVisible();
     await trigger.press('Enter');
     await menu.getByRole('menuitem',{name:open}).press('Enter');
     const dialog = page.locator('dialog.remarkable-diagrams');
