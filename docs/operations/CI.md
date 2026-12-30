@@ -1,7 +1,8 @@
 # CI selection and local verification
 
-PR validation follows the files changed against the PR base. Main pushes use
-the same rules against the previous main commit. Local verification
+PR validation follows the files changed against the PR base. Main pushes
+compare against the previous main commit and retain full server tests for
+backend changes. Local verification
 and its commands/results should be recorded in each PR description. A routine
 layout change does not need the full deployment matrix repeated on GitHub.
 
@@ -12,6 +13,7 @@ layout change does not need the full deployment matrix repeated on GitHub.
 | Web CSS/layout | Web unit/asset checks, packaged browser fixture, design/theme/Today/mobile scenarios |
 | Known web feature | Web unit/asset checks and the feature's browser scenarios |
 | Shared or unrecognized web behavior | Web unit/asset checks and complete ordinary browser suite |
+| reMarkable notebook conversion only | PRs verify the app with `remarkable-tests` and its dependencies. Main runs the complete server reactor. Both include API, HTTP, web and reMarkable browser checks. |
 | Known Java endpoint family | Server tests, packaged HTTP checks, API contracts and relevant browser scenarios |
 | Unmapped Java endpoint | Server tests, packaged HTTP checks, API contracts and complete ordinary browser suite |
 | Published OpenAPI or contract validators alone | Contract, server, recovery, browser and Linux installed-client checks. PRs skip container certification. |
@@ -32,6 +34,12 @@ scenarios. In a mixed PR, product files still select their usual checks.
 For example, editing the notebook writer alongside its probe selects server
 and API tests and `remarkable.spec.js`. Changes to the rig's pinned dependencies
 still select broad validation.
+
+The [focused Maven command](../development/REPOSITORY.md#build-and-test)
+applies to PRs and local checks only when every product file is listed in
+`NOTEBOOK_CODEC` in `scripts/ci_changes.py`. A new Java file or a change
+to sync coordination, storage, credentials or transport keeps the ordinary
+server reactor. The `ci:full` label and full validation runs also keep it.
 
 Known feature unions stay selected even when they contain more than six suites.
 Changes to

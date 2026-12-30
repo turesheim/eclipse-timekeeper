@@ -17,10 +17,11 @@ import time
 import tomllib
 import xml.etree.ElementTree as ET
 
-from ci_changes import agent_tooling, documentation, jobs_for_paths, validation_jobs
+from ci_changes import agent_tooling, jobs_for_paths, notebook_only, product_paths, validation_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK_TIMEOUT = 1800
+SERVER_CHECKS = {"server", "server-remarkable"}
 
 
 def git(root, *args):
@@ -86,11 +87,13 @@ def session_changes(root, baseline):
 def commands(root):
     maven = "mvnw.cmd" if os.name == "nt" else "./mvnw"
     npm = "npm.cmd" if os.name == "nt" else "npm"
+    reactor = [maven, "-B", "-ntp", "-f", "server/pom.xml"]
     return {
         "tooling": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests", "-v"],
         "contract": [sys.executable, "-m", "unittest", "discover", "-s", "common/api/tests", "-v"],
         "web": [npm, "test", "--prefix", "server/web"],
-        "server": [maven, "-B", "-ntp", "-f", "server/pom.xml", "verify"],
+        "server": [*reactor, "verify"],
+        "server-remarkable": [*reactor, "-pl", "app", "-am", "-Premarkable-tests", "verify"],
         "eclipse": [maven, "-B", "-ntp", "verify"],
     }
 
@@ -103,7 +106,7 @@ def select_checks(paths, mode="affected"):
     checks = {"quick"}
     if any(agent_tooling(p) or p.startswith(("scripts/", ".github/")) for p in paths):
         checks.add("tooling")
-    product = [p for p in paths if not documentation(p) and not agent_tooling(p)]
+    product = product_paths(paths)
     jobs = validation_jobs(paths)
     if jobs["code"]:
         if any(p.startswith("server/web/") for p in product):
@@ -111,10 +114,10 @@ def select_checks(paths, mode="affected"):
         if any(p.startswith("common/") or not p.startswith(("server/", "scripts/", ".github/")) for p in product):
             checks.update(("contract", "web", "server"))
         if any(p.startswith("server/") and not p.startswith("server/web/") for p in product):
-            checks.update(("server", "contract"))
+            checks.update(("server-remarkable" if notebook_only(product) else "server", "contract"))
         if jobs["eclipse"]:
             checks.add("eclipse")
-    return [c for c in ("quick", "tooling", "contract", "web", "server", "eclipse") if c in checks]
+    return [c for c in ("quick", "tooling", "contract", "web", "server", "server-remarkable", "eclipse") if c in checks]
 
 
 def eclipse_command(maven, *options):
@@ -122,6 +125,10 @@ def eclipse_command(maven, *options):
     if sys.platform.startswith("linux") and not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
         return ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x900x24", *command]
     return command
+
+
+def server_group(jobs):
+    return "server-remarkable" if jobs["remarkable_tests"] else "server"
 
 
 def pre_pr_commands(root, paths, full=False, reused=()):
@@ -141,13 +148,18 @@ def pre_pr_commands(root, paths, full=False, reused=()):
         steps["web"] = available["web"]
     if jobs["server"]:
         commit = git(root, "rev-parse", "HEAD").decode().strip()
-        reactor = [maven, "-B", "-ntp", "-f", "server/pom.xml"]
-        if not jobs["server_tests"]:
-            reactor += ["-pl", "app", "-am"]
-        if jobs["server_tests"] and "server" not in reused:
-            steps["server"] = [*reactor, "clean", "verify"]
+        group = server_group(jobs)
+        if jobs["server_tests"] and group not in reused:
+            steps[group] = [*available[group][:-1], "clean", "verify"]
         else:
-            steps["server-fixture"] = [*reactor, "clean", "package", "-DskipTests"]
+            reactor = available["server"][:-1]
+            if not jobs["server_tests"] or jobs["remarkable_tests"]:
+                reactor += ["-pl", "app", "-am"]
+            # A clean package removes the Surefire report used to launch the
+            # packaged recovery fixture. Regenerate just that report on reuse.
+            tests = (["-Dtest=InstanceRestoreRecoveryTest", "-Dsurefire.failIfNoSpecifiedTests=false"]
+                     if jobs["full"] else ["-DskipTests"])
+            steps["server-fixture"] = [*reactor, "clean", "package", *tests]
         steps["server-distribution"] = [sys.executable, "server/scripts/package_server.py",
                                          "--output", distribution_dir, "--commit", commit]
         if jobs["full"]:
@@ -155,6 +167,7 @@ def pre_pr_commands(root, paths, full=False, reused=()):
                                          "--distribution", distribution]
         if jobs["server_tests"]:
             steps["server-http"] = [sys.executable, "server/scripts/acceptance.py", "--distribution", distribution]
+        if jobs["server_tests"] and not jobs["remarkable_tests"]:
             steps["connect-distribution"] = [sys.executable, "server/scripts/package_connect.py",
                                               "--output", "server/target/connect-distribution", "--commit", commit]
     if jobs["web"]:
@@ -257,15 +270,20 @@ def verified(root, required):
     for mode in ("affected", "full", "quick", "pre-pr"):
         try:
             receipt = json.loads(receipt_path(root, mode).read_text())
-            if receipt.get("fingerprint") == identity and receipt.get("passed") and set(required) <= set(receipt["checks"]):
+            if receipt["fingerprint"] != identity or receipt["passed"] is not True:
+                continue
+            checks = set(receipt["checks"])
+            if "server" in checks:
+                checks.add("server-remarkable")
+            if set(required) <= checks:
                 return True
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError):
             pass
     return False
 
 
 # These suites depend on source contents, not the Git commit or packaged output.
-REUSABLE = {"web", "contract", "tooling", "server"}
+REUSABLE = {"web", "contract", "tooling"} | SERVER_CHECKS
 
 
 def source_digest(root):
@@ -337,7 +355,7 @@ def main(argv=None):
             if not args.ci_full:
                 reused = reusable_checks(ROOT)
             available, jobs = pre_pr_commands(ROOT, paths, args.ci_full, reused)
-            reused.intersection_update(set(available) | ({"server"} if jobs["server_tests"] else set()))
+            reused.intersection_update(set(available) | ({server_group(jobs)} if jobs["server_tests"] else set()))
             if reused:
                 print("Reusing successful affected checks: " + ", ".join(sorted(reused)))
                 for name in reused:
@@ -371,7 +389,7 @@ def main(argv=None):
                 code = int(bool(errors))
             else:
                 try:
-                    timeout = args.server_timeout if check == "server" else CHECK_TIMEOUT
+                    timeout = args.server_timeout if check in SERVER_CHECKS else CHECK_TIMEOUT
                     code = subprocess.run(available[check], cwd=ROOT, check=False, timeout=timeout).returncode
                 except (OSError, subprocess.TimeoutExpired) as error:
                     print(str(error), file=sys.stderr)

@@ -139,4 +139,24 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- Keep the ordinary reactor unchanged. Only the app narrows its tests. -->
+    <profile>
+      <id>remarkable-tests</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <failIfNoTests>true</failIfNoTests>
+              <includes>
+                <include>**/*Remarkable*Test.java</include>
+                <include>**/InstanceDatabaseImageTest.java</include>
+              </includes>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
