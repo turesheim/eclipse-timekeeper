@@ -326,6 +326,7 @@ async function automaticSync(page,api,headers,card) {
   const repairing = data.automatic === 'repair';
   const sending = data.automatic === 'send' || previous;
   const receiving = data.automatic === 'receive';
+  const trail = data.automatic === 'trail';
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
   const {original,returned,updated} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
@@ -372,6 +373,11 @@ async function automaticSync(page,api,headers,card) {
     await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible({timeout:30000});
   }
   const poll = {timeout:120000,intervals:[500,1000,2000]};
+  if (trail) {
+    stage = 'create a long note with 13 sections';
+    const reply = await createNote(api,headers,'North trail.md',readFileSync('/tmp/trail.md','utf8'));
+    writeFileSync('/tmp/trail-id',(await reply.json()).id,{flag:'wx',mode:0o600});
+  }
   if (previous || repairing) {
     stage = previous ? 'save a manual selection on the previous server' : 'check the upgraded manual selection';
     await page.setViewportSize({width:1440,height:1120});
@@ -407,12 +413,12 @@ async function automaticSync(page,api,headers,card) {
       console.log('PASS previous Desktop synced the original note on one manual request');
       return;
     }
-  } else if (sending) {
-    stage = 'reopen Trip log after pairing';
+  } else if (sending || trail) {
+    stage = 'open the note to sync';
     await page.locator('[data-tab=notes]').click();
-    await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
-    await expect(page.locator('#notes-formatted')).toContainText('Take the map.');
-    stage = 'wait for the active Trip log editor after returning from the account';
+    await page.locator('#notes-navigation').getByRole('button',{name:trail ? /North trail\.md$/ : /Trip log\.md$/}).click();
+    await expect(page.locator('#notes-formatted')).toContainText(trail ? 'START - North trail' : 'Take the map.');
+    stage = 'wait for the active editor after returning from the account';
     await expect(page.locator('#notes-formatted')).toBeVisible({timeout:30000});
     const tools = page.locator('#notes-panel .markdown-actions-trigger');
     stage = 'find the visible note tools trigger in the active editor';
@@ -427,7 +433,7 @@ async function automaticSync(page,api,headers,card) {
     await expect(item).toBeEnabled();
     await item.scrollIntoViewIfNeeded();
     await page.mouse.move(1,1);
-    await page.screenshot({path:'/evidence/automatic-selection.png'});
+    if (!trail) await page.screenshot({path:'/evidence/automatic-selection.png'});
     stage = 'confirm automatic sync in place';
     page.once('dialog',dialog=>dialog.accept());
     await item.press('Enter');
@@ -445,6 +451,31 @@ async function automaticSync(page,api,headers,card) {
     },poll).toBe('UP_TO_DATE');
     expect(await content(control)).toBe('# Test note\n');
     expect(manualRequests).toEqual([]);
+  }
+
+  if (trail || data.automatic === 'trail-returned') {
+    stage = 'verify the complete long note and the separate checkmark';
+    const id = readFileSync('/tmp/trail-id','utf8');
+    const source = readFileSync('/tmp/trail.md','utf8');
+    await expect.poll(() => content(id),poll).toBe(trail ? source : source.replace('[ ] Point 07.1.', '[x] Point 07.1.'));
+    await converged();
+    if (trail) return;
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/North trail\.md$/}).click();
+    const note = page.locator('#notes-formatted');
+    await expect(note.getByRole('checkbox',{name:/Point 07\.1\./})).toBeChecked({timeout:30000});
+    await expect(note.getByRole('checkbox')).toHaveCount(26);
+    await page.mouse.move(1,1);
+    for (const [name,label] of [['start','START - North trail'],['middle','Trail 07 - Lake and forest'],
+                                ['finish','FINISH - North trail']]) {
+      stage = 'show the ' + name + ' of the long note';
+      const marker = note.getByText(label,{exact:true});
+      await marker.evaluate(node => node.scrollIntoView({block:'center',behavior:'instant'}));
+      await expect(marker).toBeInViewport();
+      await page.screenshot({path:'/evidence/trail-' + name + '.png'});
+    }
+    console.log('PASS Desktop reopened the start, middle and end with all 26 tasks and exact Markdown after restart');
+    return;
   }
 
   const outbound = sending || repairing;

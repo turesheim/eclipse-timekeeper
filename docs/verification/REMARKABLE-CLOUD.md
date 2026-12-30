@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–27 December 2026
+# reMarkable cloud verification on 21–30 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -551,6 +551,29 @@ ink, placed pictures, styles, opaque records and rendered previews.
 The layout guard held all four proposals for review. The export pair
 also required review. These checks left the input files unchanged
 and did not test reopening a published change on a tablet.
+
+## Long scrolling text on 30 December 2026
+
+The reporter saw only the end of a long note on reMarkable and in its
+desktop app. An offline read of the browser export found the opening
+heading, all sections and the end on one native page. The original
+document and its contents remain outside the repository.
+
+Three synthetic notebooks had identical visible text on one page each.
+The independent reader recovered 35,226 characters and 473 paragraphs
+from each. A and B had the same 133 text and formatting runs, paragraph
+styles, left neighbours and scalar IDs within their respective pages.
+
+| Synthetic notebook | Encoding | Reported result |
+| --- | --- | --- |
+| A | Each run except the last pointed ahead to the next run | The start was cut off. |
+| B | Each run used the previous scalar and an open right boundary | START, Trail 07 and FINISH were visible. |
+| C | One text run without inline emphasis | All three markers were visible. |
+
+The writer now uses B for new formatted text. The [test kit](../development/REMARKABLE-DEVICE.md)
+includes a separate long note with the same markers. This comparison
+checks visibility. It does not establish repeated editing on a tablet,
+exercise live pairing or modify notebooks already in the cloud.
 
 ## Provider attempt
 

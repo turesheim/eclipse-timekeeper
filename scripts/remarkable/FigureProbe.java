@@ -61,7 +61,7 @@ public final class FigureProbe {
     }
 
     /** Keep this long note on a single scrollable page, with native formatting near both ends. */
-    private static void trail(Path directory) throws Exception {
+    static String trailSource() {
         var body = new StringBuilder("# START - North trail\n\nFollow the creek to the forest.\n\n");
         for (int i = 1; i <= 13; i++) {
             String day = i < 10 ? "0" + i : Integer.toString(i);
@@ -79,8 +79,12 @@ public final class FigureProbe {
                     .append("A short stop on the hillside before turning back.\n\n");
         }
         body.append("# FINISH - North trail\n\nEnd of the trail.");
+        return body.toString();
+    }
+
+    private static void trail(Path directory) throws Exception {
         var note = new RemarkableSource.Identity("fixture", UUID.randomUUID(), UUID.randomUUID());
-        var source = body.toString().getBytes(UTF_8);
+        var source = trailSource().getBytes(UTF_8);
         var book = RemarkableIllustrations.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 "North trail", 1000, source).notebook();
         Files.write(directory.resolve("trail.md"), source, CREATE_NEW);

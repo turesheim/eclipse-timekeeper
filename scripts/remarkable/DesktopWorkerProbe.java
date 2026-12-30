@@ -146,6 +146,33 @@ public final class DesktopWorkerProbe {
     private static final String TRIP_RETURNED = TRIP.replace("[ ] Check", "[x] Check");
     private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
+    private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
+
+    private static void trail(RemarkableCloud peer, RemarkableLibrary cloud, boolean sent) throws Exception {
+        var before = JsonValues.MAPPER.readTree(TRAIL_LIBRARY.toFile());
+        var entries = before.path("entries");
+        entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
+                "Long note sync changed another library entry"));
+        var added = cloud.ids().stream().filter(id -> !entries.has(id.toString())).toList();
+        check(added.size() == 1 && cloud.root().generation() == before.path("generation").asLong() + (sent ? 1 : 2),
+                "Unexpected publication or echo of the long note");
+        var doc = added.getFirst();
+        var metadata = cloud.metadata(doc);
+        check(metadata.parent().equals(before.path("folder").asText()), "Long note outside the original folder");
+        var local = UUID.fromString(Files.readString(Path.of("/tmp/trail-id")));
+        var note = new RemarkableSource.Identity("owner-c", local, doc);
+        var book = cloud.download(doc, metadata.revision());
+        check(book.pages().size() == 1, "Expected one scrolling text page");
+        String original = FigureProbe.trailSource();
+        String checked = original.replace("[ ] Point 07.1.", "[x] Point 07.1.");
+        var text = RemarkableText.read(book);
+        var map = text.bind(note, (sent ? original : checked).getBytes(UTF_8));
+        check(map.spans().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
+                == (sent ? 13 : 14), "Wrong number of native checkmarks");
+        if (sent) WorkerProbe.peerEdit(peer, note, original, checked);
+        System.out.println(sent ? "PASS peer read every paragraph on one native page and checked a task in section 7"
+                : "PASS peer still has the long note and the new checkmark with no echo");
+    }
 
     private static void tripFiles() throws IOException {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED);
@@ -267,6 +294,13 @@ public final class DesktopWorkerProbe {
             String ids = id + "/" + folder + "/" + doc + "/" + checkTrip(book, identity, sent);
             if (!sent) {
                 check(Files.readString(mapping).equals(ids), "A stable identity changed");
+                if (!upgraded) {
+                    var snapshot = JsonValues.object().put("generation", cloud.root().generation()).put("folder", folder.toString());
+                    var prior = snapshot.putObject("entries");
+                    cloud.entries().forEach((name, entry) -> prior.put(name, entry.hash()));
+                    Files.write(TRAIL_LIBRARY, JsonValues.MAPPER.writeValueAsBytes(snapshot));
+                    Files.writeString(Path.of("/tmp/trail.md"), FigureProbe.trailSource());
+                }
                 System.out.println("PASS peer verified new native emphasis, checkbox, page IDs and both original PNGs");
                 return;
             }
@@ -291,6 +325,10 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
+        if (args.length == 1 && Set.of("trail-sent", "trail-received").contains(args[0])) {
+            trail(peer, original, args[0].equals("trail-sent"));
+            return;
+        }
         if (args.length == 1 && Set.of("automatic-before", "automatic-legacy", "automatic-manual", "automatic-sent",
                 "automatic-received", "automatic-updated").contains(args[0])) {
             automatic(peer, original, key, args[0]);
