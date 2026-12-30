@@ -20,7 +20,8 @@ import tempfile
 import time
 from zipfile import ZipFile
 
-from cloud_rig import PYTHON, ROOT, SOCKET, check_secrets, forward, namespace, private, verify
+from cloud_rig import (PYTHON, ROOT, SOCKET, check_secrets, distribution_digest, forward, namespace,
+                       private, verify_upgrade)
 
 
 API = '/api/v1/remarkable'
@@ -30,6 +31,7 @@ PANEL = Path('/web/check_panel.mjs')
 INSTANCE_PANEL = Path('/web/instance_panel.mjs')
 RESTART = Path('/probes/restart.sock')
 WORKER = Path('/worker')
+PREVIOUS = Path('/previous.zip')
 POSTGRES = Path(__file__).resolve() == Path('/probes/check_application.py') and Path('/postgres_rig.py').is_file()
 
 
@@ -63,7 +65,7 @@ def fixture_tls():
 
 
 @contextmanager
-def server(key=None, *, destination=False):
+def server(key=None, *, destination=False, previous=False):
     env = dict(os.environ, DAGSVERK_SERVER_DB_URL='jdbc:h2:/tmp/test', DAGSVERK_SERVER_TOKENS_FILE='/tmp/tokens.json',
                DAGSVERK_SERVER_SETUP_FILE='/tmp/setup.json' if Path('setup.json').exists() else 'NONE',
                TIMEKEEPER_CONNECT_SHARED='false',
@@ -72,11 +74,12 @@ def server(key=None, *, destination=False):
         env.pop('DAGSVERK_REMARKABLE_DEVICE_KEY', None)
     else:
         env['DAGSVERK_REMARKABLE_DEVICE_KEY'] = key
+    package = Path('previous' if previous else '.') / 'timekeeper-server'
     command = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx768m',
                '-DsocksProxyHost=127.0.0.1', '-DsocksProxyPort=1080',
                '-Djdk.net.hosts.file=/tmp/hosts', '-Djavax.net.ssl.trustStore=/tmp/fixture.p12',
                '-Djavax.net.ssl.trustStorePassword=changeit', '-Dquarkus.http.host=127.0.0.1',
-               '-Dquarkus.http.port=8080', '-jar', 'timekeeper-server/quarkus-run.jar']
+               '-Dquarkus.http.port=8080', '-jar', package / 'quarkus-run.jar']
     if INSTANCE_PANEL.is_file():
         require(WORKER.is_dir(), 'Instance recovery needs an isolated worker')
         storage = '/tmp/destination-backups' if destination else '/tmp/source-backups'
@@ -221,7 +224,7 @@ def exercise():
 
     def worker(stage, device_key=None):
         # The independent peer and recovery probes share only the disposable application database.
-        if device_key is None:
+        if device_key is None and stage not in ('automatic-before', 'automatic-legacy', 'automatic-manual'):
             # Read only the throwaway installation's wrapping key inside this private namespace.
             device_key = base64.b64encode(Path('/tmp/account-archives/.remarkable/device.key').read_bytes()).decode()
         command = ['java', '-XX:ActiveProcessorCount=2', '-Xmx512m', '-Djava.awt.headless=true']
@@ -230,6 +233,31 @@ def exercise():
         command.extend(['-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage])
         result = subprocess.run(command, input=json.dumps(dict(key=device_key, code=code())).encode(), timeout=150)
         require(result.returncode == 0, 'Desktop worker did not complete')
+
+    def automatic_sync():
+        worker('automatic-before')
+        if PREVIOUS.is_file():
+            with server(previous=True):
+                desktop(role='member', setup=setup, password=password, automatic='legacy', code=code())
+            # Until the new server starts, inspect only the peer library. Never open the old database here.
+            worker('automatic-legacy')
+            with server():
+                status, _ = call(path=API + '/sync', role='member')
+                require(not status['automaticWrites'] and status['canRequest']
+                        and status['phase'] == 'QUEUED' and status['queued'] == 1,
+                        'Expected one pending manual upgrade')
+                worker('automatic-manual')
+                desktop(role='member', automatic='repair')
+        else:
+            with server():
+                desktop(role='member', automatic='send', code=code())
+        worker('automatic-sent')
+        with server():
+            desktop(role='member', automatic='receive')
+        worker('automatic-received')
+        with server():
+            desktop(role='member', automatic='update')
+        worker('automatic-updated')
 
     def review_layout():
         nonlocal preserved
@@ -257,6 +285,8 @@ def exercise():
     if PANEL.exists():
         from configure_accounts import create_challenge
         setup, _ = create_challenge(Path('setup.json'), owner='owner-a')
+    if PREVIOUS.is_file():
+        return automatic_sync()
     with server():
         if PANEL.exists():
             desktop(setup=setup, password=password, code=code(), checklist=WORKER.is_dir())
@@ -402,16 +432,7 @@ def exercise():
 
     if WORKER.is_dir():
         # Preserve the original gated worker scenarios above. Exercise real HTTPS PUTs through a separate owner.
-        worker('automatic-before')
-        with server():
-            desktop(role='member', automatic='send', code=code())
-        worker('automatic-sent')
-        with server():
-            desktop(role='member', automatic='receive')
-        worker('automatic-received')
-        with server():
-            desktop(role='member', automatic='update')
-        worker('automatic-updated')
+        automatic_sync()
 
 
 async def fixture_connection(reader, writer, tls):
@@ -448,6 +469,10 @@ async def isolated():
     require({name for _, name in socket.if_nameindex()} == {'lo'}, 'Expected a private loopback namespace')
     with ZipFile('/server.zip') as archive:
         archive.extractall()
+    if PREVIOUS.is_file():
+        require(WORKER.is_dir() and PANEL.is_file(), 'Missing upgrade fixture')
+        with ZipFile(PREVIOUS) as archive:
+            archive.extractall('previous')
     tls = fixture_tls()
     service = await asyncio.start_server(lambda r, w: fixture_connection(r, w, tls), '127.0.0.1', 1080)
     async with service:
@@ -499,12 +524,15 @@ def main():
     parser.add_argument('--desktop-fixture', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--postgres', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--instance-restore', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--upgrade-from', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--test-reconnect', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.browser and not args.evidence:
         parser.error('--browser requires --evidence in a fresh directory')
     if args.instance_restore and not args.desktop_fixture:
         parser.error('Instance recovery requires the disposable worker fixture')
+    if args.upgrade_from and (not args.desktop_fixture or args.instance_restore or args.test_reconnect):
+        parser.error('Upgrade requires its own disposable Desktop fixture')
     if args.postgres and not args.desktop_fixture:
         parser.error('PostgreSQL Desktop requires the disposable worker fixture')
     if args.desktop_fixture and not args.evidence:
@@ -517,7 +545,11 @@ def main():
         control = home / 'restart.sock'
         require(control.is_socket() and not control.is_symlink(), 'Missing temporary restart socket')
     dist = args.distribution.resolve()
-    print('Dagsverk distribution SHA-256', verify(dist, dist.with_suffix('.zip.sha256').read_text().split()[0]), flush=True)
+    digest = distribution_digest(dist)
+    print('Dagsverk distribution SHA-256', digest, flush=True)
+    if args.upgrade_from:
+        previous = args.upgrade_from.resolve()
+        print('Previous distribution SHA-256', verify_upgrade(previous, digest), flush=True)
     private(ROOT)
     private(ROOT / 'run')
     check_secrets()
@@ -531,7 +563,10 @@ def main():
         '--ro-bind', Path(__file__).resolve(), '/probes/check_application.py',
         '--ro-bind', Path(__file__).with_name('cloud_rig.py').resolve(), '/probes/cloud_rig.py']
     with tempfile.TemporaryDirectory(prefix='desktop-rig-') as work:
-        captures = ['remarkable-index.png', 'remarkable-scope.png']
+        captures = [] if args.upgrade_from else ['remarkable-index.png', 'remarkable-scope.png']
+        if args.upgrade_from:
+            command.extend(['--ro-bind', previous, PREVIOUS])
+            captures.extend(['manual-previous.png', 'upgrade-before.png', 'upgrade-after.png'])
         if args.test_reconnect:
             # The new provider creates a new socket inode. Follow its name within the private run directory.
             command.extend(['--ro-bind', ROOT / 'run', '/provider', '--symlink', '/provider/cloud.sock', '/cloud.sock',
@@ -560,10 +595,12 @@ def main():
                 file = args.desktop_fixture / name
                 require(file.is_file() and not file.is_symlink() and file.stat().st_size <= 5_000_000, 'Bad Desktop fixture')
                 command.extend(['--ro-bind', file.resolve(), '/desktop-fixture/' + name])
-            captures.extend(['automatic-original.png', 'automatic-selection.png', 'automatic-synced.png', 'automatic-returned.png',
-                             'automatic-updated.png', 'restored-drawing.png', 'restored-connection.png',
-                             'remarkable-drawing.png', 'tasks-completed.png', 'tasks-markdown.png', 'tasks-reopened.png',
-                             'journal-week.png', 'peer-append.png', 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
+            captures.extend(['automatic-original.png', 'automatic-returned.png', 'automatic-updated.png'])
+            if not args.upgrade_from:
+                captures.extend(['automatic-selection.png', 'automatic-synced.png', 'restored-drawing.png',
+                                 'restored-connection.png', 'remarkable-drawing.png', 'tasks-completed.png',
+                                 'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
+                                 'route-layout.png', 'route-refreshed.png', 'route-saved.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]

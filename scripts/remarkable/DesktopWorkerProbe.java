@@ -145,6 +145,7 @@ public final class DesktopWorkerProbe {
             + "* [ ] Ask _Ada_ about ==weather==.\n\n![Trail route](Trail%20route.drawio.png)\n";
     private static final String TRIP_RETURNED = TRIP.replace("[ ] Check", "[x] Check");
     private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
+    private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
 
     private static void tripFiles() throws IOException {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED);
@@ -182,6 +183,39 @@ public final class DesktopWorkerProbe {
         return assets.toString();
     }
 
+    /** Only the text presentation and the new schedule page should change during the upgrade. */
+    private static String originalTrip(RemarkableSource.Identity note, UUID folder, RemarkableNotebook book)
+            throws IOException {
+        var map = RemarkableText.read(book).bind(note, TRIP.getBytes(UTF_8));
+        var anchors = map.spans().stream().map(RemarkableSource.Span::anchor).toList();
+        var route = book.pages().getLast();
+        check(route.placements().size() == 1, "Missing original placement");
+        var png = route.placements().getFirst().member();
+        check(book.member(png).equals(ByteBuffer.wrap(Files.readAllBytes(Path.of("/tmp/route.png")))),
+                "Changed original route image");
+        var scene = book.member(book.document() + "/" + route.id() + ".rm");
+        return note.entry() + "/" + folder + "/" + book.document() + "/" + anchors + "/" + route.id()
+                + "/" + png + "/" + JournalMarkdown.hash(RemarkableReview.bytes(scene));
+    }
+
+    /** Inspect the old upload independently, before the new server opens the database. */
+    private static void previousTrip(RemarkableLibrary cloud, JsonNode entries) throws IOException {
+        var added = cloud.ids().stream().filter(id -> !entries.has(id.toString())).map(cloud::metadata).toList();
+        check(added.size() == 2, "Expected two new items in the previous library");
+        var document = added.stream().filter(item -> item.type().equals("DocumentType")).findFirst().orElseThrow();
+        var folder = added.stream().filter(item -> item.type().equals("CollectionType")).findFirst().orElseThrow();
+        check(folder.name().equals("Dagsverk") && document.parent().equals(folder.id().toString()),
+                "Original notebook outside Dagsverk");
+        var notes = JsonValues.MAPPER.readTree(Path.of("/tmp/automatic-notes.json").toFile());
+        var note = new RemarkableSource.Identity("owner-c", UUID.fromString(notes.get(0).textValue()), document.id());
+        var book = cloud.download(document.id(), document.revision());
+        check(book.pages().size() == 2 && book.pages().getFirst().placements().isEmpty()
+                && Arrays.equals(TRIP.getBytes(UTF_8), RemarkableText.read(book).initialSource(note).orElseThrow()),
+                "Expected literal Markdown and only the standalone picture in the previous version");
+        Files.writeString(PREVIOUS_TRIP, originalTrip(note, folder.id(), book));
+        System.out.println("PASS peer found literal tasks, a missing inline image and the original standalone PNG");
+    }
+
     /** Inspect the ordinary HTTPS worker through a separate synthetic client, with no access to its session. */
     private static void automatic(RemarkableCloud peer, RemarkableLibrary cloud, Optional<String> key, String stage)
             throws Exception {
@@ -199,9 +233,17 @@ public final class DesktopWorkerProbe {
         check(cloud.entries().size() == entries.size() + 2, "Expected only a Dagsverk folder and one selected note");
         entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
                 "An unrelated item changed"));
+        long initial = before.path("generation").asLong();
+        if (stage.equals("automatic-legacy") || stage.equals("automatic-manual")) {
+            check(cloud.root().generation() == initial + 2, "Unexpected publication before opt-in");
+            if (stage.equals("automatic-legacy")) previousTrip(cloud, entries);
+            else System.out.println("PASS upgrade kept the existing selection manual without publishing");
+            return;
+        }
         boolean sent = stage.equals("automatic-sent");
         boolean received = stage.equals("automatic-received");
-        check(cloud.root().generation() == before.path("generation").asLong() + (sent ? 2 : received ? 3 : 4),
+        boolean upgraded = Files.isRegularFile(PREVIOUS_TRIP);
+        check(cloud.root().generation() == initial + (upgraded ? 1 : 0) + (sent ? 2 : received ? 3 : 4),
                 "Unexpected publication or echo of the tablet edit");
         if (received) {
             System.out.println("PASS automatic download did not echo the peer edit");
@@ -228,6 +270,11 @@ public final class DesktopWorkerProbe {
                 System.out.println("PASS peer verified new native emphasis, checkbox, page IDs and both original PNGs");
                 return;
             }
+            if (upgraded) {
+                check(Files.readString(PREVIOUS_TRIP).equals(originalTrip(identity, folder, book)),
+                        "Upgrade changed an identity, paragraph anchor or original picture scene");
+                System.out.println("PASS one repair preserved note, folder, notebook, paragraph IDs and original image scene");
+            }
             Files.writeString(mapping, ids);
             WorkerProbe.peerEdit(peer, identity, TRIP, TRIP_RETURNED);
             System.out.println("PASS peer checked off a task beside an inline PNG in the original native notebook");
@@ -239,16 +286,17 @@ public final class DesktopWorkerProbe {
             check(nic.isLoopback(), "Test requires a loopback-only network");
         check(Files.isDirectory(Path.of("/desktop-fixture")), "Missing test directory");
         var input = JsonValues.MAPPER.readTree(System.in);
-        var journal = JsonValues.MAPPER.readTree(Path.of("/tmp/journal.json").toFile());
-        var key = Optional.of(input.path("key").textValue());
+        var key = Optional.ofNullable(input.path("key").textValue());
         var exchange = new CloudProbe.Writer();
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
-        if (args.length == 1 && Set.of("automatic-before", "automatic-sent", "automatic-received", "automatic-updated").contains(args[0])) {
+        if (args.length == 1 && Set.of("automatic-before", "automatic-legacy", "automatic-manual", "automatic-sent",
+                "automatic-received", "automatic-updated").contains(args[0])) {
             automatic(peer, original, key, args[0]);
             return;
         }
+        var journal = JsonValues.MAPPER.readTree(Path.of("/tmp/journal.json").toFile());
         if (args.length == 1 && Set.of("resume", "compatible", "ambiguous", "repair", "hold", "release",
                 "withdraw", "return").contains(args[0])) {
             check(Files.isRegularFile(Path.of("/web/instance_panel.mjs")), "Missing recovery fixture");

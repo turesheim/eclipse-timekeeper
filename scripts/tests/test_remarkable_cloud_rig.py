@@ -204,6 +204,45 @@ class CloudRigTest(unittest.TestCase):
                     self.assertEqual(2, error.exception.code)
         self.assertFalse(self.folder.exists())
 
+    def test_upgrade_requires_a_disposable_desktop_and_never_opens_the_installed_library(self):
+        setup = self.provisioning()
+        with patch.dict(sys.modules, postgres_rig=self.load('postgres_rig')):
+            rig = self.load('check_rig')
+        app = self.application()
+        args = ['rig', '--distribution', str(self.binary), '--upgrade-from', 'previous.zip']
+        for module, extra in ((setup, ['--install']), (rig, []), (app, ['--evidence', str(self.folder)])):
+            with (self.subTest(module=module.__name__), patch.object(sys, 'argv', args + extra),
+                  patch.object(sys, 'stderr'), patch.object(subprocess, 'run', side_effect=AssertionError('started'))):
+                with self.assertRaises(SystemExit) as error:
+                    module.main()
+                self.assertEqual(2, error.exception.code)
+        with patch.object(sys, 'argv', [*args, '--evidence', str(self.folder), '--desktop-fixture', str(self.folder)]):
+            with self.assertRaisesRegex(SystemExit, 'temporary library'):
+                app.main()
+        self.assertFalse(self.folder.exists())
+
+    def test_upgrade_refuses_a_changed_or_identical_package_before_download_or_install(self):
+        setup = self.provisioning()
+        older = self.binary.with_name('old server.zip')
+        self.binary.with_suffix('.sha256').write_text(hashlib.sha256(self.binary.read_bytes()).hexdigest())
+        args = ['rig', '--distribution', str(self.binary), '--upgrade-from', str(older),
+                '--check', '--evidence', str(self.folder), '--install']
+        self.enterContext(patch.object(sys, 'argv', args))
+        self.enterContext(patch.object(setup, 'prerequisites', side_effect=AssertionError('started')))
+        self.enterContext(patch.object(sys, 'stderr', StringIO()))
+        older.write_bytes(b'previous')
+        checksum = older.with_suffix('.zip.sha256')
+        with self.assertRaisesRegex(SystemExit, 'checksum'):
+            setup.main()
+        checksum.write_text(hashlib.sha256(older.read_bytes()).hexdigest())
+        older.write_bytes(self.binary.read_bytes())
+        with self.assertRaisesRegex(SystemExit, 'Digest mismatch'):
+            setup.main()
+        checksum.write_text(hashlib.sha256(older.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(SystemExit, 'different'):
+            setup.main()
+        self.assertFalse(self.folder.exists())
+
     def test_missing_webkit_prevents_downloads_and_install_even_when_chromium_is_available(self):
         setup = self.provisioning()
         app = self.application()

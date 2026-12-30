@@ -9,7 +9,7 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
-from cloud_rig import ROOT, SERVER_SHA256, SOCKET, bridge, check_secrets, namespace, private, verify
+from cloud_rig import ROOT, SERVER_SHA256, SOCKET, bridge, check_secrets, distribution_digest, namespace, private, verify
 from postgres_rig import launcher
 
 HERE = Path(__file__).resolve().parent
@@ -38,9 +38,7 @@ def fixture(work, images, *, fresh=False):
 
 
 def client(work, distribution, sources=('CloudProbe.java', 'WorkerProbe.java')):
-    checksum = distribution.with_suffix(distribution.suffix + '.sha256')
-    digest = verify(distribution, checksum.read_text().split()[0])
-    print('Dagsverk distribution SHA-256', digest, flush=True)
+    print('Dagsverk distribution SHA-256', distribution_digest(distribution), flush=True)
     classes = work / 'client'
     classes.mkdir()
     with ZipFile(distribution) as archive:
