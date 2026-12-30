@@ -206,10 +206,20 @@ final class RemarkableIllustrations {
         var rasters = new TreeMap<String, byte[]>();
         List<RemarkableDiagram.Raster> rendered = null;
         List<RemarkableDiagram.Block> blocks = null;
+        RemarkableDiagram.Occurrences previousDiagrams = null, currentDiagrams = null;
         for (var figure : mapped) {
             var digest = hash(source, baseline, figure.first, figure.last);
             var picture = pictures.get(figure.first);
             boolean sameSource = digest.equals(figure.sourceHash);
+            if (!sameSource && figure.kind.diagram()) {
+                if (previousDiagrams == null) {
+                    var before = RemarkableSource.literalBody(note, base.typed(base.source()));
+                    previousDiagrams = RemarkableDiagram.Occurrences.of(before);
+                    currentDiagrams = RemarkableDiagram.Occurrences.of(RemarkableSource.literalBody(note, source));
+                }
+                var matched = previousDiagrams.corresponding(base.figures().get(figures.size()), currentDiagrams);
+                require(matched != null && matched.first() == figure.first && matched.last() == figure.last);
+            }
             if (!sameSource && figure.kind == Kind.ATTACHMENT && picture == null) {
                 // The prose or checkbox beside a mapped embed can change without moving its page.
                 var old = base.figures().get(figures.size());
@@ -280,19 +290,25 @@ final class RemarkableIllustrations {
             require(baseline.spans().get(figure.first).anchor().equals(figure.start)
                     && baseline.spans().get(figure.last).anchor().equals(figure.end)
                     && hash(source, baseline, figure.first, figure.last).equals(figure.sourceHash));
-            var item = book.pages().get(index + 1);
-            require(item.id().equals(figure.page) && item.placements().size() == 1);
-            var placed = item.placements().getFirst();
-            String stem = book.document() + "/" + item.id();
-            require(placed.asset().equals(figure.asset) && placed.member().equals(stem + "/" + figure.asset + ".png"));
-            require(JournalMarkdown.hash(bytes(book.member(placed.member()))).equals(figure.imageHash));
-            // A native pen record may change independently. Every other byte still identifies the original layout.
-            var layout = new Bytes().append(header());
-            visit(book.member(stem + ".rm"), (tag, body) -> {
-                if (tag >>> 24 != 5) layout.record(tag, new Bytes().append(bytes(body)));
-            });
-            require(JournalMarkdown.hash(layout.array()).equals(figure.sceneHash));
+            require(book.pages().get(index + 1).id().equals(figure.page));
+            verifyPage(book, figure);
         }
+    }
+
+    static void verifyPage(RemarkableNotebook book, Figure figure) throws IOException {
+        var item = book.pages().stream().filter(page -> page.id().equals(figure.page))
+                .findFirst().orElseThrow(IOException::new);
+        require(item.placements().size() == 1);
+        var placed = item.placements().getFirst();
+        String stem = book.document() + "/" + item.id();
+        require(placed.asset().equals(figure.asset) && placed.member().equals(stem + "/" + figure.asset + ".png"));
+        require(JournalMarkdown.hash(bytes(book.member(placed.member()))).equals(figure.imageHash));
+        // A native pen record may change independently. Every other byte still identifies the original layout.
+        var layout = new Bytes().append(header());
+        visit(book.member(stem + ".rm"), (tag, body) -> {
+            if (tag >>> 24 != 5) layout.record(tag, new Bytes().append(bytes(body)));
+        });
+        require(JournalMarkdown.hash(layout.array()).equals(figure.sceneHash));
     }
 
     private static byte[] bytes(ByteBuffer buffer) {

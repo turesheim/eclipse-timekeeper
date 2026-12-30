@@ -375,6 +375,7 @@ class VaultRemarkableWorkerTest {
         VaultRemarkableHttpTest.LocalCloud.review = f.service;
         try {
             var url = "/api/v1/remarkable/reviews/" + f.note;
+            verifyDiagramReadAccess(f);
             var request = io.restassured.RestAssured.given().header("Authorization", "Bearer test-b");
             var response = request.get(url);
             assertEquals(200, response.statusCode());
@@ -572,6 +573,125 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
         assertEquals(1, f.run().accepted());
         assertEquals(3, f.run().unchanged());
+    }
+
+    private void verifyDiagramReadAccess(Fixture f) {
+        var entry = store.transaction(f.owner, () -> f.vault.put(new VaultPath("Preview.md"), null, true,
+                "---\nprivate: header\n---\n```mermaid\nflowchart TB\nA --> B\n```".getBytes(UTF_8)));
+        var url = "/api/v1/remarkable/diagrams/" + VaultCollection.id(entry);
+        var user = io.restassured.RestAssured.given().header("Authorization", "Bearer test-b");
+        assertEquals(428, user.get(url).statusCode());
+        assertEquals(412, io.restassured.RestAssured.given().header("Authorization", "Bearer test-b")
+                .header("If-Match", "\"old\"").get(url).statusCode());
+        var tag = f.vault.tag(entry);
+        assertEquals(404, io.restassured.RestAssured.given().header("Authorization", "Bearer test-a")
+                .header("If-Match", tag).get(url).statusCode());
+        var response = user.header("If-Match", tag).get(url);
+        assertEquals(200, response.statusCode());
+        assertEquals("no-store", response.header("Cache-Control"));
+        assertNotNull(response.header("ETag"));
+        var view = inputs.validate("RemarkableDiagrams", parse(response.asString()));
+        assertFalse(view.toString().contains("private"));
+        var diagram = view.path("figures").get(0);
+        assertTrue(diagram.path("diagram").asText().startsWith("iVBOR"));
+        assertFalse(diagram.has("ink"));
+        assertFalse(view.path("review").asBoolean());
+    }
+
+    private RemarkableDiagrams.Snapshot snapshot(String owner, UUID local) {
+        return store.transaction(owner, () -> {
+            var vault = new VaultCollection(store, limits);
+            return new RemarkableDiagrams(store, limits, KEY).snapshot(local, vault.tag(vault.get(local)));
+        });
+    }
+
+    @Test void inkStaysOnTheRightOccurrenceAfterSyncEditsAndPortableRestore(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var f = new Fixture(false);
+        var block = "```plantuml\r\n@startuml\r\nAlice -> Bob: Hei\r\n@enduml\r\n```";
+        var text = "\uFEFF---\r\nprivate: header\r\n---\r\n" + block + "\r\n\r\n# Later\r\n" + block;
+        var source = text.getBytes(UTF_8);
+        f.write(source);
+        assertEquals(3, f.run().accepted());
+        var initial = f.accepted(f.note);
+        var library = f.library();
+        var doc = initial.notebook().document();
+        var target = new Target(f.owner, f.current().account(), f.note, doc, UUID.randomUUID(),
+                library.root(), library.metadata(doc).revision());
+        var page = initial.figures().getLast().page();
+        var annotated = RemarkableNotebookTest.annotate(initial.notebook(), page);
+        notebook(library, target, annotated).orElseThrow().send(f.independent(target));
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(source, f.read());
+        assertTrue(f.accepted(f.note).previews().isEmpty());
+        var original = snapshot(f.owner, f.note);
+        var view = inputs.validate("RemarkableDiagrams", original.render().body());
+        var drawings = view.path("figures");
+        assertEquals(2, drawings.size());
+        assertFalse(drawings.get(0).has("ink"));
+        var last = drawings.get(1);
+        assertEquals(3, last.path("page").asInt());
+        assertTrue(last.path("ink").asText().startsWith("iVBOR"));
+        assertFalse(last.has("previous"));
+        assertFalse(view.toString().contains("private"));
+        assertFalse(view.toString().contains(doc.toString()));
+        f.select(true, false);
+        assertEquals(drawings, snapshot(f.owner, f.note).render().body().path("figures"));
+        var reader = new RemarkableDiagrams(store, limits, KEY);
+        assertEquals(412, assertThrows(ApiFailure.class, () -> store.transaction(f.owner, () -> {
+            reader.check(original);
+            return null;
+        })).status);
+        f.select(false, false);
+        String updated = text.substring(0, text.lastIndexOf("Hei")) + "Tog" + text.substring(text.lastIndexOf("Hei") + 3);
+        f.write(updated.getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        var changed = snapshot(f.owner, f.note).render().body();
+        assertTrue(changed.path("review").asBoolean());
+        var previous = changed.path("figures").get(1);
+        assertEquals(last.get("ink"), previous.get("ink"));
+        assertEquals(last.get("diagram"), previous.get("previous"));
+        assertNotEquals(previous.get("previous"), previous.get("diagram"));
+        assertFalse(previous.path("source").asText().contains("Hei"));
+        assertTrue(previous.path("previousSource").asText().contains("Hei"));
+
+        var recipient = UUID.randomUUID().toString();
+        var file = dir.resolve("vault.zip");
+        var vault = store.transaction(f.owner, () -> {
+            var metadata = new java.io.ByteArrayOutputStream();
+            var connection = store.currentConnection();
+            try (var json = MAPPER.createGenerator(metadata);
+                    var zip = new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(file))) {
+                json.writeStartObject();
+                VaultArchive.metadata(connection, f.owner, json);
+                json.writeEndObject();
+                VaultArchive.files(connection, f.owner, (name, content) -> {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                    content.writeTo(zip);
+                    zip.closeEntry();
+                });
+                RemarkableArchive.files(connection, f.owner, (name, bytes) -> {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                    zip.write(bytes);
+                    zip.closeEntry();
+                });
+            } catch (Exception failure) { throw new AssertionError(failure); }
+            return parse(metadata.toString(UTF_8)).path("vault");
+        });
+        store.transaction(recipient, () -> {
+            new VaultCollection(store, limits).initialize();
+            VaultArchive.prepare(vault, store);
+            VaultArchive.restore(file, vault, store);
+            return null;
+        });
+        var restored = snapshot(recipient, f.note).render().body();
+        assertTrue(restored.path("restored").asBoolean());
+        assertFalse(restored.path("review").asBoolean());
+        assertEquals(changed.path("figures"), restored.path("figures"));
+        assertTrue(store.transaction(recipient, () -> store.list(RemarkableWork.TYPE).isEmpty()));
     }
 
     @Test void portableArchiveRetainsConflictAndUnconfirmedBytesWithoutInstallingCloudAuthority() throws Exception {

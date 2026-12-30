@@ -424,9 +424,25 @@ and keep their original raster. The archive export includes these
 fields. Before accepting either side, rebind the exact Markdown and
 verify every mapped page. V6 pen records can be added or erased if
 every other scene record is byte-identical and the visible pen order
-can be rendered. An annotated graphic gets a PNG embed in the note.
-An unchanged image without visible pen strokes does not duplicate the
-table or diagram in Notes.
+can be rendered. Tables, linked images and older unversioned graphics
+keep the existing preview attachments. For a diagram with a recorded
+renderer profile, Notes reads the layers from the retained notebook.
+Synchronizing a pen edit leaves the Markdown and its attachments alone.
+
+The [diagram view](API-V1.md#view-diagram-annotations) draws the image
+and transparent ink with the same page transform and crop. It checks the
+original page, image, non-pen records, visibility and drawing order. If a
+new layout fails validation, the last valid layers stay together and the
+owner can compare the retained notebooks. A changed source needs stable
+surrounding text on both sides of the fence. Ambiguous occurrences are
+shown separately. A reordered diagram never inherits another page's ink.
+
+During portable restore a private index associates a note with the saved
+mapping. Multiple mappings for the same entry disable the lookup. Each
+read checks the recovered files, binds the map to the importing owner and
+validates the complete notebook outside the transaction. The index creates
+no credentials, selection or worker entries. The original recovery files
+remain unchanged for the next export.
 
 Inserting or removing prose above a graphic can shift its source range. Find the
 original start anchor in the new text and require every row to retain

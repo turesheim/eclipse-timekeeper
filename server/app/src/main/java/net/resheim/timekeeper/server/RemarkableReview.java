@@ -164,6 +164,14 @@ final class RemarkableReview {
                 var picture = attachment.apply(previous);
                 if (picture.isEmpty()) return;
                 graphic = picture.get().png();
+            } else if (figure.kind().diagram()) {
+                var remarkableBody = RemarkableSource.literalBody(note, source);
+                var old = RemarkableDiagram.Occurrences.of(body(base.source()));
+                var current = old.corresponding(figure, RemarkableDiagram.Occurrences.of(remarkableBody));
+                if (current == null) return;
+                var rendered = RemarkableDrawing.render(current, System.nanoTime() + java.time.Duration.ofSeconds(8).toNanos());
+                if (rendered == null) return;
+                graphic = rendered.png();
             } else {
                 var rendered = RemarkableDiagram.render(RemarkableSource.literalBody(note, source));
                 graphic = figure.match(rendered).png();

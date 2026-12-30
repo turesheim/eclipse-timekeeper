@@ -71,6 +71,18 @@ public class RemarkableResource {
         }), image -> tx(() -> reviews.picture(snapshot, image)));
     }
 
+    @GET @Path("/diagrams/{entryId}")
+    public Response diagrams(@PathParam("entryId") String id, @HeaderParam("If-Match") String match) {
+        ContractInputs.queries(uri.getQueryParameters());
+        var diagrams = new RemarkableDiagrams(store, limits, keys.value());
+        var snapshot = tx(() -> diagrams.snapshot(ContractInputs.pathId(id), match));
+        var result = snapshot.render();
+        return tx(() -> {
+            diagrams.check(snapshot);
+            return result;
+        }).response();
+    }
+
     @GET @Path("/reviews/{entryId}")
     public Response review(@PathParam("entryId") String id, @QueryParam("page") String page,
             @HeaderParam("If-Match") String match) {

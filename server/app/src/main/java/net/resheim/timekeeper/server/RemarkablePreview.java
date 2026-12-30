@@ -49,6 +49,7 @@ final class RemarkablePreview implements Visitor {
 
     private static final class Group {
         final List<Run<Graphic>> items = new ArrayList<>();
+        Graphic picture;
         Rectangle2D bounds;
         boolean declared, visible, anchored;
         Item parent;
@@ -76,15 +77,45 @@ final class RemarkablePreview implements Visitor {
         this.book = book;
     }
 
-    static List<Panel> render(RemarkableNotebook book, UUID page) throws IOException {
+    private static RemarkablePreview read(RemarkableNotebook book, UUID page) throws IOException {
         var preview = new RemarkablePreview(book);
+        var current = book.pages().stream().filter(p -> p.id().equals(page)).findFirst().orElseThrow(IOException::new);
+        for (var placed : current.placements()) preview.placements.put(placed.item(), placed);
+        visit(book.member(book.document() + "/" + page + ".rm"), preview);
+        return preview;
+    }
+
+    static List<Panel> render(RemarkableNotebook book, UUID page) throws IOException {
         try {
-            var current = book.pages().stream().filter(p -> p.id().equals(page)).findFirst().orElseThrow(IOException::new);
-            for (var placed : current.placements()) preview.placements.put(placed.item(), placed);
-            visit(book.member(book.document() + "/" + page + ".rm"), preview);
-            return preview.panels(page);
+            return read(book, page).panels(page);
         } catch (IOException | BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException failure) {
             throw new IOException("Cannot preview this reMarkable page");
+        }
+    }
+
+    record Layers(ByteBuffer image, ByteBuffer ink) {}
+    private enum Part { ALL, IMAGE, INK }
+
+    /** Both PNGs use the same crop, scale and origin. Only the verified generated layer can be separated. */
+    static Layers layers(RemarkableNotebook book, RemarkableIllustrations.Figure figure) throws IOException {
+        try {
+            RemarkableIllustrations.verifyPage(book, figure);
+            var preview = read(book, figure.page());
+            var layer = preview.groups.get(RemarkableNewNotebook.LAYER);
+            var root = preview.groups.get(ROOT);
+            require(preview.placements.isEmpty() && layer != null && layer.declared && layer.visible && !layer.anchored
+                    && ROOT.equals(layer.parent) && root != null && root.declared && root.visible && !root.anchored
+                    && layer.images == 1 && layer.picture != null);
+            for (var group : preview.groups.values()) require(group == layer || group.bounds == null);
+            var ordered = order(layer.items);
+            // An earlier pen mark might be hidden by the figure. Never bring it to the front.
+            require(ordered.stream().map(item -> item.value).filter(java.util.Objects::nonNull).findFirst()
+                    .orElseThrow(IOException::new) == layer.picture);
+            var image = preview.paint(layer, ordered, Part.IMAGE);
+            var ink = layer.strokes == 0 ? null : preview.paint(layer, ordered, Part.INK);
+            return new Layers(image, ink);
+        } catch (BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException failure) {
+            throw new IOException("Cannot separate this reMarkable page");
         }
     }
 
@@ -149,7 +180,7 @@ final class RemarkablePreview implements Visitor {
                     child.parent = parent;
                 }
                 case 5 -> graphic = stroke(group, value);
-                case 15 -> graphic = picture(group, placements.remove(key));
+                case 15 -> group.picture = graphic = picture(group, placements.remove(key));
                 default -> throw new IOException("Missing deletion length");
             }
         }
@@ -177,30 +208,37 @@ final class RemarkablePreview implements Visitor {
             key = entry.getKey();
             UUID author = key.author() == 0 ? SYSTEM_AUTHOR : authors.get(key.author());
             require(author != null && panels.size() < 64);
-            panels.add(new Panel(page, author, key.counter(), anchored, group.strokes, group.images, paint(group)));
+            panels.add(new Panel(page, author, key.counter(), anchored, group.strokes, group.images,
+                    paint(group, order(group.items), Part.ALL)));
         }
         return List.copyOf(panels);
     }
 
-    private ByteBuffer paint(Group group) throws IOException {
-        var ordered = order(group.items);
+    private ByteBuffer paint(Group group, List<Run<Graphic>> ordered, Part part) throws IOException {
         var area = group.bounds;
         double scale = Math.min(1, 1000 / Math.max(area.getWidth(), area.getHeight()));
         int width = (int) Math.ceil(area.getWidth() * scale) + 24;
         int height = (int) Math.ceil(area.getHeight() * scale) + 24;
         remainingOutput -= width * height;
         require(remainingOutput >= 0);
-        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(width, height,
+                part == Part.INK ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         var canvas = image.createGraphics();
         try {
-            canvas.setColor(Color.WHITE);
-            canvas.fillRect(0, 0, width, height);
+            if (part != Part.INK) {
+                canvas.setColor(Color.WHITE);
+                canvas.fillRect(0, 0, width, height);
+            }
             canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             canvas.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             canvas.translate(12, 12);
             canvas.scale(scale, scale);
             canvas.translate(-area.getX(), -area.getY());
-            for (var item : ordered) if (item.value != null) item.value.paint(canvas);
+            for (var item : ordered) {
+                if (item.value == null || part == Part.INK && item.value == group.picture
+                        || part == Part.IMAGE && item.value != group.picture) continue;
+                item.value.paint(canvas);
+            }
         } finally {
             canvas.dispose();
         }

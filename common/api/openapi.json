@@ -19706,6 +19706,79 @@
         }
       }
     },
+    "/remarkable/diagrams/{entryId}": {
+      "get": {
+        "operationId": "remarkableDiagrams",
+        "summary": "Read diagram previews and aligned tablet ink for one saved note",
+        "description": "Supply the current vault content ETag. No cloud access is needed. Ink overlays the previous PNG when present, otherwise the diagram PNG. A previous source without a current source is an unmatched historical occurrence. Lines count from one in the visible body. Pages count from one in the retained notebook.",
+        "x-required-permission": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OwnerBinding"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded previews of the authenticated owner's note.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemarkableDiagrams"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "412": {
+            "$ref": "#/components/responses/412"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "428": {
+            "$ref": "#/components/responses/428"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/remarkable/reviews/{entryId}": {
       "get": {
         "operationId": "remarkableReview",
@@ -39991,6 +40064,112 @@
           "pages",
           "unavailable",
           "panels"
+        ],
+        "additionalProperties": false
+      },
+      "RemarkableDiagrams": {
+        "type": "object",
+        "properties": {
+          "review": {
+            "type": "boolean"
+          },
+          "restored": {
+            "type": "boolean"
+          },
+          "limited": {
+            "type": "boolean"
+          },
+          "figures": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "enum": [
+                    "mermaid",
+                    "plantuml"
+                  ]
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8193
+                },
+                "page": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 9
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 256000
+                },
+                "previousSource": {
+                  "type": "string",
+                  "maxLength": 256000
+                },
+                "diagram": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "contentMediaType": "image/png",
+                  "maxLength": 1398104
+                },
+                "previous": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "contentMediaType": "image/png",
+                  "maxLength": 1398104
+                },
+                "ink": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "contentMediaType": "image/png",
+                  "maxLength": 1398104
+                },
+                "retained": {
+                  "type": "boolean"
+                },
+                "unavailable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "language"
+              ],
+              "anyOf": [
+                {
+                  "required": [
+                    "source",
+                    "line"
+                  ]
+                },
+                {
+                  "required": [
+                    "previousSource",
+                    "page"
+                  ]
+                }
+              ],
+              "dependentRequired": {
+                "previous": [
+                  "page",
+                  "previousSource"
+                ],
+                "ink": [
+                  "page"
+                ]
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "review",
+          "restored",
+          "limited",
+          "figures"
         ],
         "additionalProperties": false
       },
