@@ -56,6 +56,24 @@ class ChangesTest(unittest.TestCase):
         event = {"pull_request": {"base": {"sha": "abc"}, "labels": [{"name": "ci:full"}]}}
         self.assertTrue(self.select(paths, event)["full"])
 
+    def test_remarkable_rig_does_not_expand_product_selection(self):
+        rig = ['scripts/remarkable/WorkerProbe.java', 'scripts/remarkable/check_panel.mjs',
+               'scripts/remarkable/provision_rig.py', 'scripts/tests/test_remarkable_cloud_rig.py']
+        endpoint = 'server/app/src/main/java/net/RemarkableText.java'
+        for name, event, ref in (('pull_request', None, 'refs/pull/1/merge'),
+                                 ('push', {'before': 'abc'}, 'refs/heads/main')):
+            self.assertFalse(self.select(rig, event, name, ref)['code'])
+            self.assertTrue(self.select(rig + ['docs/user/REMARKABLE.md'], event, name, ref)['site'])
+            selected = self.select(rig + [endpoint], event, name, ref)
+            self.assertTrue(selected['server_tests'] and selected['api'])
+            self.assertEqual(selected['browser_specs'], ['remarkable.spec.js'])
+            for other in ('server/app/src/main/java/net/VaultRemarkableStore.java',
+                          'scripts/remarkable/requirements.txt', 'scripts/remarkable-release.py',
+                          'scripts/ci_result.py', 'pom.xml'):
+                self.assertEqual(self.select(rig + [other], event, name, ref),
+                                 self.select([other], event, name, ref), other)
+        self.assertTrue(ci.jobs_for_paths(rig, override=True)['full'])
+
     def select(self, paths, event=None, name='pull_request', ref='refs/pull/1/merge'):
         event = event or {'pull_request': {'base': {'sha': 'abc'}}}
         with patch.object(ci.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, ('\0'.join(paths)+'\0').encode(), b'')):

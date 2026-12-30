@@ -101,6 +101,39 @@ class GitStateTest(RepositoryTest):
         self.assertIn("server-http", checks)
         self.assertIn("calendar.spec.js", checks["browser-1/1"])
 
+    def test_rig_uses_tooling_and_keeps_product_checks_when_mixed(self):
+        rig = ["scripts/remarkable/FigureProbe.java", "scripts/tests/test_remarkable_cloud_rig.py"]
+        self.assertEqual(quality.select_checks(rig), ["quick", "tooling"])
+        checks, _ = quality.pre_pr_commands(self.root, rig)
+        self.assertEqual(list(checks), ["tooling"])
+        checks, _ = quality.pre_pr_commands(self.root, rig + ["server/app/src/main/java/net/RemarkableMarkup.java"])
+        self.assertIn("server", checks)
+        self.assertIn("server-http", checks)
+        self.assertIn("remarkable.spec.js", checks["browser-1/1"])
+
+    def test_server_timeout_only_applies_to_verification_and_a_timeout_is_not_reused(self):
+        self.write("server/app/pom.xml", "<project/>")
+        commands = quality.commands(self.root)
+        limits = {}
+        run = subprocess.run
+
+        def execute(command, **options):
+            for group in ("contract", "server"):
+                if command == commands[group]:
+                    limits[group] = options["timeout"]
+                    if group == "server":
+                        raise subprocess.TimeoutExpired(command, options["timeout"])
+                    return subprocess.CompletedProcess(command, 0)
+            return run(command, **options)
+
+        with patch.object(quality, "ROOT", self.root), patch.object(subprocess, "run", side_effect=execute), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(quality.main(["--affected", "--server-timeout", "7200"]), 1)
+            self.assertEqual(limits, {"contract": 1800, "server": 7200})
+            self.assertFalse(quality.reusable_checks(self.root))
+            with self.assertRaises(SystemExit):
+                quality.main(["--server-timeout", "0"])
+
     def test_affected_results_survive_commit_but_not_source_command_or_environment_changes(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
         self.write("server/web/tests/example.py", "pass\n")

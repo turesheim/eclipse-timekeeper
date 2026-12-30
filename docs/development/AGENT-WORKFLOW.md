@@ -136,6 +136,13 @@ selected acceptance checks and runs them against that commit. Use
 `--pre-pr --ci-full` to bypass reuse and request full coverage. GitHub Actions
 always runs its selected jobs independently.
 
+On a host where the server build takes longer than 30 minutes, use
+`python3 scripts/quality.py --affected --server-timeout 7200` to allow up to
+two hours for Maven verification. Keep the same tool environment for
+`--pre-pr` so it can reuse the completed checks. The option also applies
+when preflight runs server verification itself. Other checks keep their
+usual limits. Failed or timed-out runs cannot be reused.
+
 Preflight runs packaging/tooling tests and the selected API, server, web
 and acceptance suites. It sequences the browser shards locally and runs
 desktop tests for the host OS when the matrix is selected. The packaged

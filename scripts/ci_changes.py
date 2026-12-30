@@ -20,14 +20,17 @@ def agent_tooling(path):
     }
 
 
-# The publication-tooling job always runs the selector's regression tests.
-# Workflow files and other CI tooling still participate in product selection.
-CI_SELECTOR_PATHS = {"scripts/ci_changes.py", "scripts/tests/test_ci_changes.py"}
+def test_tooling(path):
+    # Publication-tooling always runs both sets of tests. The disposable
+    # reMarkable probes run against a package and never ship in it.
+    return (path in {"scripts/ci_changes.py", "scripts/tests/test_ci_changes.py",
+                     "scripts/tests/test_remarkable_cloud_rig.py"}
+            or path.startswith("scripts/remarkable/") and path.endswith((".py", ".mjs", ".java", ".sh")))
 
 
 def product_paths(paths):
     return [p for p in paths
-            if p not in CI_SELECTOR_PATHS and not documentation(p) and not agent_tooling(p)]
+            if not test_tooling(p) and not documentation(p) and not agent_tooling(p)]
 
 
 def validation_jobs(paths):
