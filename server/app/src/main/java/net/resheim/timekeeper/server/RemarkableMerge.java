@@ -49,13 +49,16 @@ final class RemarkableMerge {
                 // Remote pen edits may add the first typed text. Never turn an empty page into a local deletion.
                 merged = RemarkableText.read(remote).initialSource(note).orElse(new byte[0]);
             } else {
+                // A new fence can hide a mapped link and change its display before text readback can check it.
+                if (!RemarkableImages.preservesReferences(note, copy, ours)) return review(Issue.LAYOUT);
                 var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote,
                         operation, copy.figures());
                 if (result.issue != Issue.NONE) return result;
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
             }
-            if (!copy.inkOnly() && !RemarkableImages.preservesReferences(note, copy, merged)) return review(Issue.LAYOUT);
+            if (!copy.inkOnly() && merged != ours && !RemarkableImages.preservesReferences(note, copy, merged))
+                return review(Issue.LAYOUT);
             RemarkableIllustrations.Refresh graphics = null;
             if (!copy.figures().isEmpty() || !attachments.isEmpty()) {
                 graphics = RemarkableIllustrations.refresh(note, copy, change == null ? remote : change, merged, attachments);

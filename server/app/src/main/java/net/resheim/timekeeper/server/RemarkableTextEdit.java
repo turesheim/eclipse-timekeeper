@@ -32,6 +32,7 @@ final class RemarkableTextEdit {
 
     static final int MAX_SOURCE_BYTES = 4 * 1024 * 1024;
     private final List<Edit> edits = new ArrayList<>();
+    private final Map<Anchor, Integer> styles = new LinkedHashMap<>();
     private int applied;
     private int nextCounter = 1;
     private int author;
@@ -69,22 +70,50 @@ final class RemarkableTextEdit {
         if (changed == null) return Optional.empty();
         try {
             require(operation != null);
+            var originalBlocks = previous.formatting(note, before);
+            var updatedBlocks = originalBlocks.isEmpty() ? List.<RemarkableMarkup.Block>of() : RemarkableMarkup.project(body);
+            var shown = updatedBlocks.isEmpty() ? after : updatedBlocks.stream().map(RemarkableMarkup.Block::text).toList();
             var anchors = new ArrayList<Anchor>();
             var patch = new RemarkableTextEdit();
             for (int i = 0; i < before.size(); i++) {
                 var prior = before.get(i);
+                String visible = originalBlocks.isEmpty() ? prior.text() : originalBlocks.get(i).text();
                 if (added < 0 && i == at) {
-                    patch.remove(prior.text());
+                    patch.remove(visible);
                     continue;
                 }
                 anchors.add(prior.anchor());
-                if (prior.anchor().page().equals(changed)) patch.line(prior.text(), added == 0 ? after.get(i) : prior.text());
+                if (prior.anchor().page().equals(changed)) patch.line(visible, added == 0 ? shown.get(i) : visible);
                 if (grows && i + 1 == at) {
-                    String lead = append && prior.text().isEmpty() ? after.get(i) : "";
-                    patch.insert(lead, after.subList(at, at + added), changed, operation, anchors);
+                    String lead = append && prior.text().isEmpty() ? shown.get(i) : "";
+                    patch.insert(lead, shown.subList(at, at + added), changed, operation, anchors);
                 }
             }
             var target = RemarkableSource.bind(note, revised, anchors);
+            if (!originalBlocks.isEmpty()) {
+                var priorById = new HashMap<Anchor, RemarkableMarkup.Block>();
+                for (int i = 0; i < before.size(); i++) priorById.put(before.get(i).anchor(), originalBlocks.get(i));
+                for (int i = 0; i < anchors.size(); i++) {
+                    var key = anchors.get(i);
+                    var prior = priorById.get(key);
+                    var block = updatedBlocks.get(i);
+                    if (prior != null && prior.original().equals(block.original())) continue;
+                    int old = prior == null ? RemarkableMarkup.PLAIN : prior.style();
+                    if (old != block.style()) {
+                        require(changed.equals(key.page()) && previous.style(key) == old);
+                        patch.styles.put(key, block.style());
+                    }
+                    // Never silently strip or move an inline style. Edits within its existing run preserve the switches.
+                    var formats = block.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
+                    var saved = prior == null ? List.of()
+                            : prior.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
+                    require(formats.equals(saved));
+                }
+                if (patch.styles.isEmpty() && patch.edits.isEmpty()) {
+                    require(previous.bind(note, revised).equals(target));
+                    return Optional.empty();
+                }
+            }
             var scene = book.member(book.document() + "/" + changed + ".rm");
             var result = book.replacePage(changed, patch.apply(scene, operation));
             // Every surviving newline ID must still start the same paragraph, including repeated and empty lines.
@@ -192,12 +221,24 @@ final class RemarkableTextEdit {
         });
         require(!authors.isEmpty() && !authors.containsValue(operation) && !SYSTEM_AUTHOR.equals(operation));
         for (author = 1; authors.containsKey(author); author++) { /* Allocate only a new author slot. */ }
-        boolean insert = edits.stream().anyMatch(edit -> !edit.inserted.isEmpty());
+        boolean insert = !styles.isEmpty() || edits.stream().anyMatch(edit -> !edit.inserted.isEmpty());
         require(!insert || author <= 255);
+        var attributes = new LinkedHashMap<Item, Integer>();
+        if (!styles.isEmpty()) {
+            var indices = new HashMap<UUID, Integer>();
+            indices.put(SYSTEM_AUTHOR, 0);
+            indices.put(operation, author);
+            authors.forEach((index, uuid) -> indices.put(uuid, index));
+            for (var entry : styles.entrySet()) {
+                var key = entry.getKey();
+                require(indices.containsKey(key.author()));
+                attributes.put(new Item(indices.get(key.author()), key.counter()), entry.getValue());
+            }
+        }
         var out = new Bytes().append(header());
         visit(scene, (tag, body) -> {
             byte[] payload = switch (tag) {
-                case 0x07010100 -> root(body);
+                case 0x07010100 -> root(body, attributes);
                 case 0x09010100 -> insert ? register(body, operation) : bytes(body);
                 case 0x0a010000 -> statistics(body);
                 // Copy the complete raw payload of known non-text blocks, including opaque suffixes.
@@ -227,7 +268,7 @@ final class RemarkableTextEdit {
         return result;
     }
 
-    private byte[] root(ByteBuffer body) throws IOException {
+    private byte[] root(ByteBuffer body, Map<Item, Integer> attributes) throws IOException {
         require(id(body, 0x1f).equals(END));
         var content = nested(body, 0x2c);
         var items = nested(content, 0x1c);
@@ -265,8 +306,10 @@ final class RemarkableTextEdit {
                 output.block(0x0c, parts.get(i).encoded(left, right));
             }
         }
-        // Splice only the run list. Never serialize paragraph styles, bounds or extension bytes.
-        var updated = new Bytes().block(0x1c, new Bytes().block(0x1c, output)).append(bytes(content));
+        // Preserve the complete style wrapper on ordinary edits, and always preserve bounds and opaque tails.
+        var updated = new Bytes().block(0x1c, new Bytes().block(0x1c, output));
+        if (!attributes.isEmpty()) updated.block(0x2c, RemarkableStyles.update(nested(content, 0x2c), author, attributes));
+        updated.append(bytes(content));
         return new Bytes().octet(0x1f).id(END).block(0x2c, updated).append(bytes(body)).array();
     }
 
@@ -306,17 +349,20 @@ final class RemarkableTextEdit {
         return new Item(run.first.author(), run.first.counter() + offset);
     }
 
-    record Piece(Item first, String text, int deleted) {
+    record Piece(Item first, String text, int deleted, int format) {
+        Piece(Item first, String text, int deleted) { this(first, text, deleted, 0); }
+        static Piece format(Item first, int code) { return new Piece(first, "", 0, code); }
         @Override public String toString() { return "Piece[]"; }
         Item last() {
-            int size = deleted > 0 ? deleted : text.codePointCount(0, text.length());
+            int size = format != 0 ? 1 : deleted > 0 ? deleted : text.codePointCount(0, text.length());
             return new Item(first.author(), first.counter() + size - 1);
         }
 
         Bytes encoded(Item left, Item right) {
             var item = new Bytes().octet(0x2f).id(first).octet(0x3f).id(left).octet(0x4f).id(right)
                     .octet(0x54).integer(deleted);
-            if (deleted == 0) {
+            if (format != 0) item.block(0x6c, new Bytes().count(0).octet(1).octet(0x24).integer(format));
+            else if (deleted == 0) {
                 byte[] value = text.getBytes(UTF_8);
                 item.block(0x6c, new Bytes().count(value.length).octet(1).append(value));
             }

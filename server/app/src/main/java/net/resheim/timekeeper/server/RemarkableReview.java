@@ -47,6 +47,13 @@ final class RemarkableReview {
         incoming = applyRemote();
     }
 
+    /** Restore mapped text for comparison independently of whether the layout permits a text-only resolution. */
+    private byte[] mappedText(RemarkableText text) throws IOException {
+        var original = base.typed(base.source());
+        var prior = RemarkableText.read(base.notebook());
+        return text.patch(note, original, base.baseline(), prior).orElse(original);
+    }
+
     /** Use the current note as the source of untouched bytes, including its private header. */
     private byte[] applyRemote() {
         // Choosing text cannot safely reattach a changed or missing graphic. Keep both originals available.
@@ -56,7 +63,9 @@ final class RemarkableReview {
             var anchors = base.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList();
             var map = RemarkableSource.bind(note, local, anchors);
             var text = RemarkableText.read(remote);
-            var result = text.patch(note, local, map).orElse(local);
+            var incoming = mappedText(text);
+            var restored = RemarkableSource.project(note, incoming, text.bind(note, incoming));
+            var result = RemarkableSource.patch(note, local, map, restored).orElse(local);
             text.bind(note, result);
             if (!RemarkableImages.references(note, base.source()).equals(RemarkableImages.references(note, result))) return null;
             return result;
@@ -169,7 +178,17 @@ final class RemarkableReview {
     private String cloudBody() {
         if (incoming != null) return body(incoming);
         try {
-            return RemarkableText.read(remote).initialSource(note).map(this::body).orElse(null);
+            var text = RemarkableText.read(remote);
+            if (base.baseline() != null) {
+                try {
+                    var mapped = mappedText(text);
+                    text.bind(note, mapped);
+                    return body(mapped);
+                } catch (Conflict | IOException changed) {
+                    // Where the map is ambiguous, show the actual visible text without inferring any delimiters.
+                }
+            }
+            return text.initialSource(note).map(this::body).orElse(null);
         } catch (IOException | Conflict unsupported) {
             return null;
         }

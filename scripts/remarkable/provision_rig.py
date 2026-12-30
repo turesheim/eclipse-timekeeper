@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 IMAGES = f'https://codeload.github.com/ricklupton/rmscene/zip/{IMAGE_REVISION}'
 SAMPLES = (
     'figures.rmdoc', 'source.md', 'mapping.json', 'table.png', 'flowchart.png',
+    'checklist.rmdoc', 'checklist.md', 'checked.rmdoc', 'checked.md',
     'first-edit.rmdoc', 'first-edit.md', 'second-edit.rmdoc', 'second-edit.md',
     'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json', 'removed.rmdoc',
     'mixed/original.rmdoc', 'mixed/original.md', 'mixed/first-edit.rmdoc', 'mixed/first-edit.md',
@@ -47,7 +48,7 @@ def save_exports(generated, destination, digest):
         checksums.append(f'{sha256(data).hexdigest()}  {name}\n')
     with (destination / 'SHA256SUMS').open('x', encoding='ascii') as out:
         out.writelines(checksums)
-    print('PASS retained both synthetic notebooks, checked edits and expected Markdown')
+    print('PASS retained three synthetic notebooks, checked edits and expected Markdown')
 
 
 def probe(command, failure, expected=None):

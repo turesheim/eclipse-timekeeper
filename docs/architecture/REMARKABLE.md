@@ -337,10 +337,33 @@ archive together. Rendering is bounded to 16 graphic pages, 32 panels,
 5 MB per PNG and 16 MB of PNGs per document. The existing asset and
 vault quotas also apply. The worker never loads Markdown URLs.
 
+### Markdown in Dagsverk notebooks
+
+New publications render a bounded Markdown projection. Each source line
+keeps its own native newline ID. CommonMark block and inline spans separate
+ordinary paragraphs and list items from code and quoted examples. ATX
+headings, subheadings, bullets, nested bullets and checkboxes use native
+paragraph properties. The first is keyed by the nil item. Each later
+property belongs to its preceding LF. Inline weight and slant changes
+take their own scalar IDs, including the reset after each span. Highlighted
+words use bold. HTTP links show their address. Local picture links become
+captions on the text page.
+
+Binding first accepts a byte-preserving literal projection for older and
+imported notebooks. Otherwise the rendered text and mapped paragraph
+styles must match the private source. A tablet checkmark changes the
+single character in the existing Markdown marker. A word replacement
+inside one mapped span keeps delimiters intact. Link targets and picture
+references are protected. A change crossing a delimiter, moving an
+unrecognized property or losing an anchor requires review. Retained
+native formatting records remain in the scene. A local checklist update
+advances the modified property timestamps without replacing unrelated
+properties or image members.
+
 ### Proposed native graphic pages
 
 The [offline graphic check](../development/REMARKABLE-RIG.md#inspect-proposed-table-and-flowchart-pages)
-keeps the literal, editable body on the first page. Each supported block
+keeps editable text and diagram source on the first page. Each supported block
 gets an additional native image page in source order. Placing annotations
 on a separate page avoids guessing how long text will reflow around them.
 Source ranges use the original UTF-8 bytes and line anchors. Repeated

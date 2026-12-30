@@ -29,6 +29,7 @@ public final class FigureProbe {
                     RemarkableReview.bytes(panel.png()), CREATE_NEW);
         }
 
+        checklist(directory);
         String title = "Field notes";
         record Edit(String stem, String title) {}
         for (var edit : java.util.List.of(new Edit("first-edit", "Field plans"), new Edit("second-edit", "Field tests"))) {
@@ -56,5 +57,33 @@ public final class FigureProbe {
                 || !removed.graphics().proposal().figures().equals(proposal.figures()))
             throw new IllegalStateException("Paragraph removal lost the original mapping");
         Files.write(directory.resolve("removed.rmdoc"), RemarkableReview.bytes(removed.cloudEdit().original()), CREATE_NEW);
+    }
+
+    private static void checklist(Path directory) throws Exception {
+        var note = new RemarkableSource.Identity("fixture", UUID.randomUUID(), UUID.randomUUID());
+        String markdown = "\ufeff---\r\nprivate: Test\r\n---\r\n# Fieldwork 🐦\r\n## Departure\r\n"
+                + "* [ ] Pack the **blue** bag\r\n* [x] Ask _Ada_ about ==weather==\r\n"
+                + "* Compare [field notes](https\\://example.org/guide)\r\n"
+                + "* [ ] Check distances ![[Plan/table.png|200]]\r\n\r\n![Route](flowchart.png)";
+        var source = markdown.getBytes(UTF_8);
+        var links = RemarkableImages.references(note, source);
+        var pictures = new java.util.ArrayList<RemarkableImages.Picture>();
+        for (var link : links) {
+            var bytes = Files.readAllBytes(directory.resolve(link.wiki() ? "table.png" : "flowchart.png"));
+            var resource = new RemarkableImages.Dependency(UUID.randomUUID(), JournalMarkdown.hash(bytes), link);
+            pictures.add(new RemarkableImages.Picture(resource, bytes));
+        }
+        var proposal = RemarkableIllustrations.create(note, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Fieldwork checklist", 1000, source, pictures);
+        var book = proposal.notebook();
+        var copy = RemarkableCopy.prepare(note, source, book, RemarkablePanels.EMPTY, proposal.figures()).open();
+        var checked = markdown.replace("[ ] Pack", "[x] Pack").getBytes(UTF_8);
+        var result = RemarkableMerge.compare(note, copy, checked, book, UUID.randomUUID(), RemarkablePanels.EMPTY);
+        if (result.issue() != RemarkableMerge.Issue.NONE || result.cloudEdit() == null || result.graphics().changed())
+            throw new IllegalStateException("A checkmark changed a picture");
+        Files.write(directory.resolve("checklist.md"), source, CREATE_NEW);
+        Files.write(directory.resolve("checklist.rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
+        Files.write(directory.resolve("checked.md"), checked, CREATE_NEW);
+        Files.write(directory.resolve("checked.rmdoc"), RemarkableReview.bytes(result.cloudEdit().original()), CREATE_NEW);
     }
 }

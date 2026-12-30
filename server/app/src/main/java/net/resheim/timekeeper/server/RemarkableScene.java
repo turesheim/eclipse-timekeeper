@@ -187,6 +187,10 @@ final class RemarkableScene {
 
     static Item id(ByteBuffer data, int tag) throws IOException {
         require(data.get() == tag);
+        return id(data);
+    }
+
+    static Item id(ByteBuffer data) throws IOException {
         return new Item(Byte.toUnsignedInt(data.get()), unsigned(data));
     }
 
