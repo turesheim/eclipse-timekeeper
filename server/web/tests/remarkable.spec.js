@@ -104,8 +104,11 @@ for (const [language,width,height,label] of [
     expect(await reply.json()).toMatchObject({available:true,paired:false,automaticWrites:false});
     const code = card.getByLabel(label,{exact:true});
     await expect(code).toHaveAttribute('type','password');
+    await expect(code).toHaveAccessibleName(label);
+    await expect(code).toHaveAttribute('autocomplete','one-time-code');
     await expect(code).toBeVisible();
     await expect(card.locator('button[type=submit]')).toBeVisible();
+    await expect(card).not.toContainText('browser-chrome');
   });
 }
 
@@ -119,7 +122,6 @@ test('keyboard pairing, rejected code, read-only listing and local disconnect', 
   const start = card.getByRole('link', {name:'Get a one-time code'});
   await expect(start).toHaveAttribute('href','https://my.remarkable.com/device/desktop/connect');
   await expect(start).toHaveAttribute('rel','noopener noreferrer');
-  await expect(card).toContainText('browser-chrome');
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   await captureScreenshot(page,{path:'test-results/remarkable-pair.png',fullPage:true});
   await input.fill('badcode1');

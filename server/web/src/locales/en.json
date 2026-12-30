@@ -1657,7 +1657,6 @@
   "remarkable.connect": "Pair your account",
   "remarkable.instructions": "Sign in at reMarkable with the account shown on your paper tablet and get an eight-character code. Never enter your reMarkable password here.",
   "remarkable.pair_unavailable": "Pairing failed. Check the account on your tablet under Settings → General → Account. Use that account at reMarkable and get a fresh code before trying again.",
-  "remarkable.identity": "The pairing request uses the Chrome browser client type (browser-chrome). You don’t need the desktop app.",
   "remarkable.get_code": "Get a one-time code",
   "remarkable.code": "One-time code",
   "remarkable.pair": "Pair account",
