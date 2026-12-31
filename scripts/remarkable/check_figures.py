@@ -357,7 +357,9 @@ def check_mixed_page(archive, word):
 
 def check_mixed(classes, scratch, images, output):
     # Give each set its own document and page. Never reuse the persistent rig's notebook identity.
+    import inline_fixture
     directory = fixture(scratch, images.resolve(), fresh=True)
+    (directory / 'inline.md').write_bytes(inline_fixture.TEXT)
     output.mkdir(mode=0o700)
     subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                     'net.resheim.timekeeper.server.MixedFixture', directory, output], timeout=60, check=True)
@@ -370,6 +372,9 @@ def check_mixed(classes, scratch, images, output):
     check_mixed_edits(classes, exports[0])
     check_ink(classes, directory)
     print('PASS mixed notebook, native heading, checkbox, emphasis, two prose edits, ink and placed images')
+    inline = inline_fixture.build(directory, output.parent)
+    check_mixed_edits(classes, inline)
+    print('PASS one scrolling text page, four separate anchored pictures, one pen mark and two held text proposals')
 
 
 def main():

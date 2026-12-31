@@ -25,6 +25,7 @@ SAMPLES = (
     'checklist.rmdoc', 'checklist.md', 'checked.rmdoc', 'checked.md',
     'trail.rmdoc', 'trail.md',
     'diagrams.rmdoc', 'diagrams-marked.rmdoc', 'diagrams.md',
+    'inline.rmdoc', 'inline.md',
     'first-edit.rmdoc', 'first-edit.md', 'second-edit.rmdoc', 'second-edit.md',
     'inserted.rmdoc', 'inserted.md', 'inserted-mapping.json', 'removed.rmdoc',
     'mixed/original.rmdoc', 'mixed/original.md', 'mixed/first-edit.rmdoc', 'mixed/first-edit.md',
@@ -51,7 +52,7 @@ def save_exports(generated, destination, digest):
         checksums.append(f'{sha256(data).hexdigest()}  {name}\n')
     with (destination / 'SHA256SUMS').open('x', encoding='ascii') as out:
         out.writelines(checksums)
-    print('PASS retained five synthetic notebooks, checked edits and expected Markdown')
+    print('PASS retained six synthetic notebooks, checked edits and expected Markdown')
 
 
 def probe(command, failure, expected=None):
@@ -209,6 +210,8 @@ def main():
             extra.extend(['--upgrade-from', args.upgrade_from.resolve()])
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve(), '--browser', args.browser or 'chromium'])
+            if args.exports:
+                extra.extend(['--inline-fixture', work / 'figures' / 'inline.rmdoc'])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
         if args.exports:
             save_exports(work / 'figures', args.exports, digest)

@@ -269,11 +269,28 @@ python3.13 -B scripts/remarkable/provision_rig.py \
   --offline /path/to/downloads --exports /path/to/exports
 ```
 
-Each run assigns fresh notebook and page IDs. The set contains five
-notebooks in thirteen native archives, their Markdown, two server previews, two
+Each run assigns fresh notebook and page IDs. The set contains six
+notebooks in fourteen native archives, their Markdown, two server previews, two
 private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
 on a disposable tablet. Keep the other versions for local comparisons.
+
+**Fjord guide** combines the packaged text writer and an independent
+fixture builder. On a single scrolling page, four groups attach to
+separate paragraph IDs. They contain a table, a Mermaid flowchart,
+a PlantUML sequence and a PNG colour key. Only the flowchart carries
+ink. The reader checks their order, anchors and image bytes after
+reopening. Both offline text proposals must trigger layout review.
+This construction is confined to the kit. The vertical spacing is
+experimental and needs a tablet check after reflow.
+
+When `--exports` and `--evidence` run together, a peer puts **Fjord guide**
+in a newly selected **Landing** folder in the disposable cloud. Desktop
+opens the received note and loads four owned PNG previews below the
+text. The test compares the Markdown and asset digests, checks that the
+unrelated diagram review stays open and checks for a duplicate upload.
+The Desktop screenshots show the imported previews. Only a tablet can
+verify placement relative to the text after editing.
 
 **Coast route** has two pairs of identical diagrams. The independent
 reader checks the separate image identities, both pairs of PNGs, the

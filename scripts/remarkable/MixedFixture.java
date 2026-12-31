@@ -43,6 +43,13 @@ final class MixedFixture {
             save(output, i == 1 ? "first-edit" : "second-edit", edited, book);
             source = edited;
         }
+
+        // The independent reader adds text-anchored groups to this disposable page only.
+        var guide = new RemarkableSource.Identity("fixture", UUID.randomUUID(), UUID.randomUUID());
+        byte[] captions = Files.readAllBytes(input.resolve("inline.md"));
+        var plain = RemarkableNewNotebook.create(guide, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "Fjord guide", 1000, captions, true);
+        Files.write(input.resolve("captions.rmdoc"), RemarkableReview.bytes(plain.original()), CREATE_NEW);
     }
 
     private static void save(Path output, String stem, byte[] markdown, RemarkableNotebook book) throws Exception {

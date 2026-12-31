@@ -292,6 +292,29 @@ def exercise():
                 desktop(role='recovered', restoredDiagrams=True)
                 call(path=API + '/selection', role='recovered', status=409)
             worker('diagrams-held')
+            if Path('/desktop-fixture/inline.rmdoc').is_file():
+                with server():
+                    receive_guide()
+                worker('inline-received')
+
+    def receive_guide():
+        from account_rig import request
+        # Publish a selected folder without resolving the unrelated Coast route review.
+        folder, _ = request(tokens['member'], 'POST', '/api/v1/notes/folders', dict(path='Landing'), status=201)
+        rules, tag = call(path=selection, role='member')
+        call('PUT', selection, tag=tag, role='member', body=dict(included=rules['included'] + [json.loads(folder)['id']],
+                                                               excluded=rules['excluded'], paused=False, automatic=True))
+        deadline = time.monotonic() + 60
+        while True:
+            status, _ = call(path=API + '/sync', role='member')
+            # Changing scope clears lastSuccess. Coast route still needs review after the folder is sent.
+            if (status['phase'] == 'ATTENTION' and status['review'] == 1 and not status['queued']
+                    and not status['blocked'] and status['automaticWrites']):
+                break
+            require(time.monotonic() < deadline, 'Did not publish the selected Landing folder')
+            time.sleep(1)
+        worker('inline-send')
+        desktop(role='member', inline=True)
 
     def review_layout():
         nonlocal preserved
@@ -644,6 +667,9 @@ def main():
             samples = ['note.md', 'panel.png']
             if not args.upgrade_from:
                 samples.append('diagram-added.records')
+                if (args.desktop_fixture / 'inline.rmdoc').is_file():
+                    samples.append('inline.rmdoc')
+                    captures.extend(['inline-text.png', 'inline-panels.png'])
             if args.instance_restore:
                 samples.extend(['original.rm', 'pen-added.rm', 'pen-moved.rm', 'pen-erased.rm'])
             for name in samples:

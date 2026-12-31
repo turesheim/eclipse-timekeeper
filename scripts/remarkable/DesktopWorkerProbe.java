@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -155,6 +156,8 @@ public final class DesktopWorkerProbe {
     private static final Path TRIP_LIBRARY = Path.of("/tmp/trip-library.json");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
     private static final Path DIAGRAM_LIBRARY = Path.of("/tmp/diagram-library.json");
+    private static final Path INLINE_FOLDER = Path.of("/tmp/inline-folder.json");
+    private static final Path INLINE_LIBRARY = Path.of("/tmp/inline-library.json");
 
     private static void rememberLibrary(RemarkableLibrary cloud, String folder, Path destination) throws IOException {
         var snapshot = JsonValues.object().put("generation", cloud.root().generation()).put("folder", folder);
@@ -213,7 +216,47 @@ public final class DesktopWorkerProbe {
         } else {
             for (int i = 1; i < 5; i++)
                 check(book.pages().get(i).strokeRecords() == (i % 2 == 0 ? 1 : 0), "Changed diagram annotations");
+            rememberLibrary(cloud, cloud.metadata(doc).parent(), INLINE_FOLDER);
             System.out.println("PASS diagram review kept both annotated copies and the original source in the cloud");
+        }
+    }
+
+    private static void inlineGuide(RemarkableLibrary cloud, boolean send) throws Exception {
+        var original = RemarkableNotebook.read(Path.of("/desktop-fixture/inline.rmdoc"));
+        var doc = original.document();
+        var metadata = doc + ".metadata";
+        if (send) {
+            var folder = onlyNewNotebook(cloud, INLINE_FOLDER, 1);
+            check("Landing".equals(cloud.metadata(folder).name()), "Unexpected destination folder");
+            rememberLibrary(cloud, folder.toString(), INLINE_LIBRARY);
+            var files = new LinkedHashMap<String, byte[]>();
+            for (var name : original.memberNames()) files.put(name, RemarkableReview.bytes(original.member(name)));
+            var header = (com.fasterxml.jackson.databind.node.ObjectNode) JsonValues.MAPPER.readTree(files.get(metadata));
+            header.put("parent", folder.toString());
+            files.put(metadata, JsonValues.MAPPER.writeValueAsBytes(header));
+            var book = RemarkableNotebook.assemble(files);
+            var local = UUID.randomUUID();
+            var identity = new RemarkableSource.Identity("owner-c", local, doc);
+            var text = RemarkableText.read(book).initialSource(identity).orElseThrow();
+            var panels = RemarkablePanels.render(book);
+            var links = panels.links();
+            check(book.pages().size() == 1 && links.size() == 4, "Expected four panels on a single page");
+            for (int index = 0; index < links.size(); index++) {
+                var link = links.get(index);
+                check(link.anchored() && link.images() == 1 && link.strokes() == (index == 1 ? 1 : 0),
+                        "Expected the arrow on the flowchart alone");
+            }
+            Files.write(Path.of("/tmp/inline-note.md"), panels.append(text));
+            var target = new Target(identity.owner(), cloud.account(), local, doc, UUID.randomUUID(), cloud.root(), null);
+            notebook(cloud, target, book).orElseThrow().send(new CloudProbe.Lease(target));
+            System.out.println("PASS peer sent one scrolling notebook with four anchored images and one arrow");
+        } else {
+            check(doc.equals(onlyNewNotebook(cloud, INLINE_LIBRARY, 1)), "Guide was replaced");
+            var saved = cloud.download(doc, cloud.metadata(doc).revision());
+            check(saved.memberNames().equals(original.memberNames()), "Changed file list");
+            for (var name : original.memberNames())
+                if (!name.equals(metadata)) check(saved.member(name).equals(original.member(name)), "Changed guide data");
+            System.out.println("PASS one incoming guide with unchanged text, image placements and ink and no echo");
         }
     }
 
@@ -444,6 +487,10 @@ public final class DesktopWorkerProbe {
         }
         if (args.length == 1 && Set.of("diagrams-sent", "diagrams-held").contains(args[0])) {
             diagrams(original, args[0].equals("diagrams-sent"));
+            return;
+        }
+        if (args.length == 1 && Set.of("inline-send", "inline-received").contains(args[0])) {
+            inlineGuide(original, args[0].equals("inline-send"));
             return;
         }
         if (args.length == 1 && Set.of("trail-sent", "trail-received").contains(args[0])) {
