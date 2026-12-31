@@ -1698,7 +1698,7 @@ class VaultRemarkableWorkerTest {
         var lease = f.claim();
         f.work.release(lease);
         var oldImages = store.transaction(f.owner, () -> store.find(RemarkableWork.TYPE, lease.job()).orElseThrow()
-                .get("images").deepCopy());
+                .get("images")).deepCopy();
         f.tablet(original, changed);
         f.service.puts.clear();
         assertEquals(1, f.run().accepted());
