@@ -813,7 +813,8 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
-| Desktop paragraph choices and the note after cloud recovery | 1440 × 1000 px | `trip-review.png` (full page), `trip-restored.png` |
+| Desktop paragraph choices and merged draft | 1440 × 1600 px | `trip-review.png` |
+| Desktop note after cloud recovery | 1440 × 1000 px | `trip-restored.png` |
 | Desktop after the peer checks a task on the long page | 1440 × 1000 px | `trail-start.png`, `trail-middle.png`, `trail-finish.png` |
 | Desktop note menu and automatic sync status | 1440 × 1120 px | `automatic-selection.png`, `automatic-synced.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |

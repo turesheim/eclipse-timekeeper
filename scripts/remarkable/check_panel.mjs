@@ -583,6 +583,8 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await expect.poll(async()=> (await status()).phase,poll).toBe('ATTENTION');
     await progress.getByRole('button',{name:'Refresh status'}).click();
     stage = 'open the two overlapping paragraphs';
+    // Fit the draft and choices above the fixed application bar in the same capture.
+    await page.setViewportSize({width:1440,height:1600});
     await progress.getByRole('link',{name:'Compare versions of Trip log'}).click();
     const review = page.locator('.remarkable-review');
     const changes = review.getByRole('group',{name:/^Change /});
@@ -596,8 +598,10 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await expect(review.getByLabel('Merged text')).toHaveValue(trip.shared);
     await expect(apply).toBeEnabled();
     await review.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+    await expect(changes.first()).toBeInViewport();
+    await expect(apply).toBeInViewport();
     await page.mouse.move(1,1);
-    await page.screenshot({path:'/evidence/trip-review.png',fullPage:true});
+    await page.screenshot({path:'/evidence/trip-review.png'});
     stage = 'apply the reviewed paragraphs and continue automatic sync';
     await apply.press('Enter');
     await expect(review.getByRole('status')).toContainText('Decision saved',{timeout:30000});
@@ -671,8 +675,12 @@ async function checkDiagramInk(page,api,headers,poll) {
     expect(await images.first().boundingBox()).toEqual(await images.last().boundingBox());
     await page.mouse.move(1,1);
     await page.screenshot({path:'/evidence/'+file+'.png'});
+    const ink = await images.last().getAttribute('src');
     await mode('Diagram').click();
     await expect(images).toHaveCount(1);
+    await mode('Annotated').click();
+    await expect(images).toHaveCount(2);
+    expect(await images.last().getAttribute('src')).toBe(ink);
   }
   await page.keyboard.press('Escape');
   await page.locator('#account').click();
