@@ -1695,12 +1695,25 @@ class VaultRemarkableWorkerTest {
         assertEquals(3, f.run().accepted());
         var page = f.accepted(f.note).notebook().pages().getLast();
         var member = page.placements().getFirst().member();
+        var lease = f.claim();
+        f.work.release(lease);
+        var oldImages = store.transaction(f.owner, () -> store.find(RemarkableWork.TYPE, lease.job()).orElseThrow()
+                .get("images").deepCopy());
         f.tablet(original, changed);
         f.service.puts.clear();
         assertEquals(1, f.run().accepted());
         assertArrayEquals(changed, f.read());
         assertTrue(f.service.puts.isEmpty());
 
+        // New imports advance the link. Older installations retained the previous line in the work row.
+        store.transaction(f.owner, () -> {
+            var row = new RemarkableState(store, RemarkableWork.TYPE, lease.job());
+            var state = row.read();
+            assertEquals(oldImages.at("/0/link/line").asInt() + 1, state.at("/images/0/link/line").asInt());
+            state.set("images", oldImages);
+            row.save(state);
+            return null;
+        });
         var next = swatch(1, 0x007777);
         f.replace(map, next);
         assertEquals(1, f.run().accepted(), "Update the picture at the moved paragraph");

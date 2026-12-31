@@ -299,7 +299,9 @@ def exercise():
             with server():
                 desktop(role='member', automatic='diagrams-resolve')
                 request_one_note()
-            worker('diagrams-resolved')
+                worker('diagrams-resolved')
+                desktop(role='member', automatic='trip-shifted')
+            worker('trip-shifted')
 
     def request_one_note():
         # Keep the same multi-note scope. A focused check must leave the full manual pass due.
@@ -710,7 +712,7 @@ def main():
                                  'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
                                  'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png',
-                                 'diagram-review.png', 'diagram-resolved.png', 'note-now.png'])
+                                 'diagram-review.png', 'diagram-resolved.png', 'note-now.png', 'automatic-shifted.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]

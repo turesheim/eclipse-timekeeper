@@ -152,6 +152,7 @@ public final class DesktopWorkerProbe {
     private static final String TRIP_HEADING = TRIP_EXTENDED.replace("Fieldwork", "Hill survey");
     private static final String TRIP_PEER = TRIP_HEADING.replace("the map.", "the lamp.");
     private static final String TRIP_SHARED = TRIP_HEADING.replace("the map.", "the key.");
+    private static final String TRIP_SHIFTED = TRIP_SHARED.replace("Take the", "At dawn.\nTake the");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
     private static final Path TRIP_LIBRARY = Path.of("/tmp/trip-library.json");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
@@ -293,13 +294,14 @@ public final class DesktopWorkerProbe {
     private static void tripFiles() throws IOException {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED)
                 .put("prefixed", TRIP_PREFIXED).put("extended", TRIP_EXTENDED)
-                .put("local", TRIP_LOCAL).put("peer", TRIP_PEER).put("shared", TRIP_SHARED);
+                .put("local", TRIP_LOCAL).put("peer", TRIP_PEER).put("shared", TRIP_SHARED).put("shifted", TRIP_SHIFTED);
         Files.write(Path.of("/tmp/trip.json"), JsonValues.MAPPER.writeValueAsBytes(notes));
-        var graphics = RemarkableDiagram.render("| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
-                + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n\n"
-                + "```mermaid\nflowchart LR\nA[Measure] --> B[Check] --> C[Publish]\n```");
+        String table = "| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
+                + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n";
+        var graphics = RemarkableDiagram.render(table + "\n```mermaid\nflowchart LR\nA[Measure] --> B[Check] --> C[Publish]\n```");
         check(graphics.size() == 2, "Missing trip pictures");
         Files.write(Path.of("/tmp/schedule.png"), graphics.getFirst().png());
+        Files.write(Path.of("/tmp/longer.png"), RemarkableDiagram.render(table.replace("8 km", "9 km")).getFirst().png());
         Files.write(Path.of("/tmp/route.png"), graphics.getLast().png());
     }
 
@@ -501,6 +503,40 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS restored Trip log once under the original ID with every scene and image unchanged");
     }
 
+    /** Move both links down on the peer. The following Dagsverk change may replace just the first PNG. */
+    private static void shiftPictures(RemarkableCloud peer, RemarkableLibrary cloud, boolean send) throws Exception {
+        var parts = Files.readString(Path.of("/tmp/automatic-notebook")).split("/", 4);
+        var doc = UUID.fromString(parts[2]);
+        var note = new RemarkableSource.Identity("owner-c", UUID.fromString(parts[0]), doc);
+        var snapshot = Path.of("/tmp/shifted.rmdoc");
+        if (send) {
+            rememberLibrary(cloud, parts[1], TRIP_LIBRARY);
+            WorkerProbe.peerEdit(peer, note, TRIP_SHARED, TRIP_SHIFTED);
+            var updated = RemarkableLibrary.open(peer);
+            var sent = updated.download(doc, updated.metadata(doc).revision());
+            Files.write(snapshot, RemarkableReview.bytes(sent.original()));
+            return;
+        }
+        var before = JsonValues.MAPPER.readTree(TRIP_LIBRARY.toFile());
+        var entries = before.path("entries");
+        check(cloud.root().generation() == before.path("generation").asLong() + 2
+                && entries.size() == cloud.entries().size(), "Expected only the insertion and the PNG update");
+        cloud.entries().forEach((name, entry) -> check(name.equals(doc.toString())
+                || entry.hash().equals(entries.path(name).textValue()), "Picture update touched another entry"));
+        var sent = RemarkableNotebook.read(snapshot);
+        var book = cloud.download(doc, cloud.metadata(doc).revision());
+        RemarkableText.read(book).bind(note, TRIP_SHIFTED.getBytes(UTF_8));
+        check(sent.pages().equals(book.pages()) && sent.memberNames().equals(book.memberNames()), "Moved a picture");
+        var member = sent.pages().get(1).placements().getFirst().member();
+        check(!sent.member(member).equals(book.member(member))
+                && ByteBuffer.wrap(Files.readAllBytes(Path.of("/tmp/longer.png"))).equals(book.member(member)),
+                "Missing revised schedule");
+        for (var name : sent.memberNames())
+            if (name.startsWith(doc + "/") && !name.equals(member))
+                check(sent.member(name).equals(book.member(name)), "Changed another picture or scene");
+        System.out.println("PASS peer found only the new schedule after inserting a paragraph above both links");
+    }
+
     public static void main(String[] args) throws Exception {
         for (var nic : NetworkInterface.networkInterfaces().toList())
             check(nic.isLoopback(), "Test requires a loopback-only network");
@@ -521,6 +557,11 @@ public final class DesktopWorkerProbe {
         }
         if (args.length == 1 && args[0].equals("diagrams-resolved")) {
             resolvedDiagrams(original);
+            shiftPictures(peer, original, true);
+            return;
+        }
+        if (args.length == 1 && args[0].equals("trip-shifted")) {
+            shiftPictures(peer, original, false);
             return;
         }
         if (args.length == 1 && Set.of("inline-send", "inline-received").contains(args[0])) {

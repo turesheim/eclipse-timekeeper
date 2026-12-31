@@ -246,6 +246,18 @@ final class RemarkableImages {
                 : List.of();
     }
 
+    /** Older work rows can still have the line numbers from before an accepted tablet insertion.
+     * The bound native figures establish the positions. Each file, digest and link must still agree in order. */
+    static boolean sameFiles(List<Dependency> tracked, List<Dependency> mapped) {
+        if (tracked.size() != mapped.size()) return false;
+        for (int i = 0; i < mapped.size(); i++) {
+            var a = tracked.get(i);
+            var b = mapped.get(i);
+            if (!b.entry().equals(a.entry()) || !b.hash().equals(a.hash()) || !b.link().sameTarget(a.link())) return false;
+        }
+        return true;
+    }
+
     /** A review concerns the note and its established attachments, even when two edits both differ from the base. */
     static String reviewTag(ServerStore store, RemarkableSelection scope, ObjectNode note, ObjectNode work) {
         var tag = JsonValues.etag(note);

@@ -502,6 +502,12 @@ at their original native anchors. A checkbox beside an embed can change
 without replacing the image. Changing the target or dimensions requires
 review.
 
+An accepted tablet edit updates the stored link positions alongside
+the baseline. Older work records may still have the original line
+numbers. Match their ordered file identities, hashes, references and
+dimensions against the bound baseline before reading replacement PNGs.
+The native figure anchors determine where each link belongs.
+
 For a later PNG edit, the accepted source map and the private work record
 must agree. Resolve only the original links and check each file ID before
 reading the bytes. The isolated worker replaces a changed PNG only when
@@ -1024,8 +1030,9 @@ or movement of a graphic remain blocked.
 For a layout conflict on a Dagsverk-created notebook, a text decision
 is available when the live native members exactly match both the
 retained copy and the common baseline. This path requires a clean text
-page followed by generated figure pages with at least one annotation
-and no linked attachments. The comparison leaves every change for
+page followed by figure pages with at least one annotated table or
+diagram. Any accompanying PNG links must resolve to the same selected
+dependencies with the same hashes. The comparison leaves every change for
 the owner to choose, since a one-sided edit may affect the drawing.
 Reconstructing the source and checking the proposed body must preserve
 the mapped figures and their ink. A later tablet edit invalidates the

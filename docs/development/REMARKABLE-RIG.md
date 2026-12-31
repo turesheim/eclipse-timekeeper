@@ -287,7 +287,9 @@ experimental and needs a tablet check after reflow.
 When `--exports` and `--evidence` run together, a peer puts **Fjord guide**
 in a newly selected **Landing** folder in the disposable cloud. Desktop
 opens the received note and loads four owned PNG previews below the
-text. The test compares the Markdown and asset digests, checks that the
+text. Check the heading and task in the editor and the literal wiki
+link and code block in the imported Markdown. The test compares
+Markdown and asset digests, checks that the
 unrelated diagram review stays open and checks for a duplicate upload.
 The Desktop screenshots show the imported previews. Only a tablet can
 verify placement relative to the text after editing.
@@ -304,6 +306,16 @@ owner and restarts the server. The unpaired owner must see the same
 four diagrams, both pen layers and the earlier annotated sequence
 without a live review link. The rig compares every native file on
 re-export and checks that the peer still has the original notebook.
+Desktop then merges **Harbour stop** with the original **Bus**
+sequence. The peer checks the resulting text and compares each native
+diagram and pen record against the held copy.
+
+Finally, the member switches to manual sync and requests **Trip log**
+from Notes. The rig verifies the other work is still queued. The peer
+inserts a paragraph above both picture links and Dagsverk updates
+Monday's distance from 8 to 9 km in the first PNG. The two targeted
+checks must preserve the paragraph, checkmarks, both page placements
+and the second PNG. The peer checks each scene and the root generation.
 These checks run without a tablet.
 
 The clean rehearsal also checks a Markdown heading, table and flowchart.

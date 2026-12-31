@@ -240,6 +240,11 @@ The text page shows the filename for a wiki image and the label for a
 Markdown image. For example, `![[Map.png|200]]` shows `Map.png` and
 `![Campsite](Camp.png)` shows `Campsite`. A JPEG link stays as text.
 
+If you add a paragraph above a picture on the tablet, let the edit
+sync back to Dagsverk. You can then update the same PNG in Dagsverk
+without moving its page. Keep the link, size and order of the pictures
+the same. Changes that might displace ink need review.
+
 ### Tables and diagrams
 
 Keep the source in Dagsverk. For a simple table, Mermaid flowchart or
@@ -379,6 +384,8 @@ diagram lines. Choose the surrounding text you want to keep, check
 and its ink together and leaves sync on. To discard all local text
 edits, choose **Use the reMarkable text in this note**. If a draft
 changes the annotated graphic, you can correct it and try again.
+You can keep other linked PNGs in the note as long as those files
+are still available and unchanged.
 
 **Keep both and stop syncing this note** saves a separate `.rmdoc`
 beside the Markdown and removes the note from the selection.
