@@ -1017,6 +1017,16 @@ Mapped pictures must still be attached to their original source and
 the preview references must match. Changes requiring reflow on ink
 or movement of a graphic remain blocked.
 
+For a layout conflict on a Dagsverk-created notebook, a text decision
+is available when the live native members exactly match both the
+retained copy and the common baseline. This path requires a clean text
+page followed by generated figure pages with at least one annotation
+and no linked attachments. The comparison leaves every change for
+the owner to choose, since a one-sided edit may affect the drawing.
+Reconstructing the source and checking the proposed body must preserve
+the mapped figures and their ink. A later tablet edit invalidates the
+comparison, even if all visible text is identical.
+
 The worker can use this explicit edit only for the reviewed local
 entry tag, cloud revision, native members and unchanged attachments.
 Any later edit goes through the normal three-way comparison. Accepting

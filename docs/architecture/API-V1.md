@@ -1452,6 +1452,10 @@ access and the current comparison. `LOCAL` and `CLOUD` select a complete
 text version. For `MERGE`, send the complete reviewed Markdown body
 in `text`, using LF separators. Omit private frontmatter and generated
 preview references. The server reconstructs these from the note.
+When `canUseCloud` is true a `LAYOUT` comparison can also accept
+`CLOUD` or a reviewed `MERGE` preserving the annotated graphics.
+Check `canUseLocal` separately. An unsafe draft returns 422 and
+leaves the comparison open.
 Only `BOTH` creates a separate native file and stops sync for the note.
 A 422 leaves the comparison intact. A 412 requires a fresh comparison.
 See the [resolution rules](REMARKABLE.md#comparing-a-held-notebook).
