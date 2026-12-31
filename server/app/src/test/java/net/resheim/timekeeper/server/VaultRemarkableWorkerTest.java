@@ -1405,12 +1405,14 @@ class VaultRemarkableWorkerTest {
 
     @Test void prosePreservesGeneratedImagesAndChangingAnAnnotatedTableRetainsBothInputs() throws Exception {
         var f = new Fixture(false);
+        var photo = f.picture("Studio/Map.png");
         String initial = "# Prose\r\n\r\n| City | Hours |\r\n| --- | ---: |\r\n| Oslo | 5 |"
-                + "\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```";
+                + "\r\n\r\n```mermaid\r\nflowchart LR\r\nA --> B\r\n```\r\n\r\n![[Map.png]]";
         f.write(initial.getBytes(UTF_8));
         assertEquals(3, f.run().accepted());
         var accepted = f.accepted(f.note);
-        assertEquals(2, accepted.figures().size());
+        assertEquals(3, accepted.figures().size());
+        assertEquals(photo, accepted.figures().getLast().sourceAsset());
         assertTrue(accepted.previews().isEmpty());
         assertArrayEquals(initial.getBytes(UTF_8), f.read());
         String edited = initial.replace("Prose", "Report");
@@ -1457,6 +1459,12 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
         assertEquals(annotated.member(remote + "/" + page + ".rm"),
                 f.accepted(f.note).notebook().member(remote + "/" + page + ".rm"));
+        var ready = f.observe().page(0, null);
+        f.replace(photo, swatch(1, 0x00aa00));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(ready.etag(), "CLOUD", null)).status);
+        assertFalse(f.observe().page(0, null).body().path("canUseCloud").asBoolean());
+        assertArrayEquals(newer, f.read());
+        f.replace(photo, RemarkableNotebookTest.image());
         f.resolve(f.observe().page(0, null).etag(), "CLOUD", null);
         assertArrayEquals(stored.source(), f.read());
         assertEquals(3, f.run().unchanged());
@@ -1676,6 +1684,33 @@ class VaultRemarkableWorkerTest {
         f.write(body.replace("|200", "|300").getBytes(UTF_8));
         assertEquals(1, f.run().review());
         assertEquals("LAYOUT", f.current().known().get(f.note).problem());
+    }
+
+    @Test void aNewTabletParagraphBeforeAPictureDoesNotBlockTheNextPngUpdate() throws Exception {
+        var f = new Fixture(false);
+        var map = f.picture("Studio/Map.png");
+        var original = "Walk\n\n![Map](Map.png)".getBytes(UTF_8);
+        var changed = "Walk\nAt dawn\n\n![Map](Map.png)".getBytes(UTF_8);
+        f.write(original);
+        assertEquals(3, f.run().accepted());
+        var page = f.accepted(f.note).notebook().pages().getLast();
+        var member = page.placements().getFirst().member();
+        f.tablet(original, changed);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(changed, f.read());
+        assertTrue(f.service.puts.isEmpty());
+
+        var next = swatch(1, 0x007777);
+        f.replace(map, next);
+        assertEquals(1, f.run().accepted(), "Update the picture at the moved paragraph");
+        var current = f.accepted(f.note);
+        assertArrayEquals(changed, current.source());
+        assertEquals(page, current.notebook().pages().getLast());
+        assertArrayEquals(next, RemarkableReview.bytes(current.notebook().member(member)));
+        assertEquals(3, f.run().unchanged());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        assertFalse(f.service.puts.stream().anyMatch(name -> name.endsWith(".rm")));
     }
 
     @Test void linkedPngsAreOwnedDependenciesAndAnInvalidImageEditHoldsTheNativeCopy() throws Exception {
