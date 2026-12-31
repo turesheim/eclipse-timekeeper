@@ -370,7 +370,15 @@ const ferrySequence = [
 ].join('\n');
 
 test('diagram previews read a saved note without pairing and switch between literal fences', async ({page,request}) => {
-  const content = '---\nprivate: hidden\n---\n# Island trip\n\n' + ferryDiagram + '\n\n' + ferrySequence;
+  const roundTrip = [
+    '~~~mermaid', 'flowchart LR',
+    'port["Harbour"] --> lake["Lake crossing"] --> ridge["Ridge walk"]',
+    'ridge --> wood["Forest trail"] --> beach["Beach"] --> hut["Cabin"]',
+    'hut --> pier["East pier"] --> island["Øya"] --> ferry["Ferry back"] --> port',
+    'check["Weather and tide report"] -.-> ridge',
+    'check -.-> beach', 'check -.-> hut', 'check -.-> pier', '~~~'
+  ].join('\n');
+  const content = '---\nprivate: hidden\n---\n# Island trip\n\n' + [ferryDiagram,ferrySequence,roundTrip].join('\n\n');
   const {id,trigger,menu,writes} = await openNote(page,request,{name:'Island trip.md',content,paired:false,readOnly:true});
   await page.setViewportSize({width:1440,height:1000});
   const where = page.url();
@@ -395,6 +403,11 @@ test('diagram previews read a saved note without pairing and switch between lite
   await expect(dialog.getByRole('region')).toHaveText(ferrySequence);
   await expect(dialog).not.toContainText('private: hidden');
   await captureScreenshot(page,{path:'test-results/remarkable-diagrams-source.png'});
+  await selector.selectOption({index:2});
+  await dialog.getByRole('img').evaluate(image=>image.decode());
+  await captureScreenshot(page,{path:'test-results/remarkable-diagrams-loop.png'});
+  await dialog.getByRole('button',{name:'Source'}).press('Enter');
+  await expect(dialog.getByRole('region')).toHaveText(roundTrip);
   expect(calls).toEqual([['GET',expect.stringMatching(/^".+"$/)]]);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

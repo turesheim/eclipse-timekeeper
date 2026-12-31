@@ -262,13 +262,16 @@ Ferry --> Team: 10.45 to Øya
   the header and separator.
 - **Mermaid** supports small flowcharts with `LR`, `RL`, `TD`, `TB` or
   `BT`. Use named boxes with plain labels, chains and branches. Arrows
-  can be solid (`-->`), dashed (`-.->`) or two-way (`<-->`).
+  can be solid (`-->`), dashed (`-.->`) or two-way (`<-->`). For a
+  round trip, connect the last box to the first, as in
+  `A[Port] --> B[Island] --> C[Ferry] --> A`. A single loop can have
+  3 to 10 boxes. One extra box can point to steps in the loop.
 - **PlantUML** supports simple sequence messages between participants
   and links between explicitly declared classes. Put the diagram between
   `@startuml` and `@enduml`.
 
 The Notes editor can display more diagrams than the tablet export.
-Cycles, long labels that cannot fit, includes, styling directives and
+Intersecting loops, long labels that cannot fit, includes, styling directives and
 other unsupported syntax stay readable as source. If a picture already
 exists, an unsafe change keeps the previous picture for review. For
 a more complex drawing, link a local PNG.

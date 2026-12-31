@@ -523,9 +523,13 @@ cell text and explicit outer bars. The separator supports left, center
 and right alignment. Tables allow eight columns and 24 displayed rows
 within a 1,400-pixel text area.
 
-The server's `dagsverk-epaper-1` renderer parses a limited literal grammar.
+The server's `dagsverk-epaper-2` renderer parses a limited literal grammar.
 It accepts small Mermaid flowcharts with branches between adjacent ranks
-and simple PlantUML sequences and class associations. Parsing the entire
+and simple PlantUML sequences and class associations. It also lays out a
+single Mermaid loop of 3 to 10 boxes around the page, with one optional
+input in the centre. Each arrow must clear unrelated boxes. Disconnected
+loops and extra branches remain literal. Existing `dagsverk-epaper-1`
+figures retain their original PNGs and mappings. Parsing the entire
 fence produces a list of text labels and indexed arrows. Only those values
 drive drawing. There is no script engine, preprocessor, network client,
 user-provided path or SVG interpreter. Java2D produces PNG directly on
