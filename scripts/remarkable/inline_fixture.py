@@ -16,7 +16,8 @@ from images import quad
 from probe import arrow_edits, encode
 
 CAPTIONS = ('1. Distance table', '2. Route', '3. Ferry message', '4. Colour key')
-TEXT = ('# Fjord guide 🫐\n\nFørste stopp.\n- [ ] Take the **map** to [[Øya]].\n\n'
+TEXT = ('# Fjord guide 🫐\n\nFørste stopp.\n- [ ] Add the **map** to [[Trip log]].\n\n'
+        '```python\nif rain:\n    wait()\n```\n\n'
         + ''.join('## ' + label + '\n' * 8 for label in CAPTIONS) + 'FINISH').encode()
 END = rm.CrdtId(0, 0)
 

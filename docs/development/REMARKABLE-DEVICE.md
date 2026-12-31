@@ -56,7 +56,8 @@ different blank paragraph below a caption. The empty rows in
 `inline.md` reserve space. The pictures and pen mark live in the
 notebook. Dagsverk does not use this experimental layout when sending a note.
 
-1. Check that the four pictures follow their captions and that you can
+1. Check the text, the literal `[[Trip log]]` reference and the indented
+   code. Check that the four pictures follow their captions and that you can
    scroll from the heading to **FINISH** without changing pages. Record
    any overlap or clipping before attempting edits.
 2. Insert a few lines above **1. Distance table**. Reopen and check that

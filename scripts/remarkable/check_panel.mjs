@@ -780,6 +780,7 @@ async function checkGuide(page,api,headers) {
   const expected = readFileSync('/tmp/inline-note.md');
   expect((await source.body()).equals(expected)).toBe(true);
   const text = expected.toString();
+  expect(text).toContain('[[Trip log]].\n\n```python\nif rain:\n    wait()\n```\n\n');
   expect(text).toMatch(/^Fjord guide 🫐[\s\S]*Første stopp\.[\s\S]*Distance table[\s\S]*Route[\s\S]*Ferry message[\s\S]*Colour key[\s\S]*FINISH/);
   const names = text.match(/remarkable-[a-f0-9]{64}\.png/g);
   expect(names).toHaveLength(4);
@@ -802,20 +803,24 @@ async function checkGuide(page,api,headers) {
   const note = page.locator('#notes-formatted');
   await expect(note).toContainText('Fjord guide 🫐');
   await expect(note).toContainText('FINISH');
+  await expect(note.locator('[data-wiki-reference="Trip log"]')).toHaveAttribute('data-resolved','true');
+  await expect(note.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
+  await expect(note).toContainText('if rain:\n    wait()');
   const pictures = note.locator('img[data-wiki-embed]');
   await expect(pictures).toHaveCount(4);
-  await page.mouse.move(1,1);
-  await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await page.screenshot({path:'/evidence/inline-text.png'});
-  await page.setViewportSize({width:1440,height:1550});
+  await page.setViewportSize({width:1440,height:1960});
   for (const picture of await pictures.all()) {
     await picture.scrollIntoViewIfNeeded();
     await expect(picture).toHaveAttribute('src',/^blob:/);
     await picture.evaluate(img=>img.decode());
   }
-  await pictures.last().evaluate(img=>img.scrollIntoView({block:'end',behavior:'instant'}));
-  for (const picture of await pictures.all()) await expect(picture).toBeInViewport();
+  await note.locator('p, h1').first().evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+  for (const picture of await pictures.all()) await expect(picture).toBeInViewport({ratio:0.99});
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({path:'/evidence/inline-panels.png'});
+  await page.setViewportSize({width:1440,height:1000});
+  await page.screenshot({path:'/evidence/inline-text.png'});
   console.log('PASS Desktop received the entire guide and four distinct owned previews with the earlier review intact');
 }
 
