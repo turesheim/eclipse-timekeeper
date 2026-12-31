@@ -696,6 +696,52 @@ class VaultRemarkableWorkerTest {
         assertFalse(restored.path("review").asBoolean());
         assertEquals(changed.path("figures"), restored.path("figures"));
         assertTrue(store.transaction(recipient, () -> store.list(RemarkableWork.TYPE).isEmpty()));
+
+        // Choose only the annotated source from the cloud, keeping an independent local heading.
+        var review = f.observe().page(0, null);
+        assertTrue(review.body().path("canUseCloud").asBoolean());
+        assertFalse(review.body().path("canUseLocal").asBoolean());
+        var prose = text.replace("Later", "Return");
+        f.write(updated.replace("Later", "Return").getBytes(UTF_8));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(review.etag(), "CLOUD", null)).status);
+        var fresh = f.observe().page(0, null);
+        assertEquals(422, assertThrows(ApiFailure.class,
+                () -> f.resolve(fresh.etag(), "MERGE", fresh.body().path("local").textValue())).status);
+        assertEquals(updated.replace("Later", "Return"), new String(f.read(), UTF_8));
+        f.resolve(fresh.etag(), "MERGE", fresh.body().path("cloud").textValue().replace("Later", "Return"));
+        assertArrayEquals(prose.getBytes(UTF_8), f.read());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(1, f.run().accepted());
+        assertEquals(3, f.run().unchanged());
+        assertEquals(1, f.service.puts.stream().filter("root"::equals).count());
+        var merged = f.accepted(f.note);
+        assertEquals(doc, merged.notebook().document());
+        assertArrayEquals(prose.getBytes(UTF_8), merged.source());
+        for (var figure : initial.figures()) {
+            var member = doc + "/" + figure.page() + ".rm";
+            assertEquals(annotated.member(member), merged.notebook().member(member));
+        }
+        var synced = snapshot(f.owner, f.note).render().body();
+        assertFalse(synced.path("review").asBoolean());
+        assertEquals(drawings, synced.path("figures"));
+
+        // Another annotation changes a native member without changing any of the visible text.
+        var edit = updated.replace("Later", "Return").getBytes(UTF_8);
+        f.write(edit);
+        assertEquals(1, f.run().review());
+        var ready = f.observe().page(0, null);
+        assertTrue(ready.body().path("canUseCloud").asBoolean());
+        var latest = f.library();
+        var peer = new Target(f.owner, f.current().account(), f.note, doc, UUID.randomUUID(),
+                latest.root(), latest.metadata(doc).revision());
+        var second = RemarkableNotebookTest.annotate(merged.notebook(), merged.figures().getFirst().page());
+        notebook(latest, peer, second).orElseThrow().send(f.independent(peer));
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.resolve(ready.etag(), "CLOUD", null)).status);
+        var changedAgain = f.observe().page(0, null);
+        assertFalse(changedAgain.body().path("canUseCloud").asBoolean());
+        assertFalse(changedAgain.body().path("canUseLocal").asBoolean());
+        assertEquals(422, assertThrows(ApiFailure.class, () -> f.resolve(changedAgain.etag(), "CLOUD", null)).status);
+        assertArrayEquals(edit, f.read());
     }
 
     @Test void portableArchiveRetainsConflictAndUnconfirmedBytesWithoutInstallingCloudAuthority() throws Exception {
@@ -1374,7 +1420,7 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(newer, f.read());
         var view = f.observe().page(0, null);
         assertFalse(view.body().path("canUseLocal").asBoolean());
-        assertFalse(view.body().path("canUseCloud").asBoolean());
+        assertTrue(view.body().path("canUseCloud").asBoolean());
         assertFalse(view.body().has("localLayout"));
         var table = f.observe().page(1, view.etag()).body();
         assertFalse(table.path("localLayout").path("unavailable").asBoolean(true));
@@ -1386,6 +1432,12 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
         assertEquals(annotated.member(remote + "/" + page + ".rm"),
                 f.accepted(f.note).notebook().member(remote + "/" + page + ".rm"));
+        f.resolve(f.observe().page(0, null).etag(), "CLOUD", null);
+        assertArrayEquals(stored.source(), f.read());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(stored.previews(), f.accepted(f.note).previews());
+        assertTrue(RemarkableMerge.sameMembers(annotated, f.accepted(f.note).notebook()));
     }
 
     @Test void onlyAnApprovedGeneratedRasterMayChangeWithItsMarkdownAndNeitherDirectionEchoes() throws Exception {

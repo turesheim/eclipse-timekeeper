@@ -61,7 +61,7 @@ export async function renderRemarkableReview(view, entryId) {
   const restart = button(message('restart_diff'), () => {
     if (!window.confirm(t('ui.discard_unsaved_account_changes'))) return;
     manual = false;
-    for (const hunk of plan.hunks) hunk.choice = hunk.suggested;
+    for (const hunk of plan.hunks) hunk.choice = current.data.reason === 'LAYOUT' ? null : hunk.suggested;
     changed = false;
     draft.value = mergedText(plan);
     controls();
@@ -101,7 +101,7 @@ export async function renderRemarkableReview(view, entryId) {
     else view.clean(form);
   }
 
-  const canMerge = data => data.canUseCloud && data.local != null && data.reason !== 'LAYOUT';
+  const canMerge = data => data.canUseCloud && data.local != null;
 
   function pick(hunk, value) {
     if (!valid() || busy || manual || !current?.data.online || !view.canWrite || !canMerge(current.data)) return;
@@ -142,7 +142,8 @@ export async function renderRemarkableReview(view, entryId) {
     current = result;
     const data = result.data;
     card.querySelector('h2').textContent = message('compare_named', {name:data.name});
-    const intro = message(data.reason === 'LAYOUT' ? 'review_layout' :
+    const keepFigures = data.reason === 'LAYOUT' && canMerge(data);
+    const intro = message(keepFigures ? 'review_keep_graphics' : data.reason === 'LAYOUT' ? 'review_layout' :
       data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
     const columns = node('div', undefined, 'remarkable-sources');
     columns.append(source('common_text', data.common), source('local_text', data.local), source('cloud_text', data.cloud));
@@ -150,7 +151,9 @@ export async function renderRemarkableReview(view, entryId) {
     if (!pageOnly) {
       // Reloading a different comparison never replays a choice or overwrites the previous draft.
       manual = changed;
-      plan = data.reason === 'LAYOUT' ? null : mergePlan(data);
+      plan = data.reason === 'LAYOUT' && !keepFigures ? null : mergePlan(data);
+      // A one-sided local change can be the very edit that invalidated the annotated drawing.
+      if (keepFigures && plan) for (const hunk of plan.hunks) hunk.choice = null;
       comparison = plan?.hunks.length ? reviewDiff(plan, view.canWrite && canMerge(data) ? pick : null) : null;
     }
     if (comparison) {
@@ -309,7 +312,9 @@ export async function renderRemarkableReview(view, entryId) {
       if (!valid()) return;
       if (error.status === 401) throw error;
       if (error.status === 412 || error.uncertain || [404,409].includes(error.status)) return await reconcile(error);
-      const key = [413,507].includes(error.status) ? 'review_quota' : error.status === 422 ? 'merge_rejected' : 'decision_error';
+      const key = [413,507].includes(error.status) ? 'review_quota'
+        : error.status !== 422 ? 'decision_error'
+        : current?.data.reason === 'LAYOUT' ? 'graphics_merge_rejected' : 'merge_rejected';
       notice(message(key), true);
     } finally {
       if (valid()) { busy = false; controls(); }

@@ -365,6 +365,15 @@ To take a complete version, choose the Dagsverk or reMarkable text
 instead. Open an affected page to check moved or missing images.
 Download the original notebooks if the previews are incomplete. A text
 merge cannot safely reposition ink or repair a changed picture.
+
+If you edited a table or diagram in Dagsverk and the annotated
+notebook is unchanged, choose **Use reMarkable** for the table or
+diagram lines. Choose the surrounding text you want to keep, check
+**Merged text**, then select **Apply decision**. This keeps the drawing
+and its ink together and leaves sync on. To discard all local text
+edits, choose **Use the reMarkable text in this note**. If a draft
+changes the annotated graphic, you can correct it and try again.
+
 **Keep both and stop syncing this note** saves a separate `.rmdoc`
 beside the Markdown and removes the note from the selection.
 

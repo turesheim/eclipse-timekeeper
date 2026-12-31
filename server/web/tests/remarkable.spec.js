@@ -1040,7 +1040,8 @@ test('paused selection and an unsaved Notes choice cannot start a pass', async (
   expect(paused.changes).toEqual([]);
 });
 
-async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false,changes,versions} = {}) {
+async function reviewFixture(page, {failure,layout = false,offline = false,graphic = false,changes,versions,
+  unchangedGraphics = false} = {}) {
   const {ownerId} = await (await browserRequest(page).get('/api/v1/auth/session')).json();
   const {first} = await progressFixture(page);
   const path = '/api/v1/remarkable/reviews/' + first.entryId;
@@ -1078,9 +1079,10 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
     if (request.method() === 'PUT') {
       const decision = request.postDataJSON();
       calls.push(decision);
-      if (failure && version++ === 1) {
-        if (failure === 'lost') return route.abort();
+      if (failure && calls.filter(call => call.choice).length === 1) {
         if (failure === 'unsafe') return reply({code:'REMARKABLE_UNSAFE'},422);
+        version++;
+        if (failure === 'lost') return route.abort();
         return reply({code:'STALE_VERSION'},412);
       }
       return reply({choice:decision.choice,copyName:decision.choice === 'BOTH' ? 'Workshop (reMarkable).rmdoc' : null});
@@ -1091,7 +1093,8 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
       local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
       cloud:'# Workshop\nMeet at ' + (version === 1 ? '14:00' : '16:00') + '\n- [ ] Bring plans',
       ...versions,
-      canUseLocal:!layout && !offline,canUseCloud:!offline && !changes,online:!offline,updated:version > 1,page:index,
+      canUseLocal:!layout && !offline,canUseCloud:!offline && !changes && (!layout || unchangedGraphics),
+      online:!offline,updated:version > 1,page:index,
       graphicChanges:changes && [{page:1,kind:version === 1 ? changes : 'MISSING'}],
       localLayout:graphic && index === 1 ? {...panels,unavailable:version > 1,panels:version > 1 ? [] : [panel]} : undefined,
       originalLayout:changes && index ? {...panels,panels:[panel]} : panels,
@@ -1194,6 +1197,37 @@ test('a stale comparison keeps the merge draft, fetches new text and requires a 
   await submit.click();
   await expect(card.getByRole('status')).toContainText('Decision saved');
   expect(calls).toEqual(['retained',{choice:'MERGE',text},{choice:'MERGE',text}]);
+});
+
+test('keep an annotated graphic while merging the surrounding text', async ({page,request}) => {
+  await page.setViewportSize({width:1440,height:1580});
+  await login(page,request);
+  await fixture(page,true,true);
+  const common = '# Crossing\nMeet at 11\n\n| Pier | Boat |\n| --- | --- |\n| East | Blue |';
+  const local = common.replace('11','12').replace('Blue','Red');
+  const {card,calls} = await reviewFixture(page,{layout:true,unchangedGraphics:true,failure:'unsafe',
+    versions:{common,local,cloud:common}});
+  await expect(card).toContainText('The annotated notebook is unchanged');
+  const changes = card.getByRole('group',{name:/^Change /});
+  await expect(changes).toHaveCount(2);
+  await expect(changes.locator('[aria-pressed=true]')).toHaveCount(0);
+  const apply = card.getByRole('button',{name:'Apply decision'});
+  const draft = card.getByLabel('Merged text');
+  await changes.first().getByRole('button',{name:'Use Dagsverk'}).press('Space');
+  await expect(apply).toBeDisabled();
+  await changes.last().getByRole('button',{name:'Use reMarkable'}).press('Enter');
+  await captureScreenshot(page,{path:'test-results/remarkable-keep-graphic.png'});
+  await changes.last().getByRole('button',{name:'Use Dagsverk'}).press('Enter');
+  await apply.click();
+  await expect(card.getByRole('alert')).toContainText('Keep the reMarkable diagram or table source intact');
+  await expect(draft).toHaveValue(local);
+  await changes.last().getByRole('button',{name:'Use reMarkable'}).press('Enter');
+  const combined = common.replace('11','12');
+  await expect(draft).toHaveValue(combined);
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(card.getByRole('status')).toContainText('Decision saved');
+  expect(calls).toEqual([{choice:'MERGE',text:local},{choice:'MERGE',text:combined}]);
 });
 
 test('unsafe reflow keeps the original notebook and offers a separate file on narrow Norwegian Desktop', async ({page,request}) => {

@@ -148,11 +148,25 @@ final class RemarkableReviews {
                     .put("online", library != null));
             var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator,
                     library != null, attachment, snapshot.createdHere,
-                    snapshot.imagesCurrent && !"LAYOUT".equals(snapshot.reason));
+                    snapshot.imagesCurrent && (!"LAYOUT".equals(snapshot.reason)
+                            || snapshot.createdHere && unchangedGraphics(base, retained, remote)));
             return new View(snapshot, review, library, revision);
         } catch (IOException corrupt) {
             throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
         }
+    }
+
+    /** A local edit can invalidate a drawing even though the tablet still holds the exact annotated baseline.
+     * Keep that source available for a text decision. Never use a preview to infer native equality. */
+    private static boolean unchangedGraphics(RemarkableCopy.Contents base, RemarkableCopy.Contents retained,
+            RemarkableNotebook remote) {
+        var pages = remote.pages();
+        if (base.figures().isEmpty() || pages.size() != base.figures().size() + 1
+                || pages.getFirst().strokeRecords() != 0 || !pages.getFirst().placements().isEmpty()
+                || base.figures().stream().anyMatch(figure -> figure.sourceAsset() != null)
+                || pages.stream().noneMatch(page -> page.strokeRecords() > 0)) return false;
+        return RemarkableMerge.sameMembers(base.notebook(), remote)
+                && RemarkableMerge.sameMembers(retained.notebook(), remote);
     }
 
     /** Apply a previously confirmed observation. Recheck the local note and scope in the same transaction. */
