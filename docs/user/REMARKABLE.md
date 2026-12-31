@@ -285,13 +285,34 @@ mark on its picture is an annotation. A preview shows only supported
 ink and images. Keep the native notebook for its editable objects,
 including strokes and placements.
 
-For a held note, choose **Compare** to inspect the common, local and
-cloud versions. Open an affected page to check moved or missing images.
-Download the original notebooks if the previews are incomplete. When
-text can be reconciled safely, select a version or combine the paragraphs.
-If the versions change, compare them again before applying your draft.
-**Keep both and stop syncing this note** saves a separate `.rmdoc` beside
-the Markdown and removes the note from the selection.
+### Merge changes and keep syncing
+
+1. Open **My Account → reMarkable** and choose **Compare** next to the
+   note. The comparison uses the same view as **Note revisions**.
+   Lines with − come from Dagsverk and lines with + come from reMarkable.
+   Expand **Last common version** to see what both copies started with.
+2. A change made on just one side is preselected. Where both sides
+   changed, choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
+   Including both puts the Dagsverk lines first in the same note. Choosing
+   a side with no lines removes that passage.
+3. Check **Merged text**. You can also choose **Merge the text myself**
+   and type directly. Undecided passages start with the Dagsverk text.
+   Once you type, the line choices lock to protect your draft. **Start
+   over with line choices** asks before discarding your edits. For a very
+   large comparison, use the full texts and the manual editor.
+4. Choose **Apply decision**. Dagsverk saves the note and checks the
+   notebook again on the next sync. In manual mode, use **Sync now**.
+   If either version changed during review, your draft remains available
+   and you can compare again.
+
+To take a complete version, choose the Dagsverk or reMarkable text
+instead. Open an affected page to check moved or missing images.
+Download the original notebooks if the previews are incomplete. A text
+merge cannot safely reposition ink or repair a changed picture.
+**Keep both and stop syncing this note** saves a separate `.rmdoc`
+beside the Markdown and removes the note from the selection.
+
+### Recover test data
 
 Use an [account archive](ACCOUNT-DATA.md) to preserve native files,
 source maps and unresolved changes. A Notes-only ZIP omits private

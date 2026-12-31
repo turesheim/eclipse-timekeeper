@@ -1,6 +1,7 @@
 import {highlightColor} from './markdown-highlight.js';
 import {emojiSuggestions} from './emoji.js';
 import {revisionDiff} from './revision-diff.js';
+import {revisionView,showRevisionDiff} from './revision-view.js';
 import {t} from './i18n.js';
 import {noteTitle} from './note-title.js';
 import {iconButton} from './icons.js';
@@ -22,7 +23,7 @@ export function buildExperience(field){
   f.imageProperties=action('markdown.image_properties',()=>{imageDetails=f.editor?.imageDetails();if(f.readOnly||!imageDetails)return;imageError.textContent='';for(const name of ['alt','width','height'])imageFields[name].value=imageDetails[name]||'';embed.checked=!!imageDetails.embed;embed.disabled=!!imageDetails.embed||!f.resources?.canonicalAsset;dimensions();f.imageDialog.showModal();imageFields.alt.focus();},'image');f.resourceTools.append(f.imageProperties);
   imageForm.addEventListener('submit',event=>{event.preventDefault();if(f.readOnly)return;const generation=f.generation;void(async()=>{try{const path=embed.checked&&!imageDetails.embed?await f.resources.canonicalAsset(imageDetails.path):imageDetails.path;if(generation!==f.generation)return;const payload={...Object.fromEntries(Object.entries(imageFields).map(([key,input])=>[key,input.value])),embed:embed.checked,path};if(!f.editor?.command('image_properties',payload))throw new Error(t('markdown.invalid_image'));f.imageDialog.close();}catch(error){imageError.textContent=error.message;}})();});
   f.historyDialog=el('dialog');f.historyDialog.className='app-dialog markdown-history-dialog';f.historyDialog.setAttribute('aria-label',t('markdown.revisions'));
-  const historyTitle=el('h2',t('markdown.revisions')),historyList=el('div'),historyStatus=el('p'),diff=el('pre');historyList.className='markdown-revision-list';historyStatus.setAttribute('role','status');diff.className='markdown-revision-diff';diff.tabIndex=0;diff.setAttribute('role','region');diff.setAttribute('aria-label',t('markdown.comparison'));
+  const historyTitle=el('h2',t('markdown.revisions')),historyList=el('div'),historyStatus=el('p'),diff=revisionView();historyList.className='markdown-revision-list';historyStatus.setAttribute('role','status');
   let chosen,historyBusy=false,historyGeneration=0,selectionGeneration=0,historyCurrent=()=>false;
   const applyRevision=action('markdown.restore_draft',()=>{if(f.readOnly||historyBusy||!chosen)return;const text=chosen.text;f.historyDialog.close();f.setValue(text);f.onChange();});applyRevision.disabled=true;f.applyRevision=applyRevision;
   const closeHistory=action('ui.close',()=>f.historyDialog.close());
@@ -39,16 +40,9 @@ export function buildExperience(field){
   f.historyDialog.append(historyTitle,el('p',t('markdown.revision_help')),historyList,historyStatus,diff,historyActions);f.root.append(f.historyDialog);
   f.historyDialog.addEventListener('close',()=>{if(!f.historyDialog.open){++historyGeneration;++selectionGeneration;}});
   const showComparison=(value,button)=>{
-    chosen=value;diff.replaceChildren();const comparison=revisionDiff(f.value(),value.text);
-    for(const hunk of comparison.hunks){
-      const heading=el('span',`@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@`);heading.className='markdown-diff-hunk';diff.append(heading);
-      for(const row of hunk.rows){const line=el('span');line.className='markdown-diff-'+row.kind;line.dataset.diff=row.kind;
-        const marker=el('span',row.kind==='added'?'+ ':row.kind==='removed'?'− ':'  ');marker.setAttribute('aria-hidden','true');line.append(marker);
-        if(row.kind!=='context'){const label=el('span',t('markdown.diff_'+row.kind)+': ');label.className='visually-hidden';line.append(label);}line.append(document.createTextNode(row.text));diff.append(line);
-      }
-    }
-    if(!comparison.hunks.length)diff.textContent=t('markdown.no_differences');
-    diff.scrollTop=0;historyStatus.textContent=comparison.truncated?t('markdown.diff_truncated'):t('markdown.comparison_legend');
+    chosen=value;const comparison=revisionDiff(f.value(),value.text);
+    showRevisionDiff(diff,comparison);
+    historyStatus.textContent=comparison.truncated?t('markdown.diff_truncated'):t('markdown.comparison_legend');
     for(const choice of historyList.children)choice.setAttribute('aria-pressed',String(choice===button));f.updateExperience();
   };
   f.historyButton=action('markdown.revisions',async()=>{

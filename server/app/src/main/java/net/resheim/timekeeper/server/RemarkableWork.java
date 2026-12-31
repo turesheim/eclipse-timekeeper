@@ -385,6 +385,7 @@ final class RemarkableWork {
 
     private void replaceBase(ObjectNode state, UUID id, Identity note) {
         if (state.hasNonNull("base")) RemarkableCopy.release(store, limits, uuid(state.get("base")), note);
+        state.remove("reviewedTag");
         state.put("base", id.toString()).put("presentationVersion", 1);
     }
 
@@ -436,6 +437,7 @@ final class RemarkableWork {
             }
             var tag = variant == null ? lease.tag
                     : RemarkableImages.reviewTag(store, current.scope, current.entry, current.state);
+            current.state.remove("reviewedTag");
             current.state.put("problem", reason).put("problemTag", tag).put("problemRevision", revision);
             finish(current);
             return null;

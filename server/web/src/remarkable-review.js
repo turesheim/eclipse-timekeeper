@@ -1,6 +1,8 @@
 import {button, link, node, section} from './account-ui.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
+import {mergePlan, mergedText} from './remarkable-diff.js';
+import {reviewDiff} from './remarkable-review-diff.js';
 
 const message = (key, values) => t('remarkable.' + key, values);
 const options = {LOCAL:'use_local', CLOUD:'use_cloud', MERGE:'combine', BOTH:'keep_both'};
@@ -52,16 +54,26 @@ export async function renderRemarkableReview(view, entryId) {
   const draftBox = node('div', undefined, 'mb-3');
   const draft = node('textarea', undefined, 'form-control font-monospace');
   draft.id = 'remarkable-draft';
-  draft.rows = 5;
+  draft.rows = 9;
   draft.maxLength = 4194304;
   const label = node('label', message('combined_text'), 'form-label');
   label.htmlFor = draft.id;
-  draftBox.append(label, draft, node('p', message('combine_help'), 'hint'));
+  const restart = button(message('restart_diff'), () => {
+    if (!window.confirm(t('ui.discard_unsaved_account_changes'))) return;
+    manual = false;
+    for (const hunk of plan.hunks) hunk.choice = hunk.suggested;
+    changed = false;
+    draft.value = mergedText(plan);
+    controls();
+    comparison.diff.querySelector('button')?.focus();
+  }, 'btn btn-outline-secondary btn-sm');
+  draftBox.append(label, draft, node('p', message('combine_help'), 'hint'), restart);
   form.append(choices, draftBox, submit);
   form.hidden = true;
   refresh.hidden = true;
   card.append(back, feedback, content, form, refresh);
   let current, busy = false, changed = false, choice = '', done = false;
+  let plan, comparison, manual = false;
   const valid = () => view.valid() && card.isConnected;
 
   function notice(text, error = false) {
@@ -79,11 +91,26 @@ export async function renderRemarkableReview(view, entryId) {
     refresh.hidden = done;
     choices.disabled = busy || !online;
     draftBox.hidden = choice !== 'MERGE' && !changed;
-    draft.readOnly = busy || choice !== 'MERGE';
-    submit.disabled = busy || !choice || !online;
+    draft.readOnly = busy || choice !== 'MERGE' || !online;
+    restart.hidden = !manual || !comparison || draft.readOnly;
+    comparison?.update(manual, busy || !online);
+    const incomplete = !manual && plan?.hunks.some(hunk => !hunk.choice);
+    submit.disabled = busy || !choice || !online || (choice === 'MERGE' && incomplete);
     submit.textContent = message(choice === 'BOTH' ? 'save_separate' : 'resolve');
     if (changed && !done) view.dirty.add(form);
     else view.clean(form);
+  }
+
+  const canMerge = data => data.canUseCloud && data.local != null && data.reason !== 'LAYOUT';
+
+  function pick(hunk, value) {
+    if (!valid() || busy || manual || !current?.data.online || !view.canWrite || !canMerge(current.data)) return;
+    hunk.choice = value;
+    draft.value = mergedText(plan);
+    changed = true;
+    choice = 'MERGE';
+    choices.querySelector('input[value="MERGE"]').checked = true;
+    controls();
   }
 
   function decisions(data) {
@@ -91,7 +118,7 @@ export async function renderRemarkableReview(view, entryId) {
     choice = '';
     for (const [value, key] of Object.entries(options)) {
       const available = value === 'LOCAL' ? data.canUseLocal : value === 'CLOUD' ? data.canUseCloud
-        : value === 'MERGE' ? data.canUseCloud && data.local != null && data.reason !== 'LAYOUT' : data.online;
+        : value === 'MERGE' ? canMerge(data) : data.online;
       const row = node('label', undefined, 'form-check mb-2');
       const radio = node('input', undefined, 'form-check-input');
       radio.type = 'radio';
@@ -107,7 +134,7 @@ export async function renderRemarkableReview(view, entryId) {
       choices.append(row);
     }
     choices.append(node('p', message('both_help'), 'hint'));
-    if (!changed) draft.value = data.local ?? '';
+    if (!changed) draft.value = plan ? mergedText(plan) : data.local ?? '';
     form.hidden = false;
   }
 
@@ -119,7 +146,22 @@ export async function renderRemarkableReview(view, entryId) {
       data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
     const columns = node('div', undefined, 'remarkable-sources');
     columns.append(source('common_text', data.common), source('local_text', data.local), source('cloud_text', data.cloud));
-    content.replaceChildren(node('p', intro, 'mt-3'), columns);
+    content.replaceChildren(node('p', intro, 'mt-3'));
+    if (!pageOnly) {
+      // Reloading a different comparison never replays a choice or overwrites the previous draft.
+      manual = changed;
+      plan = data.reason === 'LAYOUT' ? null : mergePlan(data);
+      comparison = plan?.hunks.length ? reviewDiff(plan, view.canWrite && canMerge(data) ? pick : null) : null;
+    }
+    if (comparison) {
+      const complete = node('details', undefined, 'my-3');
+      complete.open = manual;
+      complete.append(node('summary', message('full_versions')), columns);
+      content.append(comparison.diff, complete);
+    } else {
+      if (!plan && canMerge(data)) content.append(node('p', message('manual_only'), 'hint'));
+      content.append(columns);
+    }
     if (data.updated) content.append(node('p', message('copies_changed'), 'hint'));
     const index = data.page;
     const total = Math.max(data.originalLayout.pages, data.cloudLayout.pages);
@@ -258,6 +300,7 @@ export async function renderRemarkableReview(view, entryId) {
       if (!valid()) return;
       done = true;
       current = undefined;
+      plan = comparison = undefined;
       draft.value = '';
       form.hidden = true;
       content.replaceChildren();
@@ -273,11 +316,15 @@ export async function renderRemarkableReview(view, entryId) {
     }
   }
 
-  draft.addEventListener('input', () => { changed = true; controls(); });
+  draft.addEventListener('input', () => {
+    if (manual) return;
+    manual = changed = true;
+    controls();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     void view.run(resolve,{write:true});
   });
-  view.cleanup.add(() => { draft.value = ''; current = undefined; });
+  view.cleanup.add(() => { draft.value = ''; current = plan = comparison = undefined; });
   await load();
 }

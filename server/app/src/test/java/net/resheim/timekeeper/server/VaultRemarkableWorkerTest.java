@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -376,7 +377,7 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(archive, view.review().archive("retained", result.etag()));
         assertFalse(java.util.Arrays.equals(archive, view.review().archive("base", result.etag())));
         assertEquals(428, assertThrows(ApiFailure.class, () -> view.review().archive("cloud", null)).status);
-        assertEquals(422, assertThrows(ApiFailure.class, () -> f.resolve(result.etag(), "MERGE", "joined")).status);
+        assertEquals(422, assertThrows(ApiFailure.class, () -> f.resolve(result.etag(), "MERGE", "invalid\rbody")).status);
         f.resolve(result.etag(), "MERGE", "- [ ] Check\nCombined 🐦");
         assertArrayEquals(source("Combined"), f.read());
         assertTrue(f.service.puts.isEmpty());
@@ -389,6 +390,78 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(source("Combined"), f.work.baseline(lease).orElseThrow().open().source());
         f.work.release(lease);
         assertThrows(ApiFailure.class, f::observe);
+    }
+
+    @Test void aReviewedMergeCanCombineSeveralParagraphsAndInsertLinesBesideAnIntactPicture() throws Exception {
+        var f = new Fixture(false);
+        f.picture("Studio/Map.png");
+        String header = "\ufeff---\r\nprivate: yes\r\n---\r\n";
+        String common = header + "# Trip\r\nMeet at ten\r\n- [ ] Pack\r\n\r\n![Map](Map.png)";
+        String tablet = common.replace("ten", "noon");
+        String local = common.replace("ten", "eleven").replace("Pack", "Pack\r\nTickets");
+        f.write(common.getBytes(UTF_8));
+        assertEquals(3, f.run().accepted());
+        var original = f.accepted(f.note);
+        var picture = original.notebook().pages().get(1);
+        f.tablet(common.getBytes(UTF_8), tablet.getBytes(UTF_8));
+        f.write(local.getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        f.service.puts.clear();
+        var view = f.observe().page(0, null);
+        assertTrue(view.body().path("canUseCloud").asBoolean());
+        assertTrue(view.body().path("canUseLocal").asBoolean());
+        assertEquals("# Trip\nMeet at noon\n- [ ] Pack\n\n![Map](Map.png)", view.body().path("cloud").asText());
+        String merged = "# Trip\nMeet after noon\n- [x] Pack\nTickets 🐦\n\n![Map](Map.png)";
+        assertEquals(422, assertThrows(ApiFailure.class, () -> f.resolve(view.etag(), "MERGE",
+                merged.replace("Map.png", "Missing.png"))).status);
+        f.resolve(view.etag(), "MERGE", merged);
+        assertTrue(f.service.puts.isEmpty());
+        var expected = (header + merged.replace("\n", "\r\n")).getBytes(UTF_8);
+        assertArrayEquals(expected, f.read());
+        assertEquals(1, f.run().accepted());
+        var copy = f.accepted(f.note);
+        assertArrayEquals(expected, copy.source());
+        assertEquals(original.baseline().spans().getLast().anchor(), copy.baseline().spans().getLast().anchor());
+        assertEquals(picture, copy.notebook().pages().get(1));
+        String member = picture.placements().getFirst().member();
+        assertEquals(original.notebook().member(member), copy.notebook().member(member));
+        assertEquals(3, f.run().unchanged());
+        assertEquals(1, java.util.Collections.frequency(f.service.puts, "root"));
+    }
+
+    @Test void choosingTheCloudCanUndoLocalInsertionsAndChoosingLocalCanRemoveReviewedParagraphs() throws Exception {
+        var f = overlap();
+        var expanded = (new String(source("Tablet"), UTF_8) + "\r\nOne\r\nTwo").getBytes(UTF_8);
+        f.write(expanded);
+        f.resolve(f.observe().page(0, null).etag(), "CLOUD", null);
+        assertArrayEquals(source("Tablet"), f.read());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+
+        f.tablet(source("Tablet"), expanded);
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(expanded, f.read());
+        f.write(source("Short"));
+        assertEquals(1, f.run().review());
+        var view = f.observe().page(0, null);
+        assertTrue(view.body().path("canUseLocal").asBoolean());
+        f.resolve(view.etag(), "LOCAL", null);
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(source("Short"), f.accepted(f.note).source());
+        assertEquals(3, f.run().unchanged());
+    }
+
+    @Test void aLaterEditCannotReuseApprovalForAReviewedMultiParagraphWrite() throws Exception {
+        for (boolean peer : List.of(false, true)) {
+            var f = overlap();
+            f.resolve(f.observe().page(0, null).etag(), "MERGE", "- [x] Check\nShared 🐦");
+            if (peer) f.tablet(source("Tablet"), source("Later"));
+            else f.write(new String(source("Later"), UTF_8).replace("[ ]", "[x]").getBytes(UTF_8));
+            f.service.puts.clear();
+            assertEquals(1, f.run().review());
+            assertTrue(f.service.puts.isEmpty());
+            assertTrue(f.observe().page(0, null).body().path(peer ? "cloud" : "local").asText().contains("Later"));
+        }
     }
 
     @Test void aStaleReviewCannotOverwriteLaterBrowserOrTabletEditsOrAnotherOwnersSelection() throws Exception {

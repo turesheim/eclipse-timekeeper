@@ -1424,8 +1424,13 @@ produce `MISSING`. Offline comparisons use the retained notebook.
 `GET /remarkable/reviews/{entryId}/archive?copy=retained` downloads
 the native notebook recorded at conflict time. The other copy values
 are `base` and `cloud`. `PUT /remarkable/reviews/{entryId}` requires write
-access and the current comparison. The [resolution rules](REMARKABLE.md#comparing-a-held-notebook)
-describe which choices preserve each version.
+access and the current comparison. `LOCAL` and `CLOUD` select a complete
+text version. For `MERGE`, send the complete reviewed Markdown body
+in `text`, using LF separators. Omit private frontmatter and generated
+preview references. The server reconstructs these from the note.
+Only `BOTH` creates a separate native file and stops sync for the note.
+A 422 leaves the comparison intact. A 412 requires a fresh comparison.
+See the [resolution rules](REMARKABLE.md#comparing-a-held-notebook).
 
 ## Notes collection API (schema 10)
 

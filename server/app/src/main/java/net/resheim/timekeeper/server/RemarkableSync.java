@@ -342,8 +342,13 @@ final class RemarkableSync {
             } catch (IOException unsupported) {
                 return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             }
-            var merge = RemarkableMerge.compare(lease.note(), copy, local, remote, lease.token(), panels, attachments,
-                    known.createdHere());
+            // A decision only authorizes the two exact versions the owner reviewed.
+            boolean reviewed = lease.tag().equals(known.reviewedTag()) && metadata.revision().equals(lease.revision())
+                    && !known.imageChanged();
+            var merge = reviewed
+                    ? RemarkableMerge.reviewed(lease.note(), copy, local, remote, lease.token(), panels, known.createdHere())
+                    : RemarkableMerge.compare(lease.note(), copy, local, remote, lease.token(), panels, attachments,
+                            known.createdHere());
             if (merge.issue() != RemarkableMerge.Issue.NONE)
                 return review(lease, merge.issue().name(), RemarkableCopy.variant(lease.note(), local, remote));
 
