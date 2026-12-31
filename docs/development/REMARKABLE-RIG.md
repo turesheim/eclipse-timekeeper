@@ -282,7 +282,12 @@ client adds, moves and erases the pen marks. Dagsverk inserts a paragraph
 during the move. Each stage runs twice to detect duplicate writes. A
 changed marked diagram or blocked include must keep its last annotated
 render. The Desktop check captures the two overlays and the review of
-the edited sequence. These checks run without a tablet.
+the edited sequence. It exports the account, restores it under a fresh
+owner and restarts the server. The unpaired owner must see the same
+four diagrams, both pen layers and the earlier annotated sequence
+without a live review link. The rig compares every native file on
+re-export and checks that the peer still has the original notebook.
+These checks run without a tablet.
 
 The clean rehearsal also checks a Markdown heading, table and flowchart.
 It edits the heading twice, inserts a paragraph above the graphics and

@@ -35,6 +35,11 @@ async function exercise() {
   await page.locator('#token').fill(data.token);
   await page.locator('#login-form [type="submit"]').click();
   await page.locator('#workspace').waitFor();
+  if (data.restoredDiagrams) {
+    await checkDiagramInk(page,api,headers);
+    await api.dispose();
+    return;
+  }
   if (data.pen) {
     stage = 'reopen the native pen edit after restart';
     await page.locator('[data-tab=notes]').click();
@@ -640,6 +645,9 @@ async function checkDiagramInk(page,api,headers,poll) {
   const id = readFileSync('/tmp/diagrams-id','utf8');
   const content = '/api/v1/notes/entries/'+id+'/content';
   const original = readFileSync('/tmp/diagrams.md','utf8');
+  const offset = original.lastIndexOf('Bus');
+  expect(offset).toBeGreaterThan(0);
+  const revised = original.slice(0,offset) + 'Van' + original.slice(offset + 3);
   const status = async () => {
     const response = await api.get(content,{headers});
     if (!response.ok()) throw new Error('HTTP ' + response.status());
@@ -657,6 +665,46 @@ async function checkDiagramInk(page,api,headers,poll) {
     await page.locator('#notes-panel .markdown-actions-trigger').click();
     await page.getByRole('menuitem',{name:'View diagrams',exact:true}).click();
     await expect(select.locator('option')).toHaveCount(4);
+  }
+  async function compareHeld() {
+    const restored = !!data.restoredDiagrams;
+    const view = await status();
+    expect(view.review).toBe(!restored);
+    expect(view.restored).toBe(restored);
+    expect(view.figures.map(item=>!!item.ink)).toEqual([false,true,false,true]);
+    expect(view.figures.map(item=>!!item.previous)).toEqual([false,false,false,true]);
+    const last = view.figures[3];
+    expect(last.source).toContain('Van');
+    expect(last.previousSource).toContain('Bus');
+    // Include both PNGs, the transparent ink and the two exact sources in the comparison.
+    const hash = createHash('sha256').update(JSON.stringify(view.figures)).digest('hex');
+    const file = '/tmp/diagrams-held.sha256';
+    if (restored) expect(hash).toBe(readFileSync(file,'utf8'));
+    else writeFileSync(file,hash,{flag:'wx',mode:0o600});
+    await open();
+    await select.selectOption({index:3});
+    const link = dialog.getByRole('link',{name:'Compare versions'});
+    if (restored) {
+      await expect(link).toHaveCount(0);
+      await expect(dialog).toContainText('From a restored notebook');
+      await mode('Previous').click();
+      await expect(images).toHaveCount(1);
+      await mode('Annotated').click();
+    } else {
+      await expect(link).toHaveAttribute('href','#account/remarkable/review/'+id);
+    }
+    await expect(images).toHaveCount(3);
+    await images.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+    expect(await images.nth(1).boundingBox()).toEqual(await images.last().boundingBox());
+    await page.mouse.move(1,1);
+    await page.screenshot({path:restored ? '/evidence/diagram-restored.png' : '/evidence/diagram-held.png'});
+    expect((await (await api.get(content,{headers})).body()).equals(Buffer.from(revised))).toBe(true);
+  }
+  if (data.restoredDiagrams) {
+    stage = 'reopen the same four diagrams and the earlier annotation without a connection after restart';
+    await compareHeld();
+    console.log('PASS Desktop reopened all four restored diagrams with the earlier annotation and no live review');
+    return;
   }
   stage = 'wait for both independently annotated diagrams';
   await expect.poll(async()=> (await status()).figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
@@ -685,9 +733,6 @@ async function checkDiagramInk(page,api,headers,poll) {
   await page.keyboard.press('Escape');
   await page.locator('#account').click();
   stage = 'change just the second annotated sequence from an independent editor';
-  const offset = original.lastIndexOf('Bus');
-  expect(offset).toBeGreaterThan(0);
-  const revised = original.slice(0,offset) + 'Van' + original.slice(offset + 3);
   const saved = await api.put(content,{headers:{...headers,'Content-Type':'application/octet-stream',
     'If-Match':source.headers().etag},data:Buffer.from(revised)});
   expect(saved.ok()).toBe(true);
@@ -695,15 +740,7 @@ async function checkDiagramInk(page,api,headers,poll) {
   await expect.poll(async()=> (await status()).review,poll).toBe(true);
   stage = 'compare the current sequence with the previous annotated sequence';
   await page.reload();
-  await open();
-  await select.selectOption({index:3});
-  await expect(dialog.getByRole('link',{name:'Compare versions'})).toHaveAttribute('href','#account/remarkable/review/'+id);
-  await expect(images).toHaveCount(3);
-  await images.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
-  expect(await images.nth(1).boundingBox()).toEqual(await images.last().boundingBox());
-  await page.mouse.move(1,1);
-  await page.screenshot({path:'/evidence/diagram-held.png'});
-  expect((await (await api.get(content,{headers})).body()).equals(Buffer.from(revised))).toBe(true);
+  await compareHeld();
   console.log('PASS Desktop showed ink on the right copies and held the earlier annotated sequence for review');
 }
 
