@@ -18,6 +18,40 @@ The optional persistent service requires a systemd user manager.
 The home directory must be on a filesystem with Unix sockets and the full
 socket path must fit in 107 bytes.
 
+### Use RootlessKit on a Linux builder
+
+If direct bubblewrap setup fails with a permission error while configuring
+loopback, a Linux host may allow [RootlessKit](https://github.com/rootless-containers/rootlesskit#subuid)
+to create the outer user namespace. This works without a VM, access to the
+Docker socket or a change to the host's namespace policy. RootlessKit runs
+only the bubblewrap launcher. Bubblewrap creates a separate network for
+each test process and maps the original user and group IDs inside it.
+
+1. Have the host administrator provide RootlessKit and the `uidmap` package.
+   On Ubuntu with RootlessKit already installed, `sudo apt install uidmap`
+   supplies both mapping helpers. The build account needs its own ranges
+   in `/etc/subuid` and `/etc/subgid`.
+2. Sign in as the normal build user, open the checkout and check the
+   prerequisites. Keep the export in the shell for the rest of this guide.
+
+   ```sh
+   command -v rootlesskit newuidmap newgidmap bwrap
+   grep "^$(id -un):" /etc/subuid /etc/subgid
+   export DAGSVERK_RIG_ROOTLESSKIT=1
+   python3.13 -B scripts/remarkable/provision_rig.py --check
+   ```
+
+3. Follow the normal rehearsal below. Add `--install` to keep a library
+   across sessions. The generated user unit records the launcher choice.
+   Export the same setting in new shells before running probes or repeating
+   the installation. A conflicting unit is left untouched.
+
+The check requires the caller's numeric identity and only the loopback
+interface inside the rig. A missing helper or denied namespace stops the
+run. Leave the variable unset on machines where bubblewrap works directly.
+
+### Check the prerequisites
+
 Follow [repository setup](REPOSITORY.md) for the build prerequisites.
 Before building or downloading files, check the machine from the repository root.
 

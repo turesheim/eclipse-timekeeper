@@ -31,6 +31,7 @@ SERVER_SHA256 = 'e32879291d9e50bd9017a8396c617c02dadf5c9fc9fea4b3c9a5a76ba3f5a86
 LOCAL = ('127.0.0.1', 3000)
 PYTHON = '/python/bin/python3.13'
 SCRIPT = Path(__file__).resolve()
+ROOTLESSKIT = 'DAGSVERK_RIG_ROOTLESSKIT'
 
 
 def verify(path, expected):
@@ -72,13 +73,31 @@ def check_secrets():
             raise SystemExit(f'Expected a private regular file for {name}')
 
 
+def use_rootlesskit():
+    setting = os.environ.get(ROOTLESSKIT, '0')
+    if setting not in ('0', '1'):
+        raise SystemExit(f'Set {ROOTLESSKIT} to 0 or 1')
+    return setting == '1'
+
+
 def namespace():
     if (sys.platform != 'linux' or platform.machine() != 'x86_64' or not shutil.which('bwrap')
             or sys.version_info[:2] != (3, 13)):
         raise SystemExit('Requires Linux x86-64, Python 3.13 and bubblewrap with network namespaces')
-    # The upstream HTTP and MQTT listeners use wildcard addresses. Never fall back to the host network.
-    return [
-        'bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+    # The upstream HTTP and MQTT listeners use wildcard addresses. Always isolate the network
+    # with bubblewrap, even when RootlessKit provides the outer user namespace.
+    command = ['bwrap', '--unshare-all']
+    if use_rootlesskit():
+        if not os.getuid() or not os.getgid():
+            raise SystemExit('Run the rootless rig from a normal user account')
+        if not all(shutil.which(tool) for tool in ('rootlesskit', 'newuidmap', 'newgidmap')):
+            raise SystemExit('The rootless rig needs RootlessKit and uidmap on PATH')
+        # Inside RootlessKit the caller is UID 0. Map it back to the caller's numeric
+        # identity for private files and programs such as initdb that refuse root.
+        command = ['rootlesskit', '--pidns', *command, '--unshare-user',
+                   '--uid', str(os.getuid()), '--gid', str(os.getgid()), '--cap-drop', 'ALL']
+    return command + [
+        '--die-with-parent', '--new-session', '--clearenv',
         '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
         '--symlink', 'usr/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
         '--setenv', 'HOME', '/tmp', '--setenv', 'LANG', 'C.UTF-8', '--setenv', 'PATH', '/jdk/bin:/usr/bin',
@@ -254,11 +273,12 @@ def install(source):
     check_user_manager()
     unit = Path.home() / '.config/systemd/user' / UNIT
     launcher = f'%h/.local/share/{NAME}'
+    environment = f'Environment={ROOTLESSKIT}=1\n' if use_rootlesskit() else ''
     content = f"""[Unit]
 Description=Dagsverk isolated rmfakecloud test fixture
 
 [Service]
-ExecStart={launcher}/python3.13 -I -B {launcher}/cloud_rig.py serve
+{environment}ExecStart={launcher}/python3.13 -I -B {launcher}/cloud_rig.py serve
 UMask=0077
 Restart=on-failure
 RestartSec=5s

@@ -70,8 +70,10 @@ def prerequisites(args):
         check_user_manager()
     # Finding bwrap on PATH does not imply that unprivileged namespaces work.
     probe([*isolated, '--ro-bind', sys.base_prefix, '/python', PYTHON, '-I', '-B', '-c',
-           'import socket, sys; sys.exit({name for _, name in socket.if_nameindex()} != {"lo"})'],
-          'Cannot run isolated Python 3.13. Check bubblewrap and unprivileged network namespace support.')
+           'import os, socket, sys; sys.exit({name for _, name in socket.if_nameindex()} != {"lo"} '
+           f'or (os.getuid(), os.getgid()) != {(os.getuid(), os.getgid())})'],
+          'Cannot run isolated Python 3.13 as the caller. Check bubblewrap and network namespace support. '
+          'See the RootlessKit option in docs/development/REMARKABLE-RIG.md.')
     probe(['javac', '--version'], 'Use the JDK 21 compiler on PATH.', rb'^javac 21[.\s]')
     java = shutil.which('java')
     if not java:

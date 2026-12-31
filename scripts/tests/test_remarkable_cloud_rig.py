@@ -49,6 +49,41 @@ class CloudRigTest(unittest.TestCase):
             self.prepare()
         self.assertFalse(self.folder.exists())
 
+    def test_rootless_mode_stops_before_installation_if_uid_mapping_is_unavailable(self):
+        rig = self.load('cloud_rig')
+        with (patch.dict(os.environ, {rig.ROOTLESSKIT: '1'}),
+              patch.object(os, 'getuid', return_value=1001), patch.object(os, 'getgid', return_value=1001),
+              patch.object(rig.shutil, 'which', side_effect=lambda name: None if name == 'newgidmap' else name),
+              patch.object(rig, 'ROOT', self.folder), patch.object(rig, 'SOCKET', self.rig.SOCKET),
+              patch.object(sys, 'version_info', (3, 13)), patch.object(rig.platform, 'machine', return_value='x86_64'),
+              self.assertRaisesRegex(SystemExit, 'uidmap')):
+            rig.prepare(self.binary)
+        self.assertFalse(self.folder.exists())
+
+    def test_user_service_remembers_rootless_mode_and_refuses_an_unrequested_change(self):
+        rig = self.rig
+        with (patch.object(Path, 'home', return_value=self.folder), patch.object(rig, 'check_user_manager'),
+              patch.object(rig, 'prepare'), patch.object(rig, 'status'), patch.object(subprocess, 'run') as run,
+              patch.dict(os.environ, {rig.ROOTLESSKIT: '1'})):
+            rig.install(self.binary)
+            unit = self.folder / '.config/systemd/user' / rig.UNIT
+            previous = unit.read_text()
+            self.assertIn(f'Environment={rig.ROOTLESSKIT}=1', previous.splitlines())
+            run.reset_mock()
+            del os.environ[rig.ROOTLESSKIT]
+            with self.assertRaisesRegex(SystemExit, 'Existing user unit differs'):
+                rig.install(self.binary)
+            run.assert_not_called()
+            self.assertEqual(unit.read_text(), previous)
+
+    def test_bridge_rejects_a_host_interface_before_starting_the_server_or_client(self):
+        with (patch.object(self.rig.socket, 'if_nameindex', return_value=[(1, 'lo'), (2, 'eth0')]),
+              patch.object(asyncio, 'create_subprocess_exec', new_callable=AsyncMock) as launch):
+            for mode in ('client', 'server'):
+                with self.assertRaisesRegex(SystemExit, 'isolated loopback'):
+                    asyncio.run(self.rig.isolated(mode, []))
+            launch.assert_not_awaited()
+
     def test_repeat_setup_keeps_private_rig_keys_and_library(self):
         self.prepare()
         keys = [self.folder / 'login.json', self.folder / 'jwt.key']

@@ -244,6 +244,15 @@ ready for that case. A failed remote test still fails the command.
 See the [Linux builder guide](docs/development/REMOTE-PREFLIGHT.md) for
 verification, troubleshooting and cleanup.
 
+### Private reMarkable tests on Linux
+
+The [rmfakecloud rig](docs/development/REMARKABLE-RIG.md) can run directly
+on a Linux builder with synthetic accounts and a private network. Start with
+`python3.13 -B scripts/remarkable/provision_rig.py --check` on that host.
+If the host allows user namespaces through RootlessKit, follow the
+[RootlessKit setup](docs/development/REMARKABLE-RIG.md#use-rootlesskit-on-a-linux-builder).
+The rig is optional and runs separately from normal pre-PR builds.
+
 ## License
 
 Dagsverk is licensed under the [Eclipse Public License 2.0](LICENSE).
