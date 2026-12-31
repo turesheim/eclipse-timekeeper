@@ -46,6 +46,14 @@ class BrowserAcceptanceLogsTest(unittest.TestCase):
                 selected=[spec for spec in specs if re.search(browser_acceptance.spec_pattern(spec),prefix+name)]
                 self.assertEqual([name],selected)
 
+    def test_selected_visibility_suites_do_not_exhaust_the_tasks_login_budget(self):
+        # These four files shared a server on the third shard. The last Tasks login got HTTP 429.
+        selected=['client-retirement.spec.js','notes.spec.js','startup.spec.js','tasks.spec.js']
+        batches=browser_acceptance.spec_batches(selected)
+        self.assertEqual(selected,[name for batch in batches for name in batch])
+        self.assertIn(['notes.spec.js'],batches)
+        self.assertTrue(any('startup.spec.js' in batch and 'tasks.spec.js' in batch for batch in batches))
+
     def test_batch_artifacts_keep_earlier_failures_screenshots_and_authentication_audits(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);saved=root/'saved';output=root/'output';output.mkdir()

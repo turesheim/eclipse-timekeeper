@@ -65,7 +65,19 @@ def spec_batches(specs, size=6, shard=None):
     if shard:
         index,total=shard
         values=values[index-1::total]
-    return [values[index:index+size] for index in range(0,len(values),size)]
+    # Notes creates a fresh account for each scenario, sometimes with a second
+    # session. Sharing its 100-login window with Tasks can throttle a later test.
+    batches=[];batch=[]
+    for name in values:
+        if name=='notes.spec.js':
+            batches.append([name])
+            batch=[]
+            continue
+        if not batch or len(batch)>=size:
+            batch=[]
+            batches.append(batch)
+        batch.append(name)
+    return batches
 
 
 def parse_shard(value):
