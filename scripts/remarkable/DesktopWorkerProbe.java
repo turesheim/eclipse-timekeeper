@@ -156,7 +156,8 @@ public final class DesktopWorkerProbe {
     private static final Path TRIP_LIBRARY = Path.of("/tmp/trip-library.json");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
     private static final Path DIAGRAM_LIBRARY = Path.of("/tmp/diagram-library.json");
-    private static final Path INLINE_FOLDER = Path.of("/tmp/inline-folder.json");
+    private static final Path HELD_DIAGRAM = Path.of("/tmp/diagrams-held.rmdoc");
+    private static final Path HELD_LIBRARY = Path.of("/tmp/held-library.json");
     private static final Path INLINE_LIBRARY = Path.of("/tmp/inline-library.json");
 
     private static void rememberLibrary(RemarkableLibrary cloud, String folder, Path destination) throws IOException {
@@ -216,9 +217,36 @@ public final class DesktopWorkerProbe {
         } else {
             for (int i = 1; i < 5; i++)
                 check(book.pages().get(i).strokeRecords() == (i % 2 == 0 ? 1 : 0), "Changed diagram annotations");
-            rememberLibrary(cloud, cloud.metadata(doc).parent(), INLINE_FOLDER);
+            Files.write(HELD_DIAGRAM, RemarkableReview.bytes(book.original()));
+            rememberLibrary(cloud, cloud.metadata(doc).parent(), HELD_LIBRARY);
             System.out.println("PASS diagram review kept both annotated copies and the original source in the cloud");
         }
+    }
+
+    /** Compare the peer download with the held notebook, including every image and pen record. */
+    private static void resolvedDiagrams(RemarkableLibrary cloud) throws Exception {
+        var before = JsonValues.MAPPER.readTree(HELD_LIBRARY.toFile());
+        var entries = before.path("entries");
+        var held = RemarkableNotebook.read(HELD_DIAGRAM);
+        var doc = held.document();
+        check(cloud.root().generation() == before.path("generation").asLong() + 1
+                && entries.size() == cloud.entries().size(), "Expected a single publication with no extra notebook");
+        cloud.entries().forEach((name, entry) -> check(name.equals(doc.toString())
+                || entry.hash().equals(entries.path(name).textValue()), "Diagram resolution touched another entry"));
+        var metadata = cloud.metadata(doc);
+        check(metadata.parent().equals(before.path("folder").textValue()) && !metadata.deleted(), "Moved held notebook");
+        var book = cloud.download(doc, metadata.revision());
+        var local = UUID.fromString(Files.readString(Path.of("/tmp/diagrams-id")));
+        var identity = new RemarkableSource.Identity("owner-c", local, doc);
+        RemarkableText.read(book).bind(identity, DiagramProbe.SOURCE.replace("Last stop", "Harbour stop").getBytes(UTF_8));
+        check(held.pages().stream().map(RemarkableNotebook.Page::id).toList()
+                .equals(book.pages().stream().map(RemarkableNotebook.Page::id).toList()), "Changed diagram page order");
+        var body = doc + "/" + held.pages().getFirst().id() + ".rm";
+        check(held.memberNames().equals(book.memberNames()), "Changed diagram notebook members");
+        for (var name : held.memberNames())
+            if (name.startsWith(doc + "/") && !name.equals(body))
+                check(held.member(name).equals(book.member(name)), "Changed graphic or pen record");
+        System.out.println("PASS peer read the new prose once with all diagram pages and ink unchanged");
     }
 
     private static void inlineGuide(RemarkableLibrary cloud, boolean send) throws Exception {
@@ -226,7 +254,7 @@ public final class DesktopWorkerProbe {
         var doc = original.document();
         var metadata = doc + ".metadata";
         if (send) {
-            var folder = onlyNewNotebook(cloud, INLINE_FOLDER, 1);
+            var folder = onlyNewNotebook(cloud, HELD_LIBRARY, 1);
             check("Landing".equals(cloud.metadata(folder).name()), "Unexpected destination folder");
             rememberLibrary(cloud, folder.toString(), INLINE_LIBRARY);
             var files = new LinkedHashMap<String, byte[]>();
@@ -256,6 +284,8 @@ public final class DesktopWorkerProbe {
             check(saved.memberNames().equals(original.memberNames()), "Changed file list");
             for (var name : original.memberNames())
                 if (!name.equals(metadata)) check(saved.member(name).equals(original.member(name)), "Changed guide data");
+            // Include the new guide and its folder in the next check for unrelated writes.
+            rememberLibrary(cloud, JsonValues.MAPPER.readTree(HELD_LIBRARY.toFile()).path("folder").textValue(), HELD_LIBRARY);
             System.out.println("PASS one incoming guide with unchanged text, image placements and ink and no echo");
         }
     }
@@ -487,6 +517,10 @@ public final class DesktopWorkerProbe {
         }
         if (args.length == 1 && Set.of("diagrams-sent", "diagrams-held").contains(args[0])) {
             diagrams(original, args[0].equals("diagrams-sent"));
+            return;
+        }
+        if (args.length == 1 && args[0].equals("diagrams-resolved")) {
+            resolvedDiagrams(original);
             return;
         }
         if (args.length == 1 && Set.of("inline-send", "inline-received").contains(args[0])) {

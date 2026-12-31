@@ -296,6 +296,9 @@ def exercise():
                 with server():
                     receive_guide()
                 worker('inline-received')
+            with server():
+                desktop(role='member', automatic='diagrams-resolve')
+            worker('diagrams-resolved')
 
     def receive_guide():
         from account_rig import request
@@ -685,7 +688,8 @@ def main():
                                  'automatic-prefixed.png', 'automatic-extended.png',
                                  'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
-                                 'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png'])
+                                 'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png',
+                                 'diagram-review.png', 'diagram-resolved.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
