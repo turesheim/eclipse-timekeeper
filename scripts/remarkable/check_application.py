@@ -263,6 +263,15 @@ def exercise():
                 desktop(role='member', automatic='extend')
             worker('automatic-extended')
             with server():
+                desktop(role='member', automatic='trip-pause')
+            worker('trip-peer')
+            with server():
+                desktop(role='member', automatic='trip-review')
+            worker('trip-trash')
+            with server():
+                desktop(role='member', automatic='trip-restored')
+            worker('trip-restored')
+            with server():
                 desktop(role='member', automatic='trail')
             worker('trail-sent')
             with server():
@@ -639,6 +648,7 @@ def main():
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
                                  'route-layout.png', 'route-refreshed.png', 'route-saved.png',
                                  'automatic-prefixed.png', 'automatic-extended.png',
+                                 'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
                                  'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png'])
         if args.evidence:

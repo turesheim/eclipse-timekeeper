@@ -27,6 +27,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.CRC32C;
 import java.util.zip.ZipInputStream;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 /** Test-only HTTP exchange for packaged classes. No operator credentials or external URLs. */
 public final class CloudProbe {
     private static final URI LOCAL = URI.create("http://127.0.0.1:3000");
@@ -189,16 +191,34 @@ public final class CloudProbe {
             check(this instanceof Writer && Files.isRegularFile(Path.of("/web/instance_panel.mjs"))
                     && base.root().schema() == 3 && page.startsWith(id + "/") && page.endsWith(".rm"),
                     "Expected the disposable Desktop fixture");
+            fixtureMember(base, id, page, expected, replacement);
+        }
+
+        /** Change only the parent in the disposable peer's metadata. Leave the notebook itself intact. */
+        void trashTrip(RemarkableLibrary base, RemarkableNotebook trip, String folder) throws IOException {
+            var id = trip.document();
+            String name = id + ".metadata";
+            var expected = RemarkableReview.bytes(trip.member(name));
+            var metadata = JsonValues.MAPPER.readValue(expected, ObjectNode.class);
+            check(this instanceof Writer && Files.isRegularFile(Path.of("/web/check_panel.mjs"))
+                    && base.root().schema() == 3 && metadata.path("parent").asText().equals(folder)
+                    && metadata.path("visibleName").asText().equals("Trip log"), "Expected the disposable Trip log");
+            metadata.put("parent", "trash");
+            fixtureMember(base, id, name, expected, JsonValues.MAPPER.writeValueAsBytes(metadata));
+        }
+
+        private void fixtureMember(RemarkableLibrary base, UUID id, String name, byte[] expected, byte[] replacement)
+                throws IOException {
             var files = references(base.files(id, true));
-            check(files.get(page).hash.equals(JournalMarkdown.hash(expected)), "The peer page changed");
+            check(files.get(name).hash.equals(JournalMarkdown.hash(expected)), "The peer file changed");
             var root = references(base.entries());
             String hash = JournalMarkdown.hash(replacement);
-            upload(hash, page, replacement);
-            files.put(page, new Reference(hash, 0, replacement.length));
+            upload(hash, name, replacement);
+            files.put(name, new Reference(hash, 0, replacement.length));
             root.put(id.toString(), index(id.toString(), files));
             var candidate = index("root", root);
             base.checkCurrent();
-            check(publish(candidate.hash, base.root().generation()) == 200, "Peer page publication failed");
+            check(publish(candidate.hash, base.root().generation()) == 200, "Peer fixture publication failed");
         }
 
         int publish(String hash, long generation) throws IOException {

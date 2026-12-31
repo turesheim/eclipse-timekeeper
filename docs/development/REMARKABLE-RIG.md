@@ -437,6 +437,18 @@ The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
 
+After the **Trip log** check the browser pauses the selection with the
+**Synchronization** switch. Two editors change the same heading and
+paragraph. After restart, the browser resumes sync and chooses the peer's
+heading and the Dagsverk paragraph. The test compares all three inputs,
+the draft, the saved Markdown and the text read back by the peer.
+
+The peer then moves that notebook to the trash. With sync still enabled,
+the browser waits for a new successful pass. The peer must find the same
+notebook in its original folder. Every file except the metadata must
+match the accepted merge. The library generation must account for two
+peer edits, one merge, the move to the trash and one restoration.
+
 Next the user selects **North trail.md**. A peer reads all 13 sections
 from a single native page and checks one task in the middle. Desktop
 reopens the same note after restart, verifies the exact Markdown and
@@ -801,6 +813,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
+| Desktop paragraph choices and the note after cloud recovery | 1440 × 1000 px | `trip-review.png` (full page), `trip-restored.png` |
 | Desktop after the peer checks a task on the long page | 1440 × 1000 px | `trail-start.png`, `trail-middle.png`, `trail-finish.png` |
 | Desktop note menu and automatic sync status | 1440 × 1120 px | `automatic-selection.png`, `automatic-synced.png` |
 | Desktop | 1440 × 1000 px | `remarkable-index.png`, `remarkable-scope.png`, `tasks-completed.png`, `tasks-markdown.png`, `tasks-reopened.png`, `journal-week.png`, `peer-append.png`, `route-saved.png`, `restored-connection.png` |
