@@ -335,6 +335,14 @@ async function setupAccount(context) {
   if (logout.status() !== 204) throw new Error();
 }
 
+async function waitForTripPictures(note) {
+  // The editor inserts the image elements before the owned blob URLs have loaded.
+  const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
+  await expect(pictures).toHaveCount(2,{timeout:30000});
+  await expect.poll(() => pictures.evaluateAll(images =>
+    images.filter(image=>image.complete && image.naturalWidth > 0).length),{timeout:30000}).toBe(2);
+}
+
 async function automaticSync(page,api,headers,card) {
   const previous = data.automatic === 'legacy';
   const repairing = data.automatic === 'repair';
@@ -360,10 +368,7 @@ async function automaticSync(page,api,headers,card) {
     if (phrase) await expect(note.locator('strong').first()).toHaveText(phrase);
     else await expect(note).toContainText('Take the map.');
     await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image !== 'original'});
-    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
-    await expect(pictures).toHaveCount(2,{timeout:30000});
-    await expect.poll(() => pictures.evaluateAll(images =>
-      images.filter(image=>image.complete && image.naturalWidth > 0).length),{timeout:30000}).toBe(2);
+    await waitForTripPictures(note);
     await page.mouse.move(1,1);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/automatic-' + image + '.png'});
@@ -629,20 +634,22 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
       return advanced && value.phase;
     },poll).toBe('UP_TO_DATE');
     await converged();
-    stage = 'reopen the shared Trip log with both images after recovery';
+    stage = 'verify the saved Trip log after cloud recovery';
     expect(await read()).toBe(trip.shared);
+    stage = 'confirm the automatic status after recovery';
     await progress.getByRole('button',{name:'Refresh status'}).click();
     await expect(progress).toContainText('Up to date in the cloud');
     await expect(toggle).toBeChecked();
+    stage = 'reopen the restored Trip log';
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
     const note = page.locator('#notes-formatted');
     await expect(note).toContainText('Hill survey');
     await expect(note).toContainText('and the key.');
-    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
-    await expect(pictures).toHaveCount(2);
-    await pictures.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+    stage = 'load both images in the restored Trip log';
+    await waitForTripPictures(note);
     await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/trip-restored.png'});
   }
 }
