@@ -595,6 +595,26 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.schedule().claim(f.owner).isPresent());
     }
 
+    @Test void removingTheLastNoteWhilePausedStillAllowsResumeAndAddingAnotherNote() {
+        var f = new Fixture(false);
+        f.selectOnlyNote();
+        var rules = object().put("paused", true);
+        rules.putArray("included").add(f.note.toString());
+        rules.putArray("excluded").add(f.folder.toString());
+        f.saveSelection(rules);
+        rules.withArray("included").removeAll();
+        f.saveSelection(rules);
+        var paused = f.progress().body();
+        assertEquals("PAUSED", paused.path("phase").asText());
+        assertFalse(paused.path("canRequest").asBoolean());
+        assertTrue(f.schedule().claim(f.owner).isEmpty());
+        var resumed = f.saveSelection(rules.put("paused", false));
+        assertTrue(resumed.body().path("automaticWrites").asBoolean());
+        assertEquals("NOT_SELECTED", f.progress().body().path("phase").asText());
+        f.addNote(resumed.etag(), f.note);
+        assertTrue(f.schedule().claim(f.owner).isPresent());
+    }
+
     @Test void aManualRequestIsDurableAndStatusTracksTheActualScopeAndLease() {
         var f = new Fixture(false);
         var other = new Fixture(false);

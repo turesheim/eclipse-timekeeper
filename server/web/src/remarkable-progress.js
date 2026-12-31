@@ -35,11 +35,25 @@ function reviewItem(item) {
   return row;
 }
 
+export function syncSwitch(key) {
+  const label = node('label', undefined, 'form-check form-switch form-check-inline py-2');
+  const input = node('input', undefined, 'form-check-input');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  label.append(input, node('span', message(key), 'form-check-label'));
+  return {label, input};
+}
+
 /** Keep refresh independent from the one-time code form. Only an explicit click may request work. */
 export function remarkableProgress(view, parent, timeZone, {
-  automatic, blocked = () => false, onSelection, onDisconnect
+  automatic, allowToggle = false, blocked = () => false, onSelection, onDisconnect
 } = {}) {
   const panel = node('div', undefined, 'remarkable-progress');
+  const toggle = syncSwitch('sync_enabled');
+  if (allowToggle && view.canWrite) {
+    panel.append(toggle.label);
+    toggle.input.addEventListener('change', () => run('toggle'));
+  }
   const phase = node('h3', message('loading'), 'h5 mb-0');
   const details = node('div');
   const live = node('div');
@@ -67,15 +81,35 @@ export function remarkableProgress(view, parent, timeZone, {
   function controls() {
     sync.hidden = !current || ['NOT_SELECTED','UNAVAILABLE'].includes(current.data.phase);
     sync.disabled = pending || blocked() || !current?.data.canRequest;
+    toggle.label.hidden = sync.hidden;
+    if (!pending) toggle.input.checked = !!current && current.data.phase !== 'PAUSED';
+    toggle.input.disabled = pending || blocked() || !current?.data.selectionRevision;
     refresh.disabled = more.disabled = pending;
     panel.setAttribute('aria-busy', String(pending));
   }
 
   function run(action) {
-    const write = action === 'sync';
-    if (pending || !valid() || (write && (!view.canWrite || sync.disabled || blocked()))) return;
-    if (write && !automatic && !window.confirm(message('confirm_sync'))) return;
+    const write = action === 'sync' || action === 'toggle';
+    if (action === 'toggle' && (toggle.input.disabled || toggle.label.hidden || view.busy || view.uncertain || blocked()))
+      return controls();
+    if (pending || !valid() || (write && (!view.canWrite || blocked()))) return;
+    if (action === 'sync' && (sync.disabled || !automatic && !window.confirm(message('confirm_sync')))) return;
     void view.run(() => load(action), {write});
+  }
+
+  async function toggleSelection() {
+    // Progress and selection have different validators. Never apply an old click to a new selection.
+    const selection = '/remarkable/selection';
+    const {data,etag} = await view.session.request(selection + '?limit=1');
+    if (!valid() || blocked()) return;
+    if (!etag || data.selectionRevision !== current.data.selectionRevision || data.paused !== (current.data.phase === 'PAUSED')) {
+      notice.textContent = message('sync_stale');
+      notice.hidden = false;
+      return;
+    }
+    // Omit automatic so a manual selection stays manual, including after an instance restore.
+    const {included,excluded,paused} = data;
+    await view.session.request(selection, {method:'PUT',etag,body:{included,excluded,paused:!paused}});
   }
 
   function render(result, append) {
@@ -127,11 +161,13 @@ export function remarkableProgress(view, parent, timeZone, {
     controls();
     notice.hidden = true;
     const append = action === 'more';
-    const write = action === 'sync';
+    const syncNow = action === 'sync';
+    const write = syncNow || action === 'toggle';
     const path = append ? resource + '?offset=' + current.data.nextOffset : resource;
-    const options = write ? {method:'POST',etag:current.etag} : append ? {etag:current.etag} : {};
+    const options = syncNow ? {method:'POST',etag:current.etag} : append ? {etag:current.etag} : {};
     try {
       if (!timeZone) timeZone = (await view.session.request('/me')).data.zoneId;
+      if (action === 'toggle') await toggleSelection();
       if (!valid()) return;
       const result = await view.session.request(path, options);
       if (valid()) render(result, append);
@@ -142,7 +178,7 @@ export function remarkableProgress(view, parent, timeZone, {
       const unknown = write && error.uncertain;
       const rejected = error.code === 'REMARKABLE_RECONNECT';
       notice.textContent = message(rejected ? 'expired' : unknown ? 'sync_unknown' : stale ? 'sync_stale'
-        : error.status === 409 ? 'selection_connection' : 'progress_error');
+        : error.status === 409 ? 'selection_connection' : action === 'toggle' ? 'selection_error' : 'progress_error');
       notice.hidden = false;
       current = undefined;
       more.hidden = true;

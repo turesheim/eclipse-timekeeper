@@ -2,7 +2,7 @@ import {button, link, node, section} from './account-ui.js';
 import {t} from './i18n.js';
 import {icon} from './icons.js';
 import {noteIcon} from './note-presentation.js';
-import {remarkableProgress} from './remarkable-progress.js';
+import {remarkableProgress, syncSwitch} from './remarkable-progress.js';
 
 const resource = '/remarkable/selection';
 const account = '#account/remarkable';
@@ -23,26 +23,23 @@ export async function renderRemarkableSelection(view, entryId) {
   const form = node('form');
   const browser = node('div', undefined, 'remarkable-browser');
   const summary = node('p', undefined, 'hint mb-0');
-  const automatic = node('input', undefined, 'form-check-input');
-  automatic.type = 'checkbox';
-  const automaticLabel = node('label', undefined, 'form-check d-flex align-items-start gap-2');
-  automaticLabel.append(automatic, node('span', message('automatic')));
-  const pause = node('input', undefined, 'form-check-input');
-  pause.type = 'checkbox';
-  const pauseLabel = node('label', undefined, 'form-check d-flex align-items-start gap-2');
-  pauseLabel.append(pause, node('span', message('pause')));
+  const {input:enabled, label:enabledLabel} = syncSwitch('sync_on_save');
+  const {input:automatic, label:automaticLabel} = syncSwitch('automatic');
+  const modes = node('div', undefined, 'd-flex flex-column align-items-start');
+  modes.append(enabledLabel, automaticLabel);
   const save = node('button', message('save'), 'btn btn-primary');
   save.type = 'submit';
   const reset = button(message('discard'), () => void refresh());
   const actions = node('div', undefined, 'd-flex flex-wrap align-items-center gap-2 mt-3');
   if (view.canWrite) actions.append(save, reset);
-  form.append(browser, automaticLabel, pauseLabel, summary, actions);
+  form.append(browser, modes, summary, actions);
   form.hidden = true;
   card.append(back, intro, boundary, feedback, form);
   let tag, initial, included, excluded, page, progress, busy = false, stale = false;
   let previous = [], offset = 0;
   const valid = () => view.valid() && card.isConnected;
-  const changed = () => initial && (pause.checked !== initial.paused || automatic.checked !== initial.automaticWrites
+  const paused = () => !enabled.checked;
+  const changed = () => initial && (paused() !== initial.paused || automatic.checked !== initial.automaticWrites
     || [included, excluded].some((rules, i) => {
       const ids = i ? initial.excluded : initial.included;
       return ids.length !== rules.size || ids.some(id => !rules.has(id));
@@ -56,7 +53,7 @@ export async function renderRemarkableSelection(view, entryId) {
     for (const control of browser.querySelectorAll('button,input')) {
       control.disabled = busy || stale || (!view.canWrite && !control.dataset.browse);
     }
-    automatic.disabled = pause.disabled = !view.canWrite || busy || stale;
+    automatic.disabled = enabled.disabled = !view.canWrite || busy || stale;
     reset.disabled = busy || (!dirty && !stale);
     reset.textContent = stale ? message('reload_selection') : message('discard');
     save.disabled = busy || stale || !dirty || included.size > 2048 || excluded.size > 2048;
@@ -80,7 +77,7 @@ export async function renderRemarkableSelection(view, entryId) {
     try {
       const options = fresh ? {} : {etag:tag};
       if (write) Object.assign(options, {method:'PUT', body:{
-        included:[...included], excluded:[...excluded], paused:pause.checked,
+        included:[...included], excluded:[...excluded], paused:paused(),
         ...(initial.automaticAvailable ? {automatic:automatic.checked} : {})
       }});
       const reply = await view.session.request(resource + query, options);
@@ -90,7 +87,7 @@ export async function renderRemarkableSelection(view, entryId) {
         initial = reply.data;
         included = new Set(initial.included);
         excluded = new Set(initial.excluded);
-        pause.checked = initial.paused;
+        enabled.checked = !initial.paused;
         automaticLabel.hidden = !initial.automaticAvailable;
         automatic.checked = initial.automaticWrites;
         stale = false;
@@ -221,11 +218,11 @@ export async function renderRemarkableSelection(view, entryId) {
   }
 
   function describeMode() {
-    const key = pause.checked ? 'progress_paused' : automatic.checked ? 'transfers' : 'no_transfer';
+    const key = paused() ? 'progress_paused' : automatic.checked ? 'transfers' : 'no_transfer';
     boundary.replaceChildren(icon('shield-check'), message(key));
   }
 
-  for (const box of [automatic,pause]) box.addEventListener('change', () => {
+  for (const box of [automatic,enabled]) box.addEventListener('change', () => {
     describeMode();
     notice('');
     controls();
