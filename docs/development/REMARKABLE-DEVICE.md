@@ -84,6 +84,40 @@ page 5, change only the last `Bus` to `Van` in Dagsverk. The original
 marked picture should remain available beside the new diagram during
 review. Keep the original evidence before resolving a conflict.
 
+### Compare the two copies offline
+
+To isolate changes to a picture, start with the baseline exported
+from the tablet before adding any marks. Keep the text unchanged for
+this sequence. Export again after marking pages 3 and 5. Move just the
+picture on page 3, reopen and export, then export once more after a
+second sync or reopening. Keep these four observations together.
+
+```sh
+observed=/path/to/coast-observations
+python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
+  --source "$kit/diagrams.md" --expect "$kit/diagrams.md" \
+  "$observed/baseline.rmdoc" "$observed/marked.rmdoc" \
+  "$observed/moved.rmdoc" "$observed/reopened.rmdoc"
+```
+
+Expect `REVIEW` for a changed picture or stroke. Each step compares
+the existing picture pages in order. Check the page numbers against
+the tablet. For pages 2 and 4, look for unchanged values throughout.
+
+| Field | What the comparison checks |
+| --- | --- |
+| Items and assets | The ordered image item IDs and assigned asset IDs. Changes to an existing author slot also affect the item check. |
+| Geometry | The ordered picture vertices and texture coordinates, even if a cropped preview looks identical. |
+| PNG files | The linked file set and its exact bytes. This can change without changing the image size. |
+| Stroke records and tombstones | The page's native pen and deletion records, including history. |
+
+These results describe changes on a page. Verify visually which
+picture each stroke follows and whether the tablet can still move
+and erase it. Do not infer a stroke association from an unchanged ID.
+The rig also moves one marked copy and substitutes a different
+flowchart at the same pixel size in temporary files. Those files stay
+outside the import kit.
+
 ## Keep each observation separate
 
 1. Record the date, tablet model, firmware and transfer method. If

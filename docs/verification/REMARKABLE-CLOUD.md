@@ -3,7 +3,16 @@
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
 [#833](https://github.com/turesheim/eclipse-timekeeper/issues/833).
-No combination is approved for automatic publication.
+New selections in Desktop can sync automatically. These tests use
+disposable data. No device and official-cloud combination has been
+verified for production use.
+
+| Evidence | What it establishes | What remains open |
+| --- | --- | --- |
+| [Paper Pro exports](#native-records-on-24-december-2026) and [offline edits](#offline-mixed-edits-on-24-december-2026) | The reader and writer preserved the observed picture and ink records. | Live delivery and reflow after synchronization. |
+| [Scrolling text](#long-scrolling-text-on-30-december-2026) and [mixed sample](#mixed-device-sample-on-30-december-2026) | A tester reopened the edited samples on a Paper Pro. | Duplicate figures and their annotation positions across devices. |
+| [Private Linux rig](#native-linux-rig-and-duplicate-figures-on-3031-december-2026), [recovery](#desktop-merge-and-recovery-on-31-december-2026) and [linked pictures](#linked-pictures-on-31-december-2026) | Packaged clients, a second writer and disposable cloud state exercised synchronization and recovery. | Offline reconnection through the official service. |
+| [Provider attempt](#provider-attempt) | The test account without a linked tablet could not pair. | Linked account setup, token reuse, revocation, concurrency and subscription requirements. |
 
 ## Isolated service
 
@@ -720,6 +729,24 @@ saved 54 screenshots and the PostgreSQL 18.7 run saved 36. Both
 verified the checksums of 14 synthetic exports. All these runs used
 rmfakecloud v0.0.34. Physical rendering of the scrolling pictures
 and the duplicate diagrams remains unverified.
+
+## Linked pictures on 31 December 2026
+
+Two worker cases failed at `4b94d7de`. After a peer inserted a paragraph,
+a replacement PNG never reached the notebook. In a separate case an
+unchanged PNG prevented a text decision about an annotated table.
+At `4395d8f4`, 153 focused Java tests and 12 Chromium HTTPS cases
+passed. An older stored link position could follow the same mapped
+file. Changing the file during a diagram review invalidated the
+decision. Restoring its bytes allowed a new decision.
+
+In the packaged H2 and PostgreSQL 18.7 runs, the peer inserted
+**At dawn.** above two picture links in **Trip log**. Dagsverk then
+changed Monday's distance from 8 to 9 km in the first PNG. The
+peer saw exactly two root updates. The original page IDs, placements,
+scenes, other PNG and unrelated library entries survived. Each run
+checked all 14 exports against its manifest. These tests used
+rmfakecloud v0.0.34 on the native Linux builder.
 
 ## Provider attempt
 

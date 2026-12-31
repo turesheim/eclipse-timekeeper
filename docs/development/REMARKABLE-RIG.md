@@ -318,6 +318,14 @@ checks must preserve the paragraph, checkmarks, both page placements
 and the second PNG. The peer checks each scene and the root generation.
 These checks run without a tablet.
 
+The [offline comparison](REMARKABLE-DEVICE.md#compare-the-two-copies-offline)
+identifies changed placements, PNG files and pen records by page.
+The fixture check uses a temporary copy of the marked notebook. It
+moves the second flowchart and then changes one edge to a dashed line
+without changing the raster dimensions. The marked sequence and both
+unmarked pages must stay intact. The comparison must flag the changes
+for review and keep notebook identifiers out of the report.
+
 The clean rehearsal also checks a Markdown heading, table and flowchart.
 It edits the heading twice, inserts a paragraph above the graphics and
 removes that paragraph. An independent reader checks each version. The
