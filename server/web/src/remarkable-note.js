@@ -1,5 +1,6 @@
 import {t} from './i18n.js';
 import {noteTitle} from './note-title.js';
+import {diagramAction} from './remarkable-diagrams.js';
 
 const resource = '/remarkable/selection';
 const message = (key, values) => t('remarkable.' + key, values);
@@ -11,6 +12,7 @@ export function remarkableNote(view, action) {
   const remove = action(message('note_remove'), () => void change(true), 'remarkable');
   sync.hidden = remove.hidden = true;
   view.documentTools.append(sync, remove);
+  const diagrams = diagramAction(view, action);
   const feedback = document.createElement('p');
   feedback.hidden = true;
   let current;
@@ -49,7 +51,9 @@ export function remarkableNote(view, action) {
 
   function controls(write, paired) {
     const note = view.note;
-    const id = paired && view.visible && !note?.deleted && kinds.has(note?.kind) ? note.id : null;
+    const visible = view.visible && view.session && !note?.deleted && kinds.has(note?.kind) ? note.id : null;
+    diagrams(visible);
+    const id = paired ? visible : null;
     if (current && (current.id !== id || current.session !== view.session || current.generation !== view.generation)) {
       current = null;
       notice();

@@ -273,6 +273,26 @@ other unsupported syntax stay readable as source. If a picture already
 exists, an unsafe change keeps the previous picture for review. For
 a more complex drawing, link a local PNG.
 
+### See handwriting on a diagram
+
+In **Notes**, open a saved note with a Mermaid or PlantUML block. Choose
+**Note tools → View diagrams**. If the note has several diagrams, use
+the list above the preview to choose one. Line numbers start at the
+first line after the private header.
+
+| View | What you see |
+| --- | --- |
+| **Diagram** | The saved diagram without handwriting. |
+| **Annotated** | The tablet picture with its handwriting. When the source changes, the earlier picture appears beside the current one. |
+| **Source** | The Markdown fence as text. Edit it in the note. |
+| **Previous** | The earlier picture without handwriting. Expand **Previous source** to read the earlier fence. |
+
+Only available views appear. Switching views leaves the notebook untouched.
+If Dagsverk cannot tell which diagram the ink belongs to, the earlier page
+appears separately. Use **Compare versions** when a change needs review.
+You can also view diagrams from a restored account archive while offline
+from the reMarkable service. Viewing them does not enable synchronization.
+
 ## Troubleshooting
 
 - **Sign-in returns to the login page.** On a forwarded HTTP port,

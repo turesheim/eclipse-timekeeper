@@ -62,6 +62,7 @@ async function fixture(page, paired = false, automaticWrites = false) {
       'Cache-Control':'no-store','X-Timekeeper-Owner':Buffer.from(owner).toString('base64url'),
       ETag:'"pair-' + calls.length + '"'
     }});
+    if (url.pathname.startsWith('/api/v1/remarkable/diagrams/')) return route.fallback();
     if (method === 'GET') return reply(url.pathname.endsWith('/sync') ? progress : state);
     expect(request.headers()['if-match']).toBe('"pair-' + calls.length + '"');
     expect(url.search).toBe('');
@@ -341,12 +342,12 @@ test('a read-only user can review the selection in Norwegian on narrow Desktop',
 });
 
 async function openNote(page, request, {language='en-GB',name='Field notes.md', paired=true, readOnly=false,
-  inherited=false, failure, paused=false, automaticWrites=false} = {}) {
+  inherited=false, failure, paused=false, automaticWrites=false, content='Workshop notes'} = {}) {
   await login(page,request,{language,readOnly});
   if (language === 'nb-NO') await setTheme(page,'timekeeper-dark');
   const headers = {Authorization:'Bearer ' + process.env.TIMEKEEPER_WEB_TOKEN};
   const response = await request.put('/api/v1/notes/files?' + new URLSearchParams({path:name}), {
-    headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'}, data:Buffer.from('Workshop notes')
+    headers:{...headers,'Content-Type':'application/octet-stream','If-None-Match':'*'}, data:Buffer.from(content)
   });
   expect(response.ok()).toBe(true);
   const {id} = await response.json();
@@ -359,6 +360,145 @@ async function openNote(page, request, {language='en-GB',name='Field notes.md', 
   await expect(trigger).toBeEnabled();
   return {...scope, id, headers, trigger, menu:page.getByRole('menu',{name:tools,exact:true})};
 }
+
+const ferryDiagram = [
+  '~~~mermaid', 'flowchart LR', 'A[Harbour] --> B[Ferry]', 'B --> C[Cabin]', '~~~'
+].join('\n');
+const ferrySequence = [
+  '~~~plantuml', '@startuml', 'participant "Field team" as A', 'participant "Ferry office" as B',
+  'A -> B: Check crossings', 'B --> A: 10.45 to Øya', '@enduml', '~~~'
+].join('\n');
+
+test('diagram previews read a saved note without pairing and switch between literal fences', async ({page,request}) => {
+  const content = '---\nprivate: hidden\n---\n# Island trip\n\n' + ferryDiagram + '\n\n' + ferrySequence;
+  const {id,trigger,menu,writes} = await openNote(page,request,{name:'Island trip.md',content,paired:false,readOnly:true});
+  await page.setViewportSize({width:1440,height:1000});
+  const where = page.url();
+  const calls = [];
+  page.on('request', req => {
+    if (req.url().endsWith('/remarkable/diagrams/' + id)) calls.push([req.method(),req.headers()['if-match']]);
+  });
+  await trigger.press('Enter');
+  const item = menu.getByRole('menuitem',{name:'View diagrams'});
+  await expect(item.locator('[aria-hidden=true]')).toHaveText('rM');
+  await item.press('Enter');
+  const dialog = page.getByRole('dialog',{name:/Diagrams in Island trip/});
+  const selector = dialog.getByRole('combobox',{name:'Choose a diagram'});
+  await expect(selector).toHaveValue('Mermaid · Line 3');
+  await expect(dialog.getByRole('img')).toHaveJSProperty('complete',true);
+  await expect(dialog.getByRole('button',{name:'Annotated'})).toHaveCount(0);
+  await captureScreenshot(page,{path:'test-results/remarkable-diagrams-clean.png'});
+  await selector.selectOption({index:1});
+  await expect(dialog.getByRole('img')).toHaveJSProperty('complete',true);
+  await captureScreenshot(page,{path:'test-results/remarkable-diagrams-sequence.png'});
+  await dialog.getByRole('button',{name:'Source'}).press('Enter');
+  await expect(dialog.getByRole('region')).toHaveText(ferrySequence);
+  await expect(dialog).not.toContainText('private: hidden');
+  await captureScreenshot(page,{path:'test-results/remarkable-diagrams-source.png'});
+  expect(calls).toEqual([['GET',expect.stringMatching(/^".+"$/)]]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page).toHaveURL(where);
+  expect(writes).toEqual([]);
+});
+
+// Use real server renderings from the saved note. Only the earlier page and its pen mark are simulated.
+async function markedDiagram(page,id,{restored=false} = {}) {
+  const calls = [];
+  await page.route('**/api/v1/remarkable/diagrams/' + id, async route => {
+    calls.push(route.request().method());
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+    const [current,old] = body.figures;
+    const ink = await page.evaluate(async png => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + png;
+      await image.decode();
+      const layer = document.createElement('canvas');
+      layer.width = image.naturalWidth;
+      layer.height = image.naturalHeight;
+      const pen = layer.getContext('2d');
+      pen.strokeStyle = '#aa331a';
+      pen.lineWidth = 4;
+      pen.beginPath();
+      pen.ellipse(layer.width * .50, layer.height * .51, layer.width * .135, layer.height * .35, -.04, 0, Math.PI * 2);
+      pen.stroke();
+      return layer.toDataURL().split(',')[1];
+    },old.diagram);
+    const item = {...current,previous:old.diagram,previousSource:old.source,ink,page:2};
+    await route.fulfill({response,json:{...body,restored,review:!restored,figures:[item]}});
+  });
+  return calls;
+}
+
+for (const [language,width,height,name,open,annotated,clean,previous] of [
+  ['en-GB',1440,1000,'Travel plan.md','View diagrams','Annotated','Diagram','Previous'],
+  ['nb-NO',390,844,'Reiseplan.md','Vis diagrammer','Med håndskrift','Diagram','Tidligere']
+]) {
+  test('diagram ink stays on the earlier rendering in ' + language, async ({page,request}) => {
+    const restored = language === 'nb-NO';
+    const content = ferryDiagram.replace('Ferry','Bus') + '\n\n' + ferryDiagram;
+    const {id,trigger,menu,writes} = await openNote(page,request,{language,name,content,paired:!restored});
+    await page.setViewportSize({width,height});
+    const calls = await markedDiagram(page,id,{restored});
+    await expect(page.locator('#notes-panel .markdown-mermaid-preview img').first()).toBeVisible();
+    await trigger.press('Enter');
+    await menu.getByRole('menuitem',{name:open}).press('Enter');
+    const dialog = page.locator('dialog.remarkable-diagrams');
+    const choose = label => dialog.getByRole('button',{name:label,exact:true});
+    await expect(choose(annotated)).toHaveAttribute('aria-pressed','true');
+    const images = dialog.getByRole('img');
+    await expect(images).toHaveCount(3);
+    await expect(images.last()).toHaveJSProperty('complete',true);
+    const [now,old,ink] = await Promise.all([0,1,2].map(i => images.nth(i).boundingBox()));
+    expect(old).toEqual(ink);
+    expect(now).not.toEqual(ink);
+    if (restored) {
+      await expect(dialog).toContainText('gjenopprettet notatbok');
+      await expect(dialog.getByRole('link')).toHaveCount(0);
+    } else await expect(dialog.getByRole('link',{name:'Compare versions'})).toHaveAttribute('href','#account/remarkable/review/'+id);
+    expect(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
+    await captureScreenshot(page,{path:'test-results/remarkable-diagrams-ink-' + language + '.png'});
+    expect((await new AxeBuilder({page}).include('.remarkable-diagrams').analyze()).violations).toEqual([]);
+    await choose(clean).click();
+    await expect(images).toHaveCount(1);
+    const latest = await images.first().getAttribute('src');
+    await choose(previous).click();
+    await expect(images).toHaveCount(1);
+    expect(await images.first().getAttribute('src')).not.toBe(latest);
+    await choose(annotated).click();
+    await expect(images).toHaveCount(3);
+    expect(calls).toEqual(['GET']);
+    expect(writes).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test('diagram previews keep unsupported source inert and discard a stale result', async ({page,request}) => {
+  const content = ferrySequence.replace('A -> B: Check crossings','!include https://example.invalid/never.puml');
+  const outside = [];
+  page.on('request', req => { if (req.url().includes('example.invalid/never')) outside.push(req.url()); });
+  const {id,writes} = await openNote(page,request,{name:'Unknown drawing.md',content,paired:false});
+  const panel = page.locator('#notes-panel');
+  await clickNoteAction(page,panel,'View diagrams');
+  const dialog = page.locator('dialog.remarkable-diagrams');
+  await expect(dialog.getByRole('region')).toHaveText(content);
+  await expect(dialog.getByRole('img')).toHaveCount(0);
+  await expect(dialog).toContainText('unsupported syntax');
+  await dialog.getByRole('button',{name:'Close'}).click();
+  await page.route('**/api/v1/remarkable/diagrams/' + id, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,status:412,json:{code:'STALE_VERSION'}});
+  });
+  await clickNoteAction(page,panel,'View diagrams');
+  await expect(dialog.getByRole('alert')).toContainText('saved note changed');
+  await expect(dialog.getByRole('region')).toHaveCount(0);
+  expect(outside).toEqual([]);
+  expect(writes).toEqual([]);
+});
 
 for (const [language,width,height,name,sync,remove] of [
   ['en-GB',1440,1000,'Field notes.md','Sync with reMarkable','Remove from reMarkable'],
