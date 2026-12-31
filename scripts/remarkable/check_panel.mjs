@@ -35,6 +35,11 @@ async function exercise() {
   await page.locator('#token').fill(data.token);
   await page.locator('#login-form [type="submit"]').click();
   await page.locator('#workspace').waitFor();
+  if (data.inline) {
+    await checkGuide(page,api,headers);
+    await api.dispose();
+    return;
+  }
   if (data.restoredDiagrams) {
     await checkDiagramInk(page,api,headers);
     await api.dispose();
@@ -762,6 +767,56 @@ async function checkDiagramInk(page,api,headers,poll) {
   await page.reload();
   await compareHeld();
   console.log('PASS Desktop showed ink on the right copies and held the earlier annotated sequence for review');
+}
+
+async function checkGuide(page,api,headers) {
+  stage = 'receive a one-page guide while an unrelated diagram is under review';
+  const path = 'Landing/Fjord guide.md';
+  const url = '/api/v1/notes/resolve?' + new URLSearchParams({path});
+  await expect.poll(async()=>(await api.get(url,{headers})).status(),
+    {timeout:120000,intervals:[500,1000,2000]}).toBe(200);
+  const {id} = await (await api.get(url,{headers})).json();
+  const source = await api.get('/api/v1/notes/entries/'+id+'/content',{headers});
+  const expected = readFileSync('/tmp/inline-note.md');
+  expect((await source.body()).equals(expected)).toBe(true);
+  const text = expected.toString();
+  expect(text).toMatch(/^Fjord guide 🫐[\s\S]*Første stopp\.[\s\S]*Distance table[\s\S]*Route[\s\S]*Ferry message[\s\S]*Colour key[\s\S]*FINISH/);
+  const names = text.match(/remarkable-[a-f0-9]{64}\.png/g);
+  expect(names).toHaveLength(4);
+  expect(new Set(names).size).toBe(4);
+  for (const name of names) {
+    const asset = await api.get('/api/v1/journal-assets/'+name,{headers});
+    expect(asset.ok()).toBe(true);
+    expect('remarkable-'+createHash('sha256').update(await asset.body()).digest('hex')+'.png').toBe(name);
+  }
+  const {value} = await resource(api,headers,'/api/v1/remarkable/sync');
+  expect(value).toMatchObject({automaticWrites:true,review:1,queued:0,blocked:0});
+
+  stage = 'reopen the received text and all four owned pictures';
+  await page.reload();
+  await page.locator('#workspace').waitFor();
+  await page.locator('[data-tab=notes]').click();
+  const navigation = page.locator('#notes-navigation');
+  await navigation.getByRole('button',{name:'Landing',exact:true}).click();
+  await navigation.getByRole('button',{name:/(?:^| · )Landing\/Fjord guide\.md$/}).click();
+  const note = page.locator('#notes-formatted');
+  await expect(note).toContainText('Fjord guide 🫐');
+  await expect(note).toContainText('FINISH');
+  const pictures = note.locator('img[data-wiki-embed]');
+  await expect(pictures).toHaveCount(4);
+  await page.mouse.move(1,1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({path:'/evidence/inline-text.png'});
+  await page.setViewportSize({width:1440,height:1550});
+  for (const picture of await pictures.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await expect(picture).toHaveAttribute('src',/^blob:/);
+    await picture.evaluate(img=>img.decode());
+  }
+  await pictures.last().evaluate(img=>img.scrollIntoView({block:'end',behavior:'instant'}));
+  for (const picture of await pictures.all()) await expect(picture).toBeInViewport();
+  await page.screenshot({path:'/evidence/inline-panels.png'});
+  console.log('PASS Desktop received the entire guide and four distinct owned previews with the earlier review intact');
 }
 
 async function prepareNotes(api,headers) {

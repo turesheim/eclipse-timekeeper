@@ -1,6 +1,6 @@
 # Check synthetic notebooks on a test tablet
 
-This kit contains five synthetic notebooks and successive local edits.
+This kit contains six synthetic notebooks and successive local edits.
 It was checked with a packaged Dagsverk reader. A physical tablet may
 reject the format or change the document during import. Use only a
 disposable test library and a tablet intended for testing. Keep personal
@@ -32,8 +32,9 @@ Importing several versions could overwrite or duplicate the notebook.
 | `checklist.rmdoc` | Native heading, subheading, checkboxes, bold, italic, a bullet and two picture pages | Check **Pack the blue bag**, sync, reopen and export. Compare against `checked.md`. Keep `checked.rmdoc` offline. |
 | `trail.rmdoc` | One scrolling text page with **START**, **Trail 07** and **FINISH** in that order | Edit a word near **START**, then close and reopen. Check **Point 07.1** and reopen again. Verify both edits, all three markers and the neighbouring tasks. |
 | `diagrams.rmdoc` | **Coast route** on page 1, identical Mermaid pictures on pages 2 and 3 and identical PlantUML pictures on pages 4 and 5 | Draw on pages 3 and 5 only. Keep the simulated `diagrams-marked.rmdoc` on the computer. |
+| `inline.rmdoc` | **Fjord guide 🫐** on one scrolling page. Look for a table, flowchart with a blue arrow, sequence and colour grid | Follow the reflow check below. Keep `inline.md` as a text reference. |
 
-The Markdown files include hidden frontmatter. The separate JSON files
+Some Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
 For the mixed notebook the typed source excludes its two placed images.
 The small tick to the right is a pen stroke, separate from the checkbox.
@@ -47,6 +48,23 @@ page with the packaged writer. These are temporary proposals. Each
 must trigger layout review. To repeat that test locally with a fresh
 browser export, see “Test edits on a mixed page” in the matching
 checkout's `docs/development/REMARKABLE-RIG.md`.
+
+## Check pictures as the text moves
+
+**Fjord guide** is an experiment. The kit attaches each picture to a
+different blank paragraph below a caption. The empty rows in
+`inline.md` reserve space. The pictures and pen mark live in the
+notebook. Dagsverk does not use this experimental layout when sending a note.
+
+1. Check that the four pictures follow their captions and that you can
+   scroll from the heading to **FINISH** without changing pages. Record
+   any overlap or clipping before attempting edits.
+2. Insert a few lines above **1. Distance table**. Reopen and check that
+   all four pictures moved with their captions. The blue arrow should
+   still point to the flowchart under **2. Route**.
+3. Move just the arrow with the lasso. Reopen, erase it, reopen again
+   and check the text, checkbox and four pictures. Keep a separate
+   export at each stage for comparison.
 
 ## Distinguish duplicate diagrams
 

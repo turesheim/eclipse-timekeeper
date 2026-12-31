@@ -430,6 +430,7 @@ class CloudRigTest(unittest.TestCase):
             'figures.rmdoc', 'first-edit.rmdoc', 'second-edit.rmdoc', 'inserted.rmdoc', 'removed.rmdoc',
             'checklist.rmdoc', 'checked.rmdoc', 'trail.rmdoc',
             'diagrams.rmdoc', 'diagrams-marked.rmdoc',
+            'inline.rmdoc',
             'mixed/original.rmdoc', 'mixed/first-edit.rmdoc', 'mixed/second-edit.rmdoc',
         }, {name for name in actual if name.endswith('.rmdoc')})
         self.assertNotIn('login.json', actual)
