@@ -147,7 +147,12 @@ public final class DesktopWorkerProbe {
     private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
     private static final String TRIP_PREFIXED = TRIP_UPDATED.replace("**compass**", "**brass compass**");
     private static final String TRIP_EXTENDED = TRIP_PREFIXED.replace("compass**", "compass case**");
+    private static final String TRIP_LOCAL = TRIP_EXTENDED.replace("Fieldwork", "Lake survey").replace("the map.", "the key.");
+    private static final String TRIP_HEADING = TRIP_EXTENDED.replace("Fieldwork", "Hill survey");
+    private static final String TRIP_PEER = TRIP_HEADING.replace("the map.", "the lamp.");
+    private static final String TRIP_SHARED = TRIP_HEADING.replace("the map.", "the key.");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
+    private static final Path TRIP_LIBRARY = Path.of("/tmp/trip-library.json");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
     private static final Path DIAGRAM_LIBRARY = Path.of("/tmp/diagram-library.json");
 
@@ -214,7 +219,8 @@ public final class DesktopWorkerProbe {
 
     private static void tripFiles() throws IOException {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED)
-                .put("prefixed", TRIP_PREFIXED).put("extended", TRIP_EXTENDED);
+                .put("prefixed", TRIP_PREFIXED).put("extended", TRIP_EXTENDED)
+                .put("local", TRIP_LOCAL).put("peer", TRIP_PEER).put("shared", TRIP_SHARED);
         Files.write(Path.of("/tmp/trip.json"), JsonValues.MAPPER.writeValueAsBytes(notes));
         var graphics = RemarkableDiagram.render("| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
                 + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n\n"
@@ -349,8 +355,7 @@ public final class DesktopWorkerProbe {
                     System.out.println("PASS peer inserted a word just inside the opening bold switch");
                 } else if (extended) {
                     System.out.println("PASS peer found both words inside the same emphasis and no duplicate publication");
-                    rememberLibrary(cloud, folder.toString(), TRAIL_LIBRARY);
-                    Files.writeString(Path.of("/tmp/trail.md"), FigureProbe.trailSource());
+                    rememberLibrary(cloud, folder.toString(), TRIP_LIBRARY);
                 }
                 System.out.println("PASS peer verified new native emphasis, checkbox, page IDs and both original PNGs");
                 return;
@@ -366,6 +371,53 @@ public final class DesktopWorkerProbe {
         }
     }
 
+    /** Only the selected notebook may change. Count both peer saves, the merge, trash and recovery. */
+    private static void reviewTrip(RemarkableCloud peer, RemarkableLibrary cloud, CloudProbe.Writer writer,
+            String stage) throws Exception {
+        var before = JsonValues.MAPPER.readTree(TRIP_LIBRARY.toFile());
+        var entries = before.path("entries");
+        String ids = Files.readString(Path.of("/tmp/automatic-notebook"));
+        var parts = ids.split("/", 4);
+        var doc = UUID.fromString(parts[2]);
+        var identity = new RemarkableSource.Identity("owner-c", UUID.fromString(parts[0]), doc);
+        boolean editing = stage.equals("trip-peer");
+        boolean restoring = stage.equals("trip-restored");
+        check(entries.size() == cloud.entries().size()
+                && cloud.root().generation() == before.path("generation").asLong() + (editing ? 0 : restoring ? 5 : 3),
+                "Unexpected publication count during Trip log review");
+        for (var item : cloud.entries().values()) {
+            if (editing || !item.name().equals(doc.toString()))
+                check(item.hash().equals(entries.path(item.name()).textValue()), "Changed an unrelated library entry");
+        }
+        var metadata = cloud.metadata(doc);
+        check(!metadata.deleted() && metadata.parent().equals(parts[1]) && parts[1].equals(before.path("folder").asText()),
+                "Trip log did not return to its original folder");
+        var book = cloud.download(doc, metadata.revision());
+        check(parts[3].equals(checkTrip(book, identity, editing ? TRIP_EXTENDED : TRIP_SHARED)),
+                "Trip log changed page or picture identities");
+        if (editing) {
+            WorkerProbe.peerEdit(peer, identity, TRIP_EXTENDED, TRIP_HEADING);
+            WorkerProbe.peerEdit(peer, identity, TRIP_HEADING, TRIP_PEER);
+            System.out.println("PASS peer edited both paragraphs while the saved selection was paused");
+            return;
+        }
+        var saved = Path.of("/tmp/trip-members.json");
+        var members = JsonValues.object();
+        for (var file : cloud.files(doc, true).values())
+            if (!file.name().equals(doc + ".metadata")) members.put(file.name(), file.hash());
+        if (!restoring) {
+            Files.write(saved, JsonValues.MAPPER.writeValueAsBytes(members));
+            writer.trashTrip(cloud, book, parts[1]);
+            check("trash".equals(RemarkableLibrary.open(peer).metadata(doc).parent()), "Peer did not trash Trip log");
+            System.out.println("PASS peer read both chosen paragraphs and moved the same notebook to the trash");
+            return;
+        }
+        check(members.equals(JsonValues.MAPPER.readTree(saved.toFile())), "Restoring the notebook changed its contents");
+        rememberLibrary(cloud, parts[1], TRAIL_LIBRARY);
+        Files.writeString(Path.of("/tmp/trail.md"), FigureProbe.trailSource());
+        System.out.println("PASS restored Trip log once under the original ID with every scene and image unchanged");
+    }
+
     public static void main(String[] args) throws Exception {
         for (var nic : NetworkInterface.networkInterfaces().toList())
             check(nic.isLoopback(), "Test requires a loopback-only network");
@@ -376,6 +428,10 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
+        if (args.length == 1 && Set.of("trip-peer", "trip-trash", "trip-restored").contains(args[0])) {
+            reviewTrip(peer, original, other, args[0]);
+            return;
+        }
         if (args.length == 1 && Set.of("diagrams-sent", "diagrams-held").contains(args[0])) {
             diagrams(original, args[0].equals("diagrams-sent"));
             return;

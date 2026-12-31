@@ -342,7 +342,8 @@ async function automaticSync(page,api,headers,card) {
   }[data.automatic];
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
-  const {original,returned,updated,prefixed,extended} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
+  const trip = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
+  const {original,returned,updated,prefixed,extended} = trip;
   async function openTrip(image) {
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
@@ -468,6 +469,12 @@ async function automaticSync(page,api,headers,card) {
     expect(manualRequests).toEqual([]);
   }
 
+  if (data.automatic.startsWith('trip-')) {
+    await reviewTrip(page,api,headers,card,trip,document,poll,converged);
+    expect(await content(control)).toBe('# Test note\n');
+    expect(manualRequests).toEqual([]);
+    return;
+  }
   if (data.automatic === 'diagrams') return converged();
   if (data.automatic === 'diagrams-returned') {
     await checkDiagramInk(page,api,headers,poll);
@@ -549,6 +556,86 @@ async function automaticSync(page,api,headers,card) {
   }
 }
 
+async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
+  const progress = card.locator('.remarkable-progress');
+  const toggle = progress.getByRole('switch',{name:'Synchronization'});
+  const status = async () => (await resource(api,headers,'/api/v1/remarkable/sync')).value;
+  const last = '/tmp/trip-last-success';
+  const path = '/api/v1/notes/entries/'+id+'/content';
+  const read = async () => (await api.get(path,{headers})).text();
+  if (data.automatic === 'trip-pause') {
+    stage = 'pause the saved selection before two independent edits';
+    await expect(toggle).toBeChecked();
+    await toggle.press('Space');
+    await expect(progress).toContainText('Sync paused');
+    await expect(toggle).not.toBeChecked();
+    const source = await api.get(path,{headers});
+    expect(await source.text()).toBe(trip.extended);
+    await replace(api,{...headers,'Content-Type':'application/octet-stream'},path,source.headers().etag,
+      Buffer.from(trip.local));
+    expect(await read()).toBe(trip.local);
+    expect((await status()).phase).toBe('PAUSED');
+  } else if (data.automatic === 'trip-review') {
+    stage = 'resume the saved selection after both edits';
+    await expect(progress).toContainText('Sync paused');
+    await expect(toggle).not.toBeChecked();
+    await toggle.press('Space');
+    await expect.poll(async()=> (await status()).phase,poll).toBe('ATTENTION');
+    await progress.getByRole('button',{name:'Refresh status'}).click();
+    stage = 'open the two overlapping paragraphs';
+    // Fit the draft and choices above the fixed application bar in the same capture.
+    await page.setViewportSize({width:1440,height:1600});
+    await progress.getByRole('link',{name:'Compare versions of Trip log'}).click();
+    const review = page.locator('.remarkable-review');
+    const changes = review.getByRole('group',{name:/^Change /});
+    await expect(changes).toHaveCount(2);
+    expect(await review.locator('.remarkable-text').allTextContents()).toEqual([trip.extended,trip.local,trip.peer]);
+    stage = 'combine the peer heading and local paragraph';
+    const apply = review.getByRole('button',{name:'Apply decision'});
+    await changes.first().getByRole('button',{name:'Use reMarkable',exact:true}).press('Space');
+    await expect(apply).toBeDisabled();
+    await changes.last().getByRole('button',{name:'Use Dagsverk',exact:true}).press('Space');
+    await expect(review.getByLabel('Merged text')).toHaveValue(trip.shared);
+    await expect(apply).toBeEnabled();
+    await review.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+    await expect(changes.first()).toBeInViewport();
+    await expect(apply).toBeInViewport();
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/trip-review.png'});
+    stage = 'apply the reviewed paragraphs and continue automatic sync';
+    await apply.press('Enter');
+    await expect(review.getByRole('status')).toContainText('Decision saved',{timeout:30000});
+    await converged();
+    stage = 'read the accepted merge before the trash test';
+    expect(await read()).toBe(trip.shared);
+    writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
+    console.log('PASS Desktop merged a peer heading with local prose and kept automatic sync enabled');
+  } else {
+    stage = 'wait for a fresh automatic pass after the peer trashed the notebook';
+    const previousSuccess = readFileSync(last,'utf8');
+    await expect.poll(async()=>{
+      const value = await status();
+      return value.lastSuccess && value.lastSuccess !== previousSuccess && value.phase;
+    },poll).toBe('UP_TO_DATE');
+    await converged();
+    stage = 'reopen the shared Trip log with both images after recovery';
+    expect(await read()).toBe(trip.shared);
+    await progress.getByRole('button',{name:'Refresh status'}).click();
+    await expect(progress).toContainText('Up to date in the cloud');
+    await expect(toggle).toBeChecked();
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+    const note = page.locator('#notes-formatted');
+    await expect(note).toContainText('Hill survey');
+    await expect(note).toContainText('and the key.');
+    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
+    await expect(pictures).toHaveCount(2);
+    await pictures.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/trip-restored.png'});
+  }
+}
+
 async function checkDiagramInk(page,api,headers,poll) {
   const id = readFileSync('/tmp/diagrams-id','utf8');
   const content = '/api/v1/notes/entries/'+id+'/content';
@@ -573,6 +660,7 @@ async function checkDiagramInk(page,api,headers,poll) {
   }
   stage = 'wait for both independently annotated diagrams';
   await expect.poll(async()=> (await status()).figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
+  stage = 'check the unchanged Markdown and open all four diagrams';
   const source = await api.get(content,{headers});
   expect((await source.body()).equals(Buffer.from(original))).toBe(true);
   await open();
@@ -587,8 +675,12 @@ async function checkDiagramInk(page,api,headers,poll) {
     expect(await images.first().boundingBox()).toEqual(await images.last().boundingBox());
     await page.mouse.move(1,1);
     await page.screenshot({path:'/evidence/'+file+'.png'});
+    const ink = await images.last().getAttribute('src');
     await mode('Diagram').click();
     await expect(images).toHaveCount(1);
+    await mode('Annotated').click();
+    await expect(images).toHaveCount(2);
+    expect(await images.last().getAttribute('src')).toBe(ink);
   }
   await page.keyboard.press('Escape');
   await page.locator('#account').click();
@@ -599,7 +691,9 @@ async function checkDiagramInk(page,api,headers,poll) {
   const saved = await api.put(content,{headers:{...headers,'Content-Type':'application/octet-stream',
     'If-Match':source.headers().etag},data:Buffer.from(revised)});
   expect(saved.ok()).toBe(true);
+  stage = 'wait for review of the annotated layout';
   await expect.poll(async()=> (await status()).review,poll).toBe(true);
+  stage = 'compare the current sequence with the previous annotated sequence';
   await page.reload();
   await open();
   await select.selectOption({index:3});
