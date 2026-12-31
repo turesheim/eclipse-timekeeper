@@ -684,6 +684,12 @@ browser was polling for review. The two bounded diagram polls now
 fetch a fresh note validator on that response. A stale write or an
 unexpected response still fails the test.
 
+Another H2 run reached a newer success timestamp before the final
+provider count check failed. The probe now waits for the actual
+provider update while the server stays active. It polls only at the
+generation produced by the trash write. A duplicate publication still
+fails the exact count check.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged
