@@ -32,11 +32,12 @@ test('journal task details show editable daily and weekly schedule defaults',asy
   const dailyNote=await api('GET','/day-notes/'+date),weeklyNote=await api('GET','/week-notes/'+week);
   await api('PUT','/day-notes/'+date,{body:'- [ ] Daily review\n'},{'If-Match':dailyNote.headers().etag});
   await api('PUT','/week-notes/'+week,{body:'- [ ] Weekly review\n'},{'If-Match':weeklyNote.headers().etag});
-  await page.locator('#refresh').click();
-  await expect(page.locator('#status')).toHaveText('Up to date');
-  await chooseTodayDate(page,date);
+  // The account may already have this day open with the pre-seed body.
+  await page.goto('/web/?day='+date);
+  await expect(page.locator('#today-title')).toHaveAttribute('data-date',date);
 
   const daily=page.locator('#today-note-editor');
+  await expect(daily.locator('li p')).toHaveText('Daily review');
   let dialog=await edit(daily,daily.locator('li p'));
   const notes=dialog.locator('textarea[name=bodyContent]');
   await notes.fill('');

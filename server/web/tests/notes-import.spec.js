@@ -120,6 +120,11 @@ test('Obsidian imports use filenames across navigation, recent notes and search 
     const item=noteEntry(page.locator('#notes-navigation'),path);await expect(item).toHaveText('Security review');await expect(item).toHaveAccessibleName(path);await item.click();
     await expect(page.locator('#notes-document-title')).toHaveText('Security review');await expect(page.locator('#notes-formatted .markdown-callout input')).toHaveValue('Viktig!');await expect(page.locator('#notes-formatted h2')).toHaveText('Må avklares');await expect(page.locator('#notes-formatted').getByRole('checkbox')).toHaveCount(1);await expect(page.locator('#notes-formatted iframe')).toHaveCount(0);
     await expect(page.locator('#notes-recent-notes [data-recent-note="'+entry.id+'"]')).toContainText('Security review');
+    // Wait for the imported account's index before testing the result label in the UI.
+    await expect.poll(async()=>{
+      const reply=await client.get('/api/v1/notes/search?'+new URLSearchParams({q:'Security review'}));
+      return reply.status();
+    },{timeout:30000}).toBe(200);
     const panel=await searchNotes(page,'Security review');await expect(panel.locator('[data-search-note="'+entry.id+'"] .notes-search-result-title')).toHaveText('Security review');await panel.getByRole('button',{name:'Close',exact:true}).click();
     await captureScreenshot(page,{path:'test-results/obsidian-formatted-import.png',fullPage:true});
     await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await captureScreenshot(page,{path:'test-results/obsidian-formatted-import-mobile.png'});await page.setViewportSize({width:1280,height:900});
