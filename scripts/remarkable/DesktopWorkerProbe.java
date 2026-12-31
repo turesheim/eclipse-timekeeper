@@ -382,9 +382,19 @@ public final class DesktopWorkerProbe {
         var identity = new RemarkableSource.Identity("owner-c", UUID.fromString(parts[0]), doc);
         boolean editing = stage.equals("trip-peer");
         boolean restoring = stage.equals("trip-restored");
-        check(entries.size() == cloud.entries().size()
-                && cloud.root().generation() == before.path("generation").asLong() + (editing ? 0 : restoring ? 5 : 3),
-                "Unexpected publication count during Trip log review");
+        long start = before.path("generation").asLong();
+        if (restoring) {
+            // Another successful pass can finish between accepting the merge and trashing the notebook.
+            // A timestamp alone cannot establish recovery. Wait only while the root is at the trash write.
+            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(120).toNanos();
+            while (cloud.root().generation() == start + 4 && System.nanoTime() < deadline) {
+                Thread.sleep(1000);
+                cloud = RemarkableLibrary.open(peer);
+            }
+        }
+        long writes = cloud.root().generation() - start;
+        check(entries.size() == cloud.entries().size() && writes == (editing ? 0 : restoring ? 5 : 3),
+                "Unexpected publication count during " + stage + ": " + writes);
         for (var item : cloud.entries().values()) {
             if (editing || !item.name().equals(doc.toString()))
                 check(item.hash().equals(entries.path(item.name()).textValue()), "Changed an unrelated library entry");

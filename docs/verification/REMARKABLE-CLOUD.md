@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–30 December 2026
+# reMarkable cloud verification on 21–31 December 2026
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -666,6 +666,29 @@ the earlier annotated sequence beside the current one. The peer still
 had the original wording and both pen marks. These checks used the
 isolated service. They do not establish how the official cloud handles
 trash or a disconnected physical tablet.
+
+## Trash recovery with an active server on 31 December 2026
+
+One supplementary H2 run timed out waiting for a successful pass after
+the peer trashed **Trip log** and the application restarted. That run
+did not record enough state to identify the cause. A repeat with the
+same package and restart succeeded. The rig now also checks deletion
+while Dagsverk stays up, and reports the last observed phase, counts
+and whether the success timestamp advanced on timeout.
+
+The uninterrupted checks passed with H2 and PostgreSQL 18.7. The peer
+verified one restoration under the same ID and folder and unchanged
+file hashes apart from metadata. These tests used rmfakecloud.
+Later in the H2 run, one diagram read returned HTTP 412 while the
+browser was polling for review. The two bounded diagram polls now
+fetch a fresh note validator on that response. A stale write or an
+unexpected response still fails the test.
+
+Another H2 run reached a newer success timestamp before the final
+provider count check failed. The probe now waits for the actual
+provider update while the server stays active. It polls only at the
+generation produced by the trash write. A duplicate publication still
+fails the exact count check.
 
 ## Provider attempt
 

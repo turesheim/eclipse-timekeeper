@@ -448,9 +448,11 @@ paragraph. After restart, the browser resumes sync and chooses the peer's
 heading and the Dagsverk paragraph. The test compares all three inputs,
 the draft, the saved Markdown and the text read back by the peer.
 
-The peer then moves that notebook to the trash. With sync still enabled,
-the browser waits for a new successful pass. The peer must find the same
-notebook in its original folder. Every file except the metadata must
+The peer then moves that notebook to the trash while the server stays
+up. A successful pass can finish just before deletion, so the peer
+waits for the next provider generation and checks the original notebook
+in its original folder. The browser then checks for a new successful
+automatic pass with no restart or manual request. Every file except the metadata must
 match the accepted merge. The library generation must account for two
 peer edits, one merge, the move to the trash and one restoration.
 

@@ -268,10 +268,11 @@ def exercise():
             worker('trip-peer')
             with server():
                 desktop(role='member', automatic='trip-review')
-            worker('trip-trash')
-            with server():
+                # This peer only touches the private provider. Keep the scheduler alive between the
+                # accepted merge and the trash event, including any pass that observed our save.
+                worker('trip-trash')
+                worker('trip-restored')
                 desktop(role='member', automatic='trip-restored')
-            worker('trip-restored')
             with server():
                 desktop(role='member', automatic='trail')
             worker('trail-sent')

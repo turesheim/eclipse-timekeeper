@@ -335,6 +335,14 @@ async function setupAccount(context) {
   if (logout.status() !== 204) throw new Error();
 }
 
+async function waitForTripPictures(note) {
+  // The editor inserts the image elements before the owned blob URLs have loaded.
+  const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
+  await expect(pictures).toHaveCount(2,{timeout:30000});
+  await expect.poll(() => pictures.evaluateAll(images =>
+    images.filter(image=>image.complete && image.naturalWidth > 0).length),{timeout:30000}).toBe(2);
+}
+
 async function automaticSync(page,api,headers,card) {
   const previous = data.automatic === 'legacy';
   const repairing = data.automatic === 'repair';
@@ -360,10 +368,7 @@ async function automaticSync(page,api,headers,card) {
     if (phrase) await expect(note.locator('strong').first()).toHaveText(phrase);
     else await expect(note).toContainText('Take the map.');
     await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image !== 'original'});
-    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
-    await expect(pictures).toHaveCount(2,{timeout:30000});
-    await expect.poll(() => pictures.evaluateAll(images =>
-      images.filter(image=>image.complete && image.naturalWidth > 0).length),{timeout:30000}).toBe(2);
+    await waitForTripPictures(note);
     await page.mouse.move(1,1);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/automatic-' + image + '.png'});
@@ -616,27 +621,35 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
     console.log('PASS Desktop merged a peer heading with local prose and kept automatic sync enabled');
   } else {
-    stage = 'wait for a fresh automatic pass after the peer trashed the notebook';
     const previousSuccess = readFileSync(last,'utf8');
+    const wait = 'wait for a fresh automatic pass after the peer trashed the notebook';
+    stage = wait;
     await expect.poll(async()=>{
       const value = await status();
-      return value.lastSuccess && value.lastSuccess !== previousSuccess && value.phase;
+      const advanced = !!value.lastSuccess && value.lastSuccess !== previousSuccess;
+      // Report only the phase and counts. Never log the status object or issue details.
+      const phase = /^[A-Z_]{1,32}$/.test(value.phase) ? value.phase : 'UNKNOWN';
+      stage = wait + ' (' + phase + ', queued ' + Number(value.queued) + ', review ' +
+        Number(value.review) + ', new success ' + advanced + ')';
+      return advanced && value.phase;
     },poll).toBe('UP_TO_DATE');
     await converged();
-    stage = 'reopen the shared Trip log with both images after recovery';
+    stage = 'verify the saved Trip log after cloud recovery';
     expect(await read()).toBe(trip.shared);
+    stage = 'confirm the automatic status after recovery';
     await progress.getByRole('button',{name:'Refresh status'}).click();
     await expect(progress).toContainText('Up to date in the cloud');
     await expect(toggle).toBeChecked();
+    stage = 'reopen the restored Trip log';
     await page.locator('[data-tab=notes]').click();
     await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
     const note = page.locator('#notes-formatted');
     await expect(note).toContainText('Hill survey');
     await expect(note).toContainText('and the key.');
-    const pictures = note.getByRole('img',{name:/^(Schedule\.png|Trail route)$/});
-    await expect(pictures).toHaveCount(2);
-    await pictures.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+    stage = 'load both images in the restored Trip log';
+    await waitForTripPictures(note);
     await page.mouse.move(1,1);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({path:'/evidence/trip-restored.png'});
   }
 }
@@ -648,11 +661,18 @@ async function checkDiagramInk(page,api,headers,poll) {
   const offset = original.lastIndexOf('Bus');
   expect(offset).toBeGreaterThan(0);
   const revised = original.slice(0,offset) + 'Van' + original.slice(offset + 3);
-  const status = async () => {
+  const status = async (polling = false) => {
     const response = await api.get(content,{headers});
     if (!response.ok()) throw new Error('HTTP ' + response.status());
-    const {value} = await resource(api,{...headers,'If-Match':response.headers().etag},'/api/v1/remarkable/diagrams/'+id);
-    return value;
+    const match = response.headers().etag;
+    expect(match).toBeTruthy();
+    const view = await api.get('/api/v1/remarkable/diagrams/'+id,{headers:{...headers,'If-Match':match}});
+    // A worker can change the review while the server paints the PNGs outside its transaction.
+    // Only the bounded read polls may acquire a new snapshot. Never retry a stale save.
+    if (polling && view.status() === 412) return null;
+    if (!view.ok()) throw new Error('HTTP ' + view.status());
+    expect(view.headers().etag).toBeTruthy();
+    return view.json();
   };
   const dialog = page.locator('dialog.remarkable-diagrams');
   const select = dialog.getByRole('combobox',{name:'Choose a diagram'});
@@ -707,7 +727,7 @@ async function checkDiagramInk(page,api,headers,poll) {
     return;
   }
   stage = 'wait for both independently annotated diagrams';
-  await expect.poll(async()=> (await status()).figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
+  await expect.poll(async()=> (await status(true))?.figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
   stage = 'check the unchanged Markdown and open all four diagrams';
   const source = await api.get(content,{headers});
   expect((await source.body()).equals(Buffer.from(original))).toBe(true);
@@ -737,7 +757,7 @@ async function checkDiagramInk(page,api,headers,poll) {
     'If-Match':source.headers().etag},data:Buffer.from(revised)});
   expect(saved.ok()).toBe(true);
   stage = 'wait for review of the annotated layout';
-  await expect.poll(async()=> (await status()).review,poll).toBe(true);
+  await expect.poll(async()=> (await status(true))?.review,poll).toBe(true);
   stage = 'compare the current sequence with the previous annotated sequence';
   await page.reload();
   await compareHeld();
