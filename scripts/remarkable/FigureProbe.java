@@ -31,6 +31,7 @@ public final class FigureProbe {
 
         checklist(directory);
         trail(directory);
+        DiagramProbe.write(directory, Path.of(args[1]));
         String title = "Field notes";
         record Edit(String stem, String title) {}
         for (var edit : java.util.List.of(new Edit("first-edit", "Field plans"), new Edit("second-edit", "Field tests"))) {

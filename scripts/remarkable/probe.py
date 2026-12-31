@@ -52,10 +52,8 @@ def mixed_scene(text):
     return encode(blocks)
 
 
-def pen_edits(directory, original):
-    """Simulate one blue arrow. Model a move as deleting the added stroke and drawing it elsewhere."""
-    blocks = list(rm.read_blocks(BytesIO(original)))
-    pen, = (b for b in blocks if isinstance(b, rm.SceneLineItemBlock))
+def arrow_edits(pen, previous, start, finish):
+    """Model a move as deleting an added stroke and drawing it elsewhere."""
     arrow = [(0, 0), (3, 23), (2, 49), (0, 79), (-25, 54), (0, 79), (27, 55)]
 
     def mark(counter, left, x, y):
@@ -67,10 +65,29 @@ def pen_edits(directory, original):
     def erased(block):
         return replace(block, item=replace(block.item, deleted_length=1, value=None))
 
-    first = mark(800, blocks[-1].item.item_id, -70, 575)
-    second = mark(801, first.item.item_id, -240, 825)
-    for stage, history, live in [('added', [first], first), ('moved', [erased(first), second], second),
-                                 ('erased', [erased(first), erased(second)], None)]:
+    first = mark(800, previous, *start)
+    second = mark(801, first.item.item_id, *finish)
+    yield 'added', [first], first
+    yield 'moved', [erased(first), second], second
+    yield 'erased', [erased(first), erased(second)], None
+
+
+def diagram_records(directory):
+    # The synthetic writer places a single image (1,601) in layer (0,11).
+    # Append only pen records, leaving the original image scene byte-for-byte intact.
+    pen, = (b for b in rm.read_blocks(BytesIO(mixed_scene('Test'))) if isinstance(b, rm.SceneLineItemBlock))
+    header = encode([])
+    for stage, history, _ in arrow_edits(pen, rm.CrdtId(1, 601), (-75, 205), (65, 230)):
+        page = encode(history)
+        if not page.startswith(header):
+            raise ValueError('Unexpected scene header')
+        (directory / f'diagram-{stage}.records').write_bytes(page[len(header):])
+
+
+def pen_edits(directory, original):
+    blocks = list(rm.read_blocks(BytesIO(original)))
+    pen, = (b for b in blocks if isinstance(b, rm.SceneLineItemBlock))
+    for stage, history, live in arrow_edits(pen, blocks[-1].item.item_id, (-70, 575), (-240, 825)):
         page = encode([*blocks, *history])
         if not page.startswith(original):
             raise ValueError('A pen edit changed an existing record')
@@ -110,6 +127,7 @@ def run(directory, images):
     if images:
         from images import add_images
         data = add_images(data)
+        diagram_records(directory)
         (directory / "typed.md").write_bytes((FRONTMATTER + text).encode())
     (directory / "original.rm").write_bytes(data)
     pen_edits(directory, data)

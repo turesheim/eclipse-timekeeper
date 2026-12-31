@@ -389,6 +389,60 @@ final class WorkerProbe implements AutoCloseable {
         System.out.println("PASS one root update for simultaneous paragraph insertion and original PNG restoration");
     }
 
+    /** A second client draws on one of two identical diagrams in each language. */
+    private void diagrams(RemarkableCloud peer) throws Exception {
+        var records = Path.of("/notebook");
+        if (!Files.exists(records.resolve("foto.png"))) return; // The wheel-only fixture lacks image support.
+        var desktop = Path.of("/desktop-fixture");
+        if (Files.isDirectory(desktop))
+            Files.copy(records.resolve("diagram-added.records"), desktop.resolve("diagram-added.records"));
+        var path = DIRECTORY.resolve("Coast route.md");
+        byte[] source = DiagramProbe.SOURCE.getBytes(UTF_8);
+        var entry = store.transaction(OWNER, () -> VaultCollection.id(vault.put(path, null, true, source)));
+        pass(false, "ATTENTION");
+        var work = new RemarkableWork(store, limits, KEY);
+        var id = work.plan(OWNER).known().get(entry).remote();
+        var identity = new RemarkableSource.Identity(OWNER, entry, id);
+        var library = RemarkableLibrary.open(peer);
+        var original = library.download(id, library.metadata(id).revision());
+        var updated = DiagramProbe.SOURCE.replace("Next stop", "Next stop\r\nGo via the bay").getBytes(UTF_8);
+        byte[] expected = source;
+        String previous = null;
+        for (var stage : List.of("added", "moved", "erased")) {
+            var revision = library.metadata(id).revision();
+            var target = new Target(OWNER, library.account(), entry, id, UUID.randomUUID(), library.root(), revision);
+            var marked = DiagramProbe.annotate(original, library.download(id, revision), records, stage);
+            notebook(library, target, marked).orElseThrow().send(new CloudProbe.Lease(target));
+            var accepted = peer.root();
+            int writes = writer.mutations;
+            if (stage.equals("moved")) {
+                store.transaction(OWNER, () -> vault.put(path, vault.tag(vault.get(path)), false, updated));
+                expected = updated;
+                writes++;
+            }
+            pass(true, "ATTENTION");
+            pass(true, "ATTENTION");
+            library = RemarkableLibrary.open(peer);
+            var result = library.download(id, library.metadata(id).revision());
+            check(writer.mutations == writes && library.root().generation() == accepted.generation()
+                    + (stage.equals("moved") ? 1 : 0), "Unexpected write after a diagram edit");
+            check(result.memberNames().equals(original.memberNames()), "Changed diagram inventory");
+            for (var name : marked.memberNames())
+                if (!name.equals(id + "/" + original.pages().getFirst().id() + ".rm"))
+                    check(marked.member(name).equals(result.member(name)), "Changed native ink or diagram");
+            check(Arrays.equals(expected, store.transaction(OWNER, () -> vault.read(vault.get(path)))),
+                    "Changed diagram Markdown");
+            var lease = work.claim(OWNER, entry).orElseThrow();
+            var copy = work.baseline(lease).orElseThrow().open();
+            work.release(lease);
+            var rows = DiagramProbe.view(identity, copy, expected, !stage.equals("erased"));
+            String overlay = rows.get(1).path("ink").asText();
+            if (stage.equals("moved")) check(!overlay.equals(previous), "Stale diagram ink");
+            previous = overlay;
+        }
+        System.out.println("PASS duplicate Mermaid and PlantUML figures, added, moved and erased ink, prose edit and no echo");
+    }
+
     static void run(Device device, Device other) throws Exception {
         var peer = connect(new CloudProbe.Writer(), other);
         var untouched = RemarkableLibrary.open(peer).entries();
@@ -498,6 +552,7 @@ final class WorkerProbe implements AutoCloseable {
             System.out.println("PASS independent edits, Markdown byte preservation, overlap review and stable identities");
             reopened.incoming(peer);
             reopened.graphics(peer);
+            reopened.diagrams(peer);
         }
     }
 }

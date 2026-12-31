@@ -67,6 +67,44 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
     print('PASS independent read of native heading, diagram source, two image objects, raster bytes, source ranges and placements')
 
 
+def check_diagrams(directory):
+    """Cross-check the packaged writer and the independent pen records in the device kit."""
+    import rmscene as rm
+    from rmscene.scene_items import Image, Line
+    from rmscene.text import TextDocument
+
+    body = (directory / 'diagrams.md').read_bytes().split(b'---\r\n', 2)[2]
+    with ZipFile(directory / 'diagrams.rmdoc') as clean, ZipFile(directory / 'diagrams-marked.rmdoc') as marked:
+        content, = (name for name in clean.namelist() if name.endswith('.content'))
+        pages = json.loads(clean.read(content))['cPages']['pages']
+        prefix = content.removesuffix('.content') + '/'
+        text, *pictures = (prefix + page['id'] for page in pages)
+        tree = rm.read_tree(BytesIO(clean.read(text + '.rm')))
+        paragraphs = TextDocument.from_scene_item(tree.root_text).contents
+        if '\n'.join(map(str, paragraphs)) != body.decode().replace('\r\n', '\n').removeprefix('# '):
+            raise ValueError('Diagram source or surrounding text changed')
+        changed = {page + '.rm' for page in pictures[1::2]}
+        if (set(clean.namelist()) != set(marked.namelist())
+                or {key for key in clean.namelist() if clean.read(key) != marked.read(key)} != changed):
+            raise ValueError('An edit affected a different page or asset')
+        assets, rasters = set(), []
+        for page in pictures:
+            member = page + '.rm'
+            before, after = clean.read(member), marked.read(member)
+            if not after.startswith(before):
+                raise ValueError('Pen addition changed a placement or earlier record')
+            items = list(rm.read_tree(BytesIO(after)).walk())
+            image, = (item for item in items if isinstance(item, Image))
+            assets.add(image.uuid.value)
+            rasters.append(clean.read(page + '/' + image.filename))
+            pens = [item for item in items if isinstance(item, Line)]
+            if len(pens) != int(member in changed):
+                raise ValueError('The arrow is on the wrong copy')
+        if len(assets) != 4 or rasters[::2] != rasters[1::2] or rasters[0] == rasters[2]:
+            raise ValueError('Expected two pairs of identical rasters with four distinct placements')
+    print('PASS independent diagram readback, four identities and pen marks only on the second copies')
+
+
 def check_trail(directory):
     import rmscene as rm
     from rmscene.scene_items import ParagraphStyle as Style
@@ -346,11 +384,14 @@ def main():
     sys.path.insert(0, str(args.images.resolve() / f'rmscene-{IMAGE_REVISION}' / 'src'))
     args.output.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as work:
+        from probe import diagram_records
+        diagram_records(Path(work))
         classes = client(Path(work), args.distribution,
-                         ('FigureProbe.java', 'ExportCheck.java', 'MixedEditCheck.java', 'MixedFixture.java'))
+                         ('FigureProbe.java', 'DiagramProbe.java', 'ExportCheck.java', 'MixedEditCheck.java', 'MixedFixture.java'))
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
-                        'net.resheim.timekeeper.server.FigureProbe', args.output], timeout=60, check=True)
+                        'net.resheim.timekeeper.server.FigureProbe', args.output, work], timeout=60, check=True)
         check(args.output)
+        check_diagrams(args.output)
         check_checklist(args.output)
         check_trail(args.output)
         check_sequence(classes, args.output, Path(work))

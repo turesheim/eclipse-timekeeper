@@ -1,6 +1,6 @@
 # Check synthetic notebooks on a test tablet
 
-This kit contains four synthetic notebooks and successive local edits.
+This kit contains five synthetic notebooks and successive local edits.
 It was checked with a packaged Dagsverk reader. A physical tablet may
 reject the format or change the document during import. Use only a
 disposable test library and a tablet intended for testing. Keep personal
@@ -31,6 +31,7 @@ Importing several versions could overwrite or duplicate the notebook.
 | `figures.rmdoc` | Typed text on page 1, the table on page 2 and the flowchart on page 3 | Change `Field notes` to `Field plans`, then `Field plans` to `Field tests`. Insert `Bring the map` directly below the heading. Finally delete just that paragraph, including its line break. |
 | `checklist.rmdoc` | Native heading, subheading, checkboxes, bold, italic, a bullet and two picture pages | Check **Pack the blue bag**, sync, reopen and export. Compare against `checked.md`. Keep `checked.rmdoc` offline. |
 | `trail.rmdoc` | One scrolling text page with **START**, **Trail 07** and **FINISH** in that order | Edit a word near **START**, then close and reopen. Check **Point 07.1** and reopen again. Verify both edits, all three markers and the neighbouring tasks. |
+| `diagrams.rmdoc` | **Coast route** on page 1, identical Mermaid pictures on pages 2 and 3 and identical PlantUML pictures on pages 4 and 5 | Draw on pages 3 and 5 only. Keep the simulated `diagrams-marked.rmdoc` on the computer. |
 
 The Markdown files include hidden frontmatter. The separate JSON files
 record private source mappings. Neither belongs in the tablet library.
@@ -46,6 +47,23 @@ page with the packaged writer. These are temporary proposals. Each
 must trigger layout review. To repeat that test locally with a fresh
 browser export, see “Test edits on a mixed page” in the matching
 checkout's `docs/development/REMARKABLE-RIG.md`.
+
+## Distinguish duplicate diagrams
+
+Use a fresh copy of the Coast route sample for each device. Draw an
+arrow over the second copy of each diagram. Reopen and export. Check
+that pages 2 and 4 remain clean. Move just one arrow with the lasso,
+edit the words **Next stop** on page 1, reopen and export again.
+Erase each arrow without deleting the picture, then reopen and export.
+Keep the exports in order. Record the model, firmware, page number and
+which objects could still be selected independently.
+
+For a paired synthetic library, also check the note after two sync
+passes. In **Note tools → View diagrams**, compare the two copies in
+each language using **Diagram** and **Annotated**. With ink still on
+page 5, change only the last `Bus` to `Van` in Dagsverk. The original
+marked picture should remain available beside the new diagram during
+review. Keep the original evidence before resolving a conflict.
 
 ## Keep each observation separate
 
