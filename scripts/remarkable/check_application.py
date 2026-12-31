@@ -175,10 +175,11 @@ def webdav_change(tokens):
 def exercise():
     registry = []
     tokens = {}
-    for role, owner in [('writer', 'owner-a'), ('reader', 'owner-a'), ('other', 'owner-b'), ('member', 'owner-c')]:
+    for role, owner in [('writer', 'owner-a'), ('reader', 'owner-a'), ('other', 'owner-b'),
+                        ('member', 'owner-c'), ('member-reader', 'owner-c'), ('recovered', 'owner-d')]:
         tokens[role] = secrets.token_urlsafe(32)
         registry.append(dict(ownerId=owner, sha256=hashlib.sha256(tokens[role].encode()).hexdigest(),
-                             permissions=['read'] if role == 'reader' else ['read', 'write']))
+                             permissions=['read'] if role in ('reader', 'member-reader') else ['read', 'write']))
     Path('tokens.json').write_text(json.dumps(registry))
     password = secrets.token_urlsafe(32)
     passphrase = secrets.token_urlsafe(32)
@@ -281,7 +282,14 @@ def exercise():
                 desktop(role='member', automatic='diagrams')
             worker('diagrams-sent')
             with server():
+                from account_rig import roundtrip
                 desktop(role='member', automatic='diagrams-returned')
+                roundtrip(tokens['member-reader'], tokens['member'], tokens['recovered'], diagrams=True)
+            with server():
+                require(not call(role='recovered')[0]['paired'], 'Diagram restore installed a cloud session')
+                call(path=API + '/selection', role='recovered', status=409)
+                desktop(role='recovered', restoredDiagrams=True)
+                call(path=API + '/selection', role='recovered', status=409)
             worker('diagrams-held')
 
     def review_layout():
@@ -308,7 +316,7 @@ def exercise():
             print('PASS retry window closed with the same layout still available for manual review', flush=True)
         if INSTANCE_PANEL.is_file():
             desktop(instance='backup', password=password, passphrase=passphrase)
-        preserved = roundtrip(tokens)
+        preserved = roundtrip(tokens['reader'], tokens['writer'], tokens['other'])
         require(not call(role='other')[0]['paired'], 'Account import installed a cloud session')
         call(path=API + '/selection', role='other', status=409)
         desktop(role='other', restored=True)
@@ -650,7 +658,7 @@ def main():
                                  'automatic-prefixed.png', 'automatic-extended.png',
                                  'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
-                                 'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png'])
+                                 'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
