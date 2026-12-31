@@ -680,9 +680,11 @@ The same run swaps the two lines of `Return.md`. The peer changes
 the first line to match the second. Looking only at that latest peer
 version would make the swap appear to change a single line. The worker
 must retain the accepted order and both edits without uploading. Desktop
-compares all three versions without selecting a winner. Keeping both
-is available for both notes. Only `Return.md` has matching paragraph
-counts and a safe text replacement after an explicit choice.
+compares all three versions without selecting a winner. For both notes
+it offers each text version, a manual merge and the option to keep both
+copies. The repeated line in `Workshop.md` changes the paragraph count.
+That prevents an unattended merge but still allows an explicit text
+choice. **Apply decision** stays disabled until the user chooses.
 
 ### Repair a linked PNG without editing the note
 
