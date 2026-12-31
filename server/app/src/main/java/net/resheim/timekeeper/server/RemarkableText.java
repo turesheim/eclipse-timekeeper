@@ -64,6 +64,26 @@ final class RemarkableText {
         return Optional.of(source);
     }
 
+    /** Only first discovery can choose new Markdown delimiters. Retain a literal projection on any ambiguity. */
+    Optional<byte[]> importedSource(Identity note) {
+        var literal = initialSource(note);
+        if (literal.isEmpty() || formats.isEmpty() && styles.values().stream().allMatch(s -> s == RemarkableMarkup.PLAIN))
+            return literal;
+        var source = lines.stream().map(line -> RemarkableMarkup.importedLine(line.text(), style(line.anchor()),
+                nativeFormats(line.anchor()))).collect(Collectors.joining("\n"));
+        // A literal marker, a fenced block or a list continuation can change how adjacent paragraphs parse.
+        // Accept only if the whole note replays every word, style and switch at its original position.
+        var projected = RemarkableMarkup.project(source);
+        if (projected.size() != lines.size()) return literal;
+        for (int i = 0; i < lines.size(); i++) {
+            var line = lines.get(i);
+            var block = projected.get(i);
+            if (!line.text().equals(block.text()) || style(line.anchor()) != block.style()
+                    || !nativeFormats(line.anchor()).equals(block.formats())) return literal;
+        }
+        return Optional.of(source.getBytes(UTF_8));
+    }
+
     Baseline bind(Identity note, byte[] source) {
         checkDocument(note);
         var baseline = RemarkableSource.bind(note, source, lines.stream().map(Line::anchor).toList());

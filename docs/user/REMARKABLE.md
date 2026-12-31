@@ -194,10 +194,18 @@ several paragraphs at once, editing across style boundaries or changing
 a link target on the tablet can require review. Check **My Account →
 reMarkable** for **Needs attention**.
 
-Keep the Markdown if you export the notebook separately. A notebook
-first imported from reMarkable starts with the visible typed text.
-Dagsverk cannot infer whether a bold word originally used `**`, `__`
-or `==`. Very large notes can also show literal Markdown. Formatting
+### Notes you start on the tablet
+
+For a new notebook in a selected folder, Dagsverk converts native headings,
+subheadings, bullets, checkboxes and simple bold or italic text to Markdown
+when it can reproduce the same text and styles. An open checkbox becomes
+`- [ ]` and a checked one becomes `- [x]`. Checking it later on the tablet
+updates the linked task. Bold becomes `**bold**` and italic becomes `*italic*`.
+
+If the formatting is ambiguous, Dagsverk imports the visible typed text
+and retains the original notebook. Keep the Markdown if you export a
+notebook separately. Dagsverk cannot infer whether bold originally used
+`**`, `__` or `==`. Very large notes can also show literal Markdown. Formatting
 is skipped above 8,193 lines or roughly 256,000 characters of body
 text. Some characters, including many emoji, count twice.
 

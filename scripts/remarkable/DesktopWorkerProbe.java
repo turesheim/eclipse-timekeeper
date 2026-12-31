@@ -237,7 +237,7 @@ public final class DesktopWorkerProbe {
             var book = RemarkableNotebook.assemble(files);
             var local = UUID.randomUUID();
             var identity = new RemarkableSource.Identity("owner-c", local, doc);
-            var text = RemarkableText.read(book).initialSource(identity).orElseThrow();
+            var text = RemarkableText.read(book).importedSource(identity).orElseThrow();
             var panels = RemarkablePanels.render(book);
             var links = panels.links();
             check(book.pages().size() == 1 && links.size() == 4, "Expected four panels on a single page");

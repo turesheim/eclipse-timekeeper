@@ -35,6 +35,23 @@ class RemarkableMarkupTest {
         return new String(RemarkableText.read(book).initialSource(note).orElseThrow(), UTF_8);
     }
 
+    @Test void firstImportUsesConventionalDelimitersWithoutChangingTheNativeWords() throws IOException {
+        var input = "# Øya 🐦\n### Departure\n\n* Pack _food_\n  * Visit ==Bergen==\n"
+                + "* [ ] Read the **map**\n* [X] Ask Ada\n";
+        var text = RemarkableText.read(book(input));
+        assertEquals("# Øya 🐦\n## Departure\n\n- Pack *food*\n  - Visit **Bergen**\n"
+                + "- [ ] Read the **map**\n- [x] Ask Ada\n", new String(text.importedSource(note).orElseThrow(), UTF_8));
+    }
+
+    @Test void firstImportNeverHidesTypedMarkersOrInventsASecondCheckbox() throws IOException {
+        // The typed '#' in the prose is literal. Adding a heading prefix elsewhere cannot hide it on re-export.
+        var text = RemarkableText.read(book("# Heading\n\n\\# Display this\n\n- [ ] Pack"));
+        assertEquals("Heading\n\n# Display this\n\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
+        var literal = "- [x] Keep *this* spelling\n".getBytes(UTF_8);
+        var original = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, literal);
+        assertArrayEquals(literal, RemarkableText.read(original).importedSource(note).orElseThrow());
+    }
+
     @Test void upgradingTheFirstLiteralExportPreservesParagraphIdsAndFutureCheckmarks() throws Exception {
         var source = SOURCE.getBytes(UTF_8);
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
