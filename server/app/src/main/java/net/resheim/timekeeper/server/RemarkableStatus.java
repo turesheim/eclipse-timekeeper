@@ -108,12 +108,13 @@ final class RemarkableStatus {
         return selection;
     }
 
-    ApiReplies request(String match, int limit) {
+    ApiReplies request(String match, int limit, UUID entry) {
         var before = page(null, 0, limit);
         RemarkableState.match(before.etag(), match);
         if (scheduler.isEmpty()) throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
         if (!before.body().path("canRequest").asBoolean()) throw ApiFailure.conflict();
-        scheduler.get().request(binding, scope);
+        if (entry != null && !scope.activeNote(entry)) throw ApiFailure.conflict();
+        scheduler.get().request(binding, scope, entry);
         return page(null, 0, limit);
     }
 }

@@ -1663,6 +1663,7 @@
   "remarkable.diagram_stale": "Det lagrede notatet er endret. Last det inn på nytt før du åpner diagrammene igjen.",
   "remarkable.diagram_failed": "Kunne ikke laste inn diagrammene. Lukk vinduet og prøv igjen.",
   "remarkable.note_sync": "Synkroniser med reMarkable",
+  "remarkable.note_now": "Synkroniser med reMarkable nå",
   "remarkable.note_remove": "Fjern fra reMarkable",
   "remarkable.confirm_note_sync": "Vil du synkronisere «{{name}}» og tilknyttede bilder med Dagsverk-mappen på reMarkable? Endringer derfra kan bli hentet inn i Notater.",
   "remarkable.confirm_note_remove": "Vil du slutte å synkronisere «{{name}}» med reMarkable? Begge kopiene beholdes.",

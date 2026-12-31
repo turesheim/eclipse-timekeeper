@@ -8,10 +8,11 @@ const kinds = new Set(['MARKDOWN', 'DAY', 'WEEK', 'EVENT']);
 
 /** Keep note actions bound to the displayed document, including while an autosave is finishing. */
 export function remarkableNote(view, action) {
-  const sync = action(message('note_sync'), () => void change(false), 'remarkable');
-  const remove = action(message('note_remove'), () => void change(true), 'remarkable');
-  sync.hidden = remove.hidden = true;
-  view.documentTools.append(sync, remove);
+  const sync = action(message('note_sync'), () => void change(sync), 'remarkable');
+  const now = action(message('note_now'), () => void change(now), 'remarkable');
+  const remove = action(message('note_remove'), () => void change(remove), 'remarkable');
+  sync.hidden = now.hidden = remove.hidden = true;
+  view.documentTools.append(sync, now, remove);
   const diagrams = diagramAction(view, action);
   const feedback = document.createElement('p');
   feedback.hidden = true;
@@ -38,6 +39,7 @@ export function remarkableNote(view, action) {
       const {data,item} = await read(target);
       if (target.loading !== request) return;
       target.selected = item.selected;
+      target.paused = data.paused;
       target.revision = data.selectionRevision;
     } catch {
       if (target.loading === request) target.selected = undefined;
@@ -63,25 +65,40 @@ export function remarkableNote(view, action) {
       void refresh(current);
     }
     sync.hidden = current?.selected !== false;
-    remove.hidden = current?.selected !== true;
+    now.hidden = remove.hidden = current?.selected !== true;
     sync.disabled = remove.disabled = !write || !!current?.busy || !!view.saving || !!view.titleSaving;
+    now.disabled = remove.disabled || !!current?.paused;
   }
 
   view.markdown.actionsMenu.addEventListener('beforetoggle', event => {
     if (event.newState === 'open' && current) void refresh(current);
   });
 
-  async function change(removing) {
+  async function change(command) {
     const target = current;
-    if (!target || target.busy || target.selected !== removing || (removing ? remove : sync).disabled) return;
+    if (!target || target.busy || command.hidden || command.disabled) return;
     const {id,session,revision} = target;
+    const removing = command === remove;
+    const ready = () => target === current && !view.busy && !view.saving && !view.titleSaving
+      && !view.stale && !view.dirty() && !view.titleDirty();
     target.loading = null;
     target.busy = true;
     view.controls();
     try {
-      if (!await view.canLeave() || target !== current) return;
+      if (!await view.canLeave() || !ready()) return;
+      if (command === now) {
+        // The status validator covers the saved selection and vault snapshot, including the final autosave.
+        const {data,etag} = await session.request('/remarkable/sync?limit=1');
+        if (!ready()) return;
+        if (!etag || !revision || data.selectionRevision !== revision) return notice('sync_stale', true);
+        if (!data.canRequest) return notice(data.phase === 'PAUSED' ? 'progress_paused' : 'note_busy', true);
+        notice('busy');
+        await session.request('/remarkable/sync?entryId=' + id, {method:'POST',etag});
+        if (target === current) notice('note_queued');
+        return;
+      }
       const {data,etag,item} = await read(target);
-      if (target !== current || view.busy || view.stale || view.dirty() || view.titleDirty()) return;
+      if (!ready()) return;
       if (data.selectionRevision !== revision || item.selected !== removing) return notice('sync_stale', true);
       if (!removing && data.paused) return notice('progress_paused', true);
       const name = noteTitle(view.note, view.note.path);

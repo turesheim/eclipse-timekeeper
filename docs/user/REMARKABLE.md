@@ -46,9 +46,14 @@ Provider-side revocation has not been verified.
 
 For a single note, open **Notes → Note tools (…) → Sync with reMarkable**.
 Dagsverk saves pending edits before asking for confirmation. The first
-transfer includes this note and its linked images. The menu changes to
-**Remove from reMarkable**. This stops future syncs and keeps
-both copies, even when a parent folder is selected.
+transfer includes this note and its linked images. Once the note is
+selected, including through a folder, the menu offers two actions.
+
+- **Sync now with reMarkable** checks this note and its linked images
+  without waiting for the next automatic check. Other notes keep their
+  usual schedule.
+- **Remove from reMarkable** stops future syncs and keeps both copies,
+  even when a parent folder is selected.
 
 For multiple notes or a whole folder, open **My Account → reMarkable →
 Choose notes and folders**. Review the items and choose **Save selection**.
@@ -58,8 +63,9 @@ take up to ten minutes to refresh. **Sync now** requests an earlier pass.
 
 New selections start with automatic sync on. Selections saved in earlier
 versions stay manual. Check **Sync changes automatically** and save to
-switch the whole selection over. In manual mode, the note menu sends
-the chosen note once. Use **Sync now** for later changes.
+switch the whole selection over. In manual mode, choose **Sync now with
+reMarkable** in Notes for one note or **Sync now** in My Account for
+the whole selection.
 
 ### Pause and resume
 
