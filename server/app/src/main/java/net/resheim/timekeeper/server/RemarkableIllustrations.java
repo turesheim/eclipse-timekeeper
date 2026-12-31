@@ -32,7 +32,7 @@ final class RemarkableIllustrations {
     }
 
     record Figure(Kind kind, int first, int last, Anchor start, Anchor end, String sourceHash,
-            UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset) {
+            UUID page, UUID asset, String imageHash, String sceneHash, UUID sourceAsset, String renderer) {
         @Override public String toString() { return "Figure[" + kind + "]"; }
 
         /** Every original row must still be adjacent, even when two tables have identical bytes. */
@@ -44,7 +44,7 @@ final class RemarkableIllustrations {
             for (int i = 0; i < length; i++)
                 require(before.spans().get(first + i).anchor().equals(after.spans().get(at + i).anchor()));
             return at == first ? this : new Figure(kind, at, at + length - 1, start, end, sourceHash,
-                    page, asset, imageHash, sceneHash, sourceAsset);
+                    page, asset, imageHash, sceneHash, sourceAsset, renderer);
         }
 
         RemarkableDiagram.Raster match(List<RemarkableDiagram.Raster> rendered) throws IOException {
@@ -135,7 +135,8 @@ final class RemarkableIllustrations {
             files.put(doc + "/" + id + "/" + name, image.png());
             figures.add(new Figure(image.kind(), image.first(), image.last(), start, end,
                     hash(source, baseline, image.first(), image.last()), id, asset,
-                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependency == null ? null : dependency.entry()));
+                    JournalMarkdown.hash(image.png()), JournalMarkdown.hash(scene), dependency == null ? null : dependency.entry(),
+                    image.kind().diagram() ? RemarkableDrawing.VERSION : null));
         }
         require(retained == existing.size());
         content.put("pageCount", pages.size());
@@ -216,7 +217,7 @@ final class RemarkableIllustrations {
                 var after = RemarkableImages.dependencies(note, source, List.of(figure)).getFirst();
                 require(before.link().sameTarget(after.link()));
                 figures.add(new Figure(figure.kind, figure.first, figure.last, figure.start, figure.end, digest,
-                        figure.page, figure.asset, figure.imageHash, figure.sceneHash, figure.sourceAsset));
+                        figure.page, figure.asset, figure.imageHash, figure.sceneHash, figure.sourceAsset, figure.renderer));
                 continue;
             }
             if (sameSource && picture == null) {
@@ -250,7 +251,8 @@ final class RemarkableIllustrations {
                 rasters.put(member, image.png());
             }
             figures.add(new Figure(figure.kind, figure.first, figure.last, figure.start, figure.end, digest,
-                    figure.page, figure.asset, revised, figure.sceneHash, figure.sourceAsset));
+                    figure.page, figure.asset, revised, figure.sceneHash, figure.sourceAsset,
+                    figure.kind.diagram() ? RemarkableDrawing.VERSION : null));
         }
         if (!replacements.isEmpty()) {
             for (String name : candidate.memberNames())
@@ -270,6 +272,9 @@ final class RemarkableIllustrations {
         for (int index = 0; index < figures.size(); index++) {
             var figure = figures.get(index);
             require((figure.kind == Kind.ATTACHMENT) == (figure.sourceAsset != null));
+            // Earlier Mermaid copies have no renderer tag. Their saved bytes remain authoritative.
+            if (figure.renderer != null) require(figure.kind.diagram() && RemarkableDrawing.VERSION.equals(figure.renderer));
+            if (figure.kind == Kind.PLANTUML) require(figure.renderer != null);
             require(figure.first > previous && figure.last >= figure.first && figure.last < baseline.spans().size());
             previous = figure.last;
             require(baseline.spans().get(figure.first).anchor().equals(figure.start)

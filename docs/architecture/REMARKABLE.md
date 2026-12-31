@@ -418,7 +418,9 @@ the native image digest requires review.
 
 The disposable worker stores a version 3 mapping with the block kind,
 first and last native text anchors, line range, page and image IDs and
-source, layout and image hashes. The archive export includes these
+source, layout and image hashes. For diagrams the private mapping also
+records the renderer profile. Older Mermaid entries lack a profile
+and keep their original raster. The archive export includes these
 fields. Before accepting either side, rebind the exact Markdown and
 verify every mapped page. V6 pen records can be added or erased if
 every other scene record is byte-identical and the visible pen order
@@ -440,7 +442,7 @@ the proposal. A blank sheet after a table is ambiguous. Even an image
 that looks identical to a generated graphic needs a matching map.
 Appending a row to the table itself still requires review.
 
-The isolated worker can update a generated table or flowchart when its
+The isolated worker can update a generated table or diagram when its
 literal source changes on either side. It checks the original native
 members and requires the same kind, anchored rows and raster
 dimensions. The affected graphic scene must still match the original
@@ -500,17 +502,28 @@ file. Generated graphics and local images together have the limits below.
 ### Rendering and limits
 
 The server uses its existing CommonMark parser to identify top-level
-paragraphs and closed Mermaid fences. Simple pipe tables use literal
+paragraphs and closed Mermaid and PlantUML fences. Simple pipe tables use literal
 cell text and explicit outer bars. The separator supports left, center
 and right alignment. Tables allow eight columns and 24 displayed rows
-within a 1,400-pixel text area. Flowcharts support a declaration such as
-`flowchart LR` followed by one chain of two to eight distinct nodes,
-for example `A[Draft] --> B[Review] --> C[Ready]`. The same subset works
-with `graph`, `TD` and `TB`. Other syntax remains literal. No scripts,
-HTML, external links, browser runtime or remote renderer are evaluated.
+within a 1,400-pixel text area.
 
-Generation uses the headless Java 21 desktop module and locally installed
-fonts. Rasterization can differ across fonts and hosts. The accepted
+The server's `dagsverk-epaper-1` renderer parses a limited literal grammar.
+It accepts small Mermaid flowcharts with branches between adjacent ranks
+and simple PlantUML sequences and class associations. Parsing the entire
+fence produces a list of text labels and indexed arrows. Only those values
+drive drawing. There is no script engine, preprocessor, network client,
+user-provided path or SVG interpreter. Java2D produces PNG directly on
+white using the two digest-checked Liberation Sans fonts shipped with
+the PDF viewer. A diagram has at most 16 nodes, 24 edges and 4,096
+UTF-16 units in a fence of at most 25 lines. The layout caps the raster
+at 1,392 by 1,760 pixels. The painter has two concurrent slots and an
+eight-second deadline per note. A timed-out worker retains its slot
+until it exits. An invalid first projection stays literal. A change
+that would invalidate a mapped graphic requires review, even at the
+same dimensions if the scene has handwriting.
+
+Generation uses the headless Java 21 desktop module. Table rendering
+still uses installed fonts and can differ across hosts. The accepted
 image bytes and hashes are retained. Generation allows 256,000 UTF-16
 units, 8,192 newlines, eight images and eight million output pixels per
 note. Longer documents keep their literal typed projection when the

@@ -228,13 +228,13 @@ Markdown image. For example, `![[Map.png|200]]` shows `Map.png` and
 
 ### Tables and diagrams
 
-Keep the source in Dagsverk. For a simple table or a supported Mermaid
-flowchart, the notebook contains the typed source **and** a picture
+Keep the source in Dagsverk. For a simple table, Mermaid flowchart or
+supported PlantUML diagram, the notebook contains the typed source **and** a picture
 on a later page. Turn the page to see it. To change the picture, edit
 the source in Dagsverk. If an update could move a drawing away from
 the part you annotated, Dagsverk holds the change for review.
 
-Here are two examples you can paste into **Markdown source**.
+Try these examples in **Markdown source**.
 
 ````markdown
 | Item | Count |
@@ -243,18 +243,35 @@ Here are two examples you can paste into **Markdown source**.
 
 ```mermaid
 flowchart LR
-A[Pack] --> B[Walk] --> C[Camp]
+A[Start] --> B[Coast]
+A --> C[Hills]
+B --> D[Camp]
+C --> D
+```
+
+```plantuml
+@startuml
+Team -> Ferry: Check crossings
+Ferry --> Team: 10.45 to Øya
+@enduml
 ```
 ````
 
 - **Tables** need a pipe at both ends of every row and the same number
   of cells in each row. Use up to eight columns and 25 lines including
   the header and separator.
-- **Flowcharts** use `flowchart` or `graph` with `LR`, `TD` or `TB` and a
-  single chain of two to eight distinct nodes on the next line.
+- **Mermaid** supports small flowcharts with `LR`, `RL`, `TD`, `TB` or
+  `BT`. Use named boxes with plain labels, chains and branches. Arrows
+  can be solid (`-->`), dashed (`-.->`) or two-way (`<-->`).
+- **PlantUML** supports simple sequence messages between participants
+  and links between explicitly declared classes. Put the diagram between
+  `@startuml` and `@enduml`.
 
-Branching diagrams, PlantUML blocks and tables too wide to fit can still
-be read as source. For a more complex drawing, link a local PNG.
+The Notes editor can display more diagrams than the tablet export.
+Cycles, long labels that cannot fit, includes, styling directives and
+other unsupported syntax stay readable as source. If a picture already
+exists, an unsafe change keeps the previous picture for review. For
+a more complex drawing, link a local PNG.
 
 ## Troubleshooting
 
