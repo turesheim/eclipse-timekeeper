@@ -153,24 +153,45 @@ final class RemarkableCopy {
                     || !JournalMarkdown.hash(source).equals(payload.path("sourceHash").textValue())
                     || !JournalMarkdown.hash(archive).equals(payload.path("archiveHash").textValue()))
                 throw new IOException();
-            var file = Files.createTempFile("dagsverk-copy-", ".rmdoc");
-            try {
-                Files.write(file, archive);
-                var notebook = RemarkableNotebook.read(file);
-                if (!notebook.document().equals(identity.notebook())) throw new IOException();
-                if (variant && map.length == 0) return new Contents(source, notebook, null, List.of(), List.of());
-                if (variant) throw new IOException();
-                var saved = MAPPER.readValue(map, Mapping.class);
-                if (!mapping(identity, source, notebook, saved.previews(), saved.figures()).equals(saved)) throw new IOException();
-                var typed = RemarkablePanels.text(source, saved.previews(), saved.spans().isEmpty());
-                var baseline = saved.spans().isEmpty() ? null :
-                        new Baseline(1, identity, JournalMarkdown.hash(typed), saved.spans());
-                return new Contents(source, notebook, baseline, saved.previews(), saved.figures());
-            } finally {
-                Files.deleteIfExists(file);
-            }
+            if (variant && map.length != 0) throw new IOException();
+            if (variant) return verified(identity, source, archive, null);
+            var saved = MAPPER.readValue(map, Mapping.class);
+            if (saved == null) throw new IOException();
+            return verified(identity, source, archive, saved);
         } catch (IOException | IllegalArgumentException | RemarkableSource.Conflict invalid) {
             throw new IOException("Invalid reMarkable recovery copy");
+        }
+    }
+
+    /** The portable map omits the owner. Rebind only after checking both identities, bytes and scene. */
+    static Contents restored(Identity identity, byte[] source, byte[] archive, byte[] spans) throws IOException {
+        if (!(MAPPER.readTree(spans) instanceof ObjectNode saved)
+                || !identity.entry().toString().equals(saved.path("local").textValue())
+                || !identity.notebook().toString().equals(saved.path("document").textValue())
+                || saved.has("identity")) throw new IOException("Invalid restored source map");
+        saved.remove(List.of("local", "document"));
+        saved.set("identity", MAPPER.valueToTree(identity));
+        return verified(identity, source, archive, MAPPER.treeToValue(saved, Mapping.class));
+    }
+
+    static RemarkableNotebook restoredVariant(Identity identity, byte[] archive) throws IOException {
+        return verified(identity, new byte[0], archive, null).notebook();
+    }
+
+    private static Contents verified(Identity identity, byte[] source, byte[] archive, Mapping saved) throws IOException {
+        var file = Files.createTempFile("dagsverk-copy-", ".rmdoc");
+        try {
+            Files.write(file, archive);
+            var notebook = RemarkableNotebook.read(file);
+            if (!notebook.document().equals(identity.notebook())) throw new IOException();
+            if (saved == null) return new Contents(source, notebook, null, List.of(), List.of());
+            if (!mapping(identity, source, notebook, saved.previews(), saved.figures()).equals(saved)) throw new IOException();
+            var typed = RemarkablePanels.text(source, saved.previews(), saved.spans().isEmpty());
+            var baseline = saved.spans().isEmpty() ? null :
+                    new Baseline(1, identity, JournalMarkdown.hash(typed), saved.spans());
+            return new Contents(source, notebook, baseline, saved.previews(), saved.figures());
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 

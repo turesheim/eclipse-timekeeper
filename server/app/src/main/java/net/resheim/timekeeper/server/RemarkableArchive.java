@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 /** Portable recovery material. Imported files never become live identities, credentials or work. */
 final class RemarkableArchive {
     static final String SAVED = "RM_RECOVERY";
+    private static final String VIEW = "RM_RECOVERY_VIEW";
     private static final String ROOT = "vault/remarkable/";
     private static final int MAX_FILES = 250_000;
     private static final int MIB = 1024 * 1024;
@@ -145,6 +146,60 @@ final class RemarkableArchive {
         return paths;
     }
 
+    /** A small owner-local lookup only. Repeated exports of different bindings are ambiguous. */
+    private static void index(ServerStore store, byte[] bytes) {
+        UUID local, document, base, variant;
+        try {
+            var info = MAPPER.readTree(bytes);
+            if (info == null || info.path("format").asInt() != 1 || !info.hasNonNull("base")) return;
+            local = UUID.fromString(info.path("local").asText());
+            document = UUID.fromString(info.path("document").asText());
+            base = UUID.fromString(info.path("base").asText());
+            variant = info.hasNonNull("variant") ? UUID.fromString(info.path("variant").asText()) : null;
+        } catch (IOException | IllegalArgumentException invalid) {
+            return; // Keep unknown formats as inert recovery files.
+        }
+        var row = new RemarkableState(store, VIEW, local);
+        var value = row.read();
+        if (value.path("version").asLong() != 0) {
+            row.save(value.put("ambiguous", true));
+            return;
+        }
+        if (variant != null) value.put("variant", variant.toString());
+        row.save(value.put("document", document.toString()).put("base", base.toString()));
+    }
+
+    static JsonNode view(ServerStore store, UUID local) {
+        return store.find(VIEW, local).filter(item -> !item.path("ambiguous").asBoolean()).orElse(null);
+    }
+
+    private static JsonNode file(ServerStore store, UUID id, String name) {
+        String path = ROOT + id + "/" + name;
+        return store.find(SAVED, ImportLedger.identifier("remarkable-recovery", path))
+                .filter(row -> path.equals(row.path("path").textValue())
+                        && row.path("byteLength").asLong(Long.MAX_VALUE) <= maximum(path))
+                .orElseThrow(ApiFailure::conflict);
+    }
+
+    record Recovered(JsonNode source, JsonNode notebook, JsonNode spans, JsonNode variant) {
+        @Override public String toString() { return "Recovered[]"; }
+        RemarkableCopy.Contents open(RemarkableSource.Identity note) throws IOException {
+            return RemarkableCopy.restored(note, decode(source, "data", "sha256"), decode(notebook, "data", "sha256"),
+                    decode(spans, "data", "sha256"));
+        }
+
+        RemarkableNotebook incoming(RemarkableSource.Identity note) throws IOException {
+            return variant == null ? null : RemarkableCopy.restoredVariant(note, decode(variant, "data", "sha256"));
+        }
+    }
+
+    static Recovered recover(ServerStore store, JsonNode view) {
+        var id = uuid(view.get("base"));
+        return new Recovered(file(store, id, "source.md"), file(store, id, "notebook.rmdoc"),
+                file(store, id, "spans.json"), view.hasNonNull("variant")
+                        ? file(store, uuid(view.get("variant")), "notebook.rmdoc") : null);
+    }
+
     static void restore(ZipFile zip, JsonNode inventory, ServerStore store) throws IOException {
         if (inventory.isMissingNode()) return;
         var limits = store.vaultLimits();
@@ -157,6 +212,7 @@ final class RemarkableArchive {
             if (item.path("version").asLong() != 0) throw ApiFailure.conflict();
             var bytes = read(zip, file);
             if (bytes.length > limits.fileBytes()) throw new ApiFailure(413, "VAULT_FILE_TOO_LARGE");
+            if (path.endsWith("/mapping.json")) index(store, bytes);
             state.nativeStorage(bytes.length);
             row.save(item.put("path", path).put("byteLength", bytes.length).put("sha256", file.path("sha256").asText())
                     .put("data", Base64.getEncoder().encodeToString(bytes)));

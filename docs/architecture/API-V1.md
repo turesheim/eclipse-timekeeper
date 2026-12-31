@@ -1389,6 +1389,30 @@ and locations of the excluded items. The next pass rechecks the folder
 even if its own revision has stayed the same. `MOVED` still covers
 competing renames and destinations outside the selected tree.
 
+### View diagram annotations
+
+`GET /remarkable/diagrams/{entryId}` requires read access and the saved
+note's content ETag in `If-Match`. A missing validator returns 428. A
+changed note or mapping during rendering returns 412. Fetch the note
+again before retrying. This endpoint uses the owner's local copies.
+It never contacts a cloud provider or changes synchronization.
+
+Each figure contains a visible Markdown fence and its one-based body
+line, or the source and one-based notebook page of an unmatched earlier
+figure. Source text uses LF and omits the private header. Display it as
+literal text. PNGs are base64 encoded. Use `diagram` for the saved note.
+Overlay `ink` on `previous` whenever present, otherwise on `diagram`.
+Both layers share the same pixel bounds. Show `previousSource` with
+its original preview. A `retained` flag means that a newer tablet layout
+could not be verified. Keep the earlier image and ink together.
+
+`review` indicates that the owner can open the existing notebook comparison.
+`restored` identifies a portable copy without live cloud authority.
+`unavailable` indicates a missing preview on a figure. `limited` indicates
+that some content exceeded a limit or could not be matched safely. Responses
+contain at most eight current and eight earlier entries, each PNG at most
+1 MiB, and at most 8 MiB of PNG data before encoding.
+
 ### Notebook comparison
 
 `GET /remarkable/reviews/{entryId}` returns the authenticated owner's
@@ -1399,7 +1423,7 @@ and use the fresh validator to reopen the previous page if it still exists.
 
 `originalLayout` and `cloudLayout` contain bounded PNG previews.
 The optional `localLayout` appears on pages mapped to a Dagsverk graphic.
-Its single preview shows the current linked image, table or flowchart
+Its single preview shows the current linked image, table or diagram
 without applying notebook annotations. An unverified source returns
 `unavailable: true` and an empty panel list. The original and cloud
 previews remain independent. Clients can omit the local column when

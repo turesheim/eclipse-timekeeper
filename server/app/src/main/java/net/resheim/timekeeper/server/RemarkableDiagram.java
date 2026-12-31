@@ -43,9 +43,13 @@ final class RemarkableDiagram {
         @Override public String toString() { return "Block[" + kind + "]"; }
     }
 
+    static boolean withinLimits(String markdown) {
+        return markdown.length() <= 256_000 && markdown.chars().filter(c -> c == '\n').count() <= 8192;
+    }
+
     /** Check the extent and Markdown context of an existing block without repainting it or requiring fonts. */
     static List<Block> blocks(String markdown) {
-        if (markdown.length() > 256_000 || markdown.chars().filter(c -> c == '\n').count() > 8192
+        if (!withinLimits(markdown)
                 || !markdown.contains("|") && !markdown.contains("mermaid") && !markdown.contains("plantuml")) return List.of();
         var lines = markdown.split("\n", -1);
         var result = new ArrayList<Block>();
@@ -68,6 +72,42 @@ final class RemarkableDiagram {
             }
         }
         return List.copyOf(result);
+    }
+
+    /** Parse each revision once. Even two identical drawings have separate source ranges. */
+    record Occurrences(String[] lines, List<Block> diagrams) {
+        @Override public String toString() { return "Occurrences[" + diagrams.size() + "]"; }
+
+        static Occurrences of(String markdown) {
+            if (markdown == null || !withinLimits(markdown)) return new Occurrences(new String[0], List.of());
+            var found = blocks(markdown).stream().filter(block -> block.kind().diagram()).toList();
+            return new Occurrences(markdown.split("\n", -1), found);
+        }
+
+        String text(int first, int last) {
+            return String.join("\n", Arrays.copyOfRange(lines, first, last + 1));
+        }
+
+        /** An unchanged edge of the source anchors an occurrence. Replacing its contents requires both edges.
+         * Matching text in a different position is a reason to stop, never evidence of identity. */
+        Block corresponding(RemarkableIllustrations.Figure figure, Occurrences next) {
+            if (diagrams.size() != next.diagrams.size()) return null;
+            for (int i = 0; i < diagrams.size(); i++) {
+                var a = diagrams.get(i);
+                if (a.first != figure.first() || a.last != figure.last() || a.kind != figure.kind()) continue;
+                var b = next.diagrams.get(i);
+                if (a.kind != b.kind) return null;
+                boolean left = a.first == b.first && Arrays.equals(lines, 0, a.first + 1, next.lines, 0, b.first + 1);
+                boolean right = lines.length - a.last == next.lines.length - b.last
+                        && Arrays.equals(lines, a.last, lines.length, next.lines, b.last, next.lines.length);
+                if (Arrays.equals(lines, a.first, a.last + 1, next.lines, b.first, b.last + 1)) return left || right ? b : null;
+                if (!left || !right) return null;
+                for (int j = 0; j < diagrams.size(); j++)
+                    if (j != i && diagrams.get(j).kind == b.kind && diagrams.get(j).body.equals(b.body)) return null;
+                return b;
+            }
+            return null;
+        }
     }
 
     static List<Raster> render(String markdown) throws IOException {

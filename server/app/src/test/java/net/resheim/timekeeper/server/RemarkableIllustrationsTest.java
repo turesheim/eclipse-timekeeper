@@ -438,6 +438,46 @@ class RemarkableIllustrationsTest {
     private static final String PLANT = "```plantuml\r\n@startuml\r\nAlice -> Bob: Hei\r\nBob --> Alice: Ja\r\n@enduml\r\n```";
     private static final String BRANCH = "```mermaid\r\nflowchart LR\r\nA[\"Vest\"] --> B[Hei]\r\nA -.-> C[Øst]\r\n```";
 
+    @Test void drawingLayersRecomposeTheNativeViewWithoutAddingAnyMarkup() throws Exception {
+        for (String block : List.of(PLANT, BRANCH)) {
+            var source = block.getBytes(UTF_8);
+            var proposal = propose(source);
+            var figure = proposal.figures().getFirst();
+            var original = proposal.notebook();
+            var base = RemarkableCopy.prepare(note, source, original, RemarkablePanels.EMPTY, proposal.figures()).open();
+            var marked = RemarkableNotebookTest.annotate(original, figure.page());
+            var layers = RemarkablePreview.layers(marked, figure);
+            assertNull(RemarkablePreview.layers(original, figure).ink());
+            var image = ImageIO.read(new ByteArrayInputStream(RemarkableReview.bytes(layers.image())));
+            var ink = ImageIO.read(new ByteArrayInputStream(RemarkableReview.bytes(layers.ink())));
+            var nativePanel = RemarkablePreview.render(marked, figure.page()).getFirst();
+            var expected = ImageIO.read(new ByteArrayInputStream(RemarkableReview.bytes(nativePanel.png())));
+            assertEquals(image.getWidth(), ink.getWidth());
+            assertEquals(image.getHeight(), ink.getHeight());
+            assertEquals(0, ink.getRGB(0, 0) >>> 24);
+            var canvas = image.createGraphics();
+            try { canvas.drawImage(ink, 0, 0, null); } finally { canvas.dispose(); }
+            int visible = 0;
+            for (int y = 0; y < ink.getHeight(); y++) for (int x = 0; x < ink.getWidth(); x++) {
+                if ((ink.getRGB(x, y) >>> 24) != 0) visible++;
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    int expectedChannel = expected.getRGB(x, y) >>> shift & 255;
+                    int actualChannel = image.getRGB(x, y) >>> shift & 255;
+                    assertTrue(Math.abs(expectedChannel - actualChannel) <= 2);
+                }
+            }
+            assertTrue(visible > 0);
+            var panels = RemarkablePanels.render(marked, proposal.figures());
+            assertTrue(panels.links().isEmpty());
+            var merge = RemarkableMerge.compare(note, base, source, marked, UUID.randomUUID(), panels);
+            assertEquals(RemarkableMerge.Issue.NONE, merge.issue());
+            assertNull(merge.localEdit());
+            assertNull(merge.cloudEdit());
+            var changed = propose(block.replace("Hei", "Tog").getBytes(UTF_8));
+            assertThrows(IOException.class, () -> RemarkablePreview.layers(marked, changed.figures().getFirst()));
+        }
+    }
+
     @Test void aLegacyFlowchartWithoutARendererTagUsesTheSavedRaster() throws Exception {
         var source = DIAGRAM.getBytes(UTF_8);
         var original = propose(source);
@@ -493,6 +533,61 @@ class RemarkableIllustrationsTest {
             assertNull(blocked.cloudEdit());
             assertNull(blocked.localEdit());
         }
+    }
+
+    @Test void aChangedTabletImageCannotInheritInkEvenWhenThePixelDimensionsAreUnchanged() throws Exception {
+        var source = PLANT.getBytes(UTF_8);
+        var proposal = propose(source);
+        var figure = proposal.figures().getFirst();
+        var original = RemarkableNotebookTest.annotate(proposal.notebook(), figure.page());
+        var base = RemarkableCopy.prepare(note, source, original, RemarkablePanels.EMPTY, proposal.figures()).open();
+        var changed = propose(PLANT.replace("Hei", "Tog").getBytes(UTF_8)).notebook();
+        var png = original.pages().get(1).placements().getFirst().member();
+        var newer = changed.member(changed.pages().get(1).placements().getFirst().member());
+        assertEquals(original.member(png).getLong(16), newer.getLong(16));
+        var files = new HashMap<String, byte[]>();
+        for (String path : original.memberNames())
+            files.put(path, RemarkableReview.bytes(path.equals(png) ? newer : original.member(path)));
+        var swapped = RemarkableNotebook.assemble(files);
+        var prior = RemarkableDiagramView.render(note, source, base, null).at("/figures/0");
+        var row = RemarkableDiagramView.render(note, source, base, swapped).at("/figures/0");
+        assertTrue(row.path("retained").asBoolean());
+        assertEquals(prior.get("ink"), row.get("ink"));
+        assertEquals(prior.get("diagram"), row.get("previous"));
+        assertThrows(IOException.class, () -> RemarkablePanels.render(swapped, proposal.figures()));
+        var erased = RemarkableDiagramView.render(note, source, base, proposal.notebook()).at("/figures/0");
+        assertFalse(erased.has("ink"));
+        assertFalse(erased.has("previous"));
+    }
+
+    @Test void reorderingOrBreakingDiagramsNeverTransfersInkToDifferentSource() throws Exception {
+        var other = BRANCH.replace("Vest", "Nord");
+        var source = (BRANCH + "\r\n\r\n" + other).getBytes(UTF_8);
+        var original = propose(source);
+        var base = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, original.figures()).open();
+        var painted = RemarkableNotebookTest.annotate(original.notebook(), original.figures().getFirst().page());
+        var moved = (other + "\r\n\r\n" + BRANCH).getBytes(UTF_8);
+        var merged = RemarkableMerge.compare(note, base, moved, original.notebook(), UUID.randomUUID(), RemarkablePanels.EMPTY);
+        // The text merger catches the swap before any replacement of a raster is proposed.
+        assertEquals(RemarkableMerge.Issue.STRUCTURE, merged.issue());
+        assertNull(merged.cloudEdit());
+        var comparison = RemarkableDiagramView.render(note, moved, base, painted).path("figures");
+        assertEquals(4, comparison.size());
+        assertTrue(comparison.get(0).has("diagram"));
+        assertFalse(comparison.get(0).has("ink"));
+        assertFalse(comparison.get(1).has("ink"));
+        assertFalse(comparison.get(2).has("source"));
+        assertTrue(comparison.get(2).has("previous"));
+        assertTrue(comparison.get(2).has("ink"));
+        assertFalse(comparison.get(3).has("ink"));
+        var invalid = (BRANCH.replace("flowchart LR", "broken LR") + "\r\n\r\n" + other).getBytes(UTF_8);
+        var first = RemarkableDiagramView.render(note, invalid, base, painted).path("figures").get(0);
+        assertTrue(first.path("unavailable").asBoolean());
+        assertFalse(first.has("diagram"));
+        assertEquals(comparison.get(2).get("previous"), first.get("previous"));
+        assertEquals(comparison.get(2).get("ink"), first.get("ink"));
+        var erased = RemarkableDiagramView.render(note, source, base, original.notebook()).path("figures").get(0);
+        assertFalse(erased.has("ink"));
     }
 
     @Test void unsupportedDiagramEditsCannotReplaceTheOnlyGoodRendering() throws Exception {

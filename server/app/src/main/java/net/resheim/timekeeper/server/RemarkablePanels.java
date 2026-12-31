@@ -42,9 +42,16 @@ final class RemarkablePanels {
         int pages = 0, remaining = 16_000_000;
         for (var page : notebook.pages()) {
             if (page.strokeRecords() == 0 && page.placements().isEmpty()) continue;
-            boolean generated = figures.stream().anyMatch(figure -> figure.page().equals(page.id()));
+            var binding = figures.stream().filter(figure -> figure.page().equals(page.id())).findFirst();
+            boolean generated = binding.isPresent();
             if (generated && page.strokeRecords() == 0) continue;
             if (++pages > 16) throw new IOException("Too many graphic pages");
+            // New diagram copies are viewed from the native scene in Notes. Validate the association before
+            // accepting ink, but never append another image reference to the author's fenced source.
+            if (generated && binding.get().renderer() != null) {
+                RemarkablePreview.layers(notebook, binding.get());
+                continue;
+            }
             for (var panel : RemarkablePreview.render(notebook, page.id())) {
                 if (generated && panel.strokes() == 0) continue;
                 var input = panel.png();

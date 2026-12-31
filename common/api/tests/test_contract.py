@@ -111,6 +111,21 @@ class ContractTest(unittest.TestCase):
             self.assertFalse(validate.is_valid({**review, 'graphicChanges': [{**moved, **wrong}]}))
         self.assertFalse(validate.is_valid({**review, 'graphicChanges': [moved] * 9}))
 
+    def test_diagram_layers_are_bounded_read_only_and_never_identify_the_provider(self):
+        operation = CONTRACT['paths']['/remarkable/diagrams/{entryId}']
+        self.assertEqual({'get'}, set(operation))
+        self.assertEqual('read', operation['get']['x-required-permission'])
+        self.assertIn({'$ref': '#/components/parameters/IfMatch'}, operation['get']['parameters'])
+        validate = validator('RemarkableDiagrams')
+        figure = dict(language='mermaid', line=2, source='flowchart LR', diagram='aQ==')
+        old = dict(language='plantuml', page=3, previousSource='@startuml', previous='AA==', ink='AA==')
+        body = dict(review=False, restored=True, limited=False, figures=[figure, old])
+        validate.validate(body)
+        for bad in [dict(figure, notebook=ID), dict(figure, ink='AA=='), dict(figure, previous='AA=='),
+                    dict(old, page=1), dict(figure, diagram='a' * 1398105), dict(language='mermaid')]:
+            self.assertFalse(validate.is_valid(dict(body, figures=[bad])))
+        self.assertFalse(validate.is_valid(dict(body, figures=[old] * 17)))
+
     def test_review_commands_require_a_current_local_comparison_and_never_take_provider_identifiers(self):
         command = validator('RemarkableDecision')
         for action in ['LOCAL', 'CLOUD', 'BOTH']:
@@ -1060,7 +1075,7 @@ class ContractTest(unittest.TestCase):
             'passkeyProofOptions', 'verifyPasskeyProof', 'renamePasskey', 'removePasskey',
             'remarkableStatus', 'pairRemarkable', 'checkRemarkable', 'disconnectRemarkable',
             'remarkableSelection', 'updateRemarkableSelection', 'syncRemarkableNote', 'remarkableSyncStatus', 'requestRemarkableSync',
-            'remarkableReview', 'resolveRemarkableReview', 'downloadRemarkableReview',
+            'remarkableDiagrams', 'remarkableReview', 'resolveRemarkableReview', 'downloadRemarkableReview',
             'listImportJobs', 'previewTogglImport', 'createTogglImportJob', 'getImportJob', 'listImportItems',
             'previewTogglImportBatch', 'commitTogglImportBatch', 'beginImportUndo', 'previewImportUndoBatch', 'commitImportUndoBatch',
             'synchronizedTaskLists', 'getInstanceBackupSummary', 'createInstanceBackup', 'getInstanceOperation', 'discardInstanceArtifact', 'authorizeInstanceDownload', 'downloadInstanceBackup', 'createInstanceRestoreUpload', 'getInstanceRestoreUpload', 'appendInstanceRestoreUpload', 'validateInstanceRestoreUpload', 'checkInstanceRestoreTarget', 'getInstanceRestoreStage', 'stageInstanceRestore', 'confirmInstanceRestore',
