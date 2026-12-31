@@ -45,7 +45,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
         }
 
         boolean held(Item item, String remoteRevision) {
-            return conflict || !pending && "UNSUPPORTED".equals(problem) && item.tag().equals(problemTag)
+            return !pending && (conflict || "UNSUPPORTED".equals(problem) && item.tag().equals(problemTag))
                     && java.util.Objects.equals(problemRevision, remoteRevision);
         }
     }

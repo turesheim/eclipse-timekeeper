@@ -727,9 +727,30 @@ has no changes. The last successful sync time stays visible.
 Unchanged mappings require no claims or new copies. A pending
 root request is reconciled before considering new work. Text conflicts
 retain the local source at detection, the complete remote archive and
-the preceding common copy. Other documents can still progress. A missing
-remote entry, deletion flag or move outside the known mapping holds the
-affected document for review. No document deletion is propagated.
+the preceding common copy. Other documents can still progress.
+
+### Restoring a selected notebook
+
+Deleting the cloud notebook keeps the Dagsverk note selected. When
+the owner has an accepted native baseline, the worker republishes
+the saved note under the same document UUID. A trash parent or explicit
+deletion flag requires a complete verified notebook. If a peer purged
+the document, require two complete, matching observations of the same
+root, with no item under its ID or alias of the previous revision.
+Use a conditional create for that ID only. A failed member read, partial
+index or unconfirmed publish never authorizes a create.
+
+Recheck the selected parent chain, note version, attachments, account,
+lease and root before publication. Restore the native page identities
+and preserve unmodified members, ink and picture mappings. When a peer
+edited the document before trashing it, retain the latest differing
+native archive as `previousTrash` in private recovery storage. Charge it
+against quota before committing the root. Only successful readback
+retires a held comparison into the previous pair. A live peer edit
+still needs the usual review. Unsafe layout changes, missing folders,
+trashed folders and moves outside the mapped tree remain on hold.
+Pausing or excluding the note prevents restoration. No document
+deletion is propagated.
 
 The H2 and PostgreSQL scenarios exercise hierarchy, pause, future
 descendants, simultaneous independent edits, overlapping edits, lost

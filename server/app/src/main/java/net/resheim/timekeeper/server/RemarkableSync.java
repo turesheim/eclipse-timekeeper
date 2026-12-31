@@ -6,9 +6,12 @@ import static net.resheim.timekeeper.server.RemarkablePublication.*;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import net.resheim.timekeeper.server.RemarkableSelection.Item;
@@ -98,6 +101,13 @@ final class RemarkableSync {
                     deferred++;
                     continue;
                 }
+                // A newer live version still belongs in the open comparison. Do not take a lease and
+                // invalidate its validator on every scan. Only an actual removal changes the action.
+                if (known != null && known.conflict() && !known.pending() && !removed(known.remote())) {
+                    started++;
+                    review++;
+                    continue;
+                }
                 var claim = work.claim(inventory, item);
                 if (claim.isEmpty()) {
                     deferred++;
@@ -149,6 +159,18 @@ final class RemarkableSync {
             return entry == null ? null : entry.hash();
         }
 
+        private boolean removed(UUID id) {
+            if (revision(id) == null) return true;
+            try {
+                var item = library.metadata(id);
+                return "DocumentType".equals(item.type()) && (item.deleted() || "trash".equals(item.parent()));
+            } catch (Failure failure) {
+                if (failure.problem == Problem.INCOMPLETE || failure.problem == Problem.UNSUPPORTED
+                        || failure.problem == Problem.UNSAFE) return false;
+                throw failure;
+            }
+        }
+
         private Action attempt(Lease lease, Known known, Place desired) {
             finished = false;
             dispatched = false;
@@ -198,6 +220,8 @@ final class RemarkableSync {
         }
 
         private Action review(Lease lease, String reason, RemarkableCopy variant) {
+            var current = inventory.known().get(lease.note().entry());
+            if (current != null && current.conflict()) return Action.REVIEW;
             work.review(lease, reason, revision(lease.note().notebook()), variant);
             finished = true;
             return Action.REVIEW;
@@ -284,13 +308,86 @@ final class RemarkableSync {
             return work.relocate(lease, route.inbound(), route.location().remote());
         }
 
+        private Optional<List<RemarkableImages.Picture>> changedImages(Lease lease, RemarkableCopy.Contents copy,
+                byte[] local) throws IOException {
+            var prior = RemarkableImages.dependencies(lease.note(), copy.typed(copy.source()), copy.figures());
+            var links = RemarkableImages.references(lease.note(), copy.typed(local));
+            return work.changedImages(lease, links, prior);
+        }
+
+        private static boolean onlyMetadataChanged(RemarkableNotebook prior, RemarkableNotebook current) {
+            String metadata = prior.document() + ".metadata";
+            return prior.memberNames().equals(current.memberNames()) && current.memberNames().stream()
+                    .allMatch(name -> name.equals(metadata) || current.member(name).equals(prior.member(name)));
+        }
+
+        /** Only a selected note with an accepted, owner-bound native baseline can return under its original UUID. */
+        private Action restore(Lease lease, Known known, Place desired, String observed) throws IOException {
+            String reason = observed == null ? "MISSING" : "DELETE_REVIEW";
+            if (lease.folder() || known.location() == null || desired.parent() == null) return review(lease, reason, null);
+            var note = lease.note();
+            var base = work.baseline(lease).orElseThrow(ApiFailure::conflict).open();
+            var local = work.source(lease);
+            var remote = base.notebook();
+            RemarkableCopy backup = null;
+            if (observed == null) {
+                library.confirmAbsent(note.notebook(), lease.revision());
+            } else {
+                remote = library.download(note.notebook(), observed);
+                if (onlyMetadataChanged(base.notebook(), remote)) {
+                    base = new RemarkableCopy.Contents(base.source(), remote, base.baseline(), base.previews(), base.figures());
+                } else {
+                    // Keep the peer's last edits in private recovery storage before replacing its text.
+                    backup = RemarkableCopy.variant(note, local, remote);
+                    var incoming = RemarkableReview.rebase(note, base, local, remote);
+                    if (incoming == null) return review(lease, reason, null);
+                    base = incoming.copy();
+                }
+            }
+            var panels = RemarkablePanels.render(remote, base.figures());
+            if (!panels.links().equals(base.previews())) return review(lease, reason, null);
+            var figures = base.figures();
+            RemarkableIllustrations.Refresh graphics = null;
+            if (!Arrays.equals(base.source(), local) || known.imageChanged()) {
+                List<RemarkableImages.Picture> images = List.of();
+                if (known.imageChanged()) {
+                    var captured = changedImages(lease, base, local);
+                    if (captured.isEmpty()) return review(lease, "ATTACHMENT", null);
+                    images = captured.get();
+                }
+                var merge = RemarkableMerge.compare(note, base, local, remote, lease.token(), panels, images,
+                        known.createdHere());
+                if (merge.issue() == RemarkableMerge.Issue.STRUCTURE && images.isEmpty())
+                    merge = RemarkableMerge.reviewed(note, base, local, remote, lease.token(), panels, known.createdHere());
+                if (merge.issue() != RemarkableMerge.Issue.NONE || merge.localEdit() != null)
+                    return review(lease, reason, null);
+                if (merge.cloudEdit() != null) remote = merge.cloudEdit();
+                graphics = merge.graphics();
+                if (graphics != null) figures = graphics.proposal().figures();
+            }
+            var previous = known.location();
+            var title = desired.title().equals(previous.local().title()) ? previous.remote().title() : desired.title();
+            var destination = new RemarkableMove(folders.get(VaultIndex.ROOT), Set.copyOf(folders.values()),
+                    desired.parent(), title, System.currentTimeMillis());
+            var ready = lease.restoring(observed, backup);
+            var restored = RemarkablePublication.restore(library, ready.target(library.root()), remote, destination, graphics);
+            var candidate = RemarkableCopy.prepare(note, local, restored.notebook(), panels, figures);
+            return publish(ready, restored.plan(), candidate, new Location(desired, new Place(desired.parent(), title)));
+        }
+
         private Action update(Lease lease, Known known, Place desired) throws IOException {
             var document = lease.note().notebook();
-            if (revision(document) == null) return review(lease, "MISSING", null);
+            if (revision(document) == null) return restore(lease, known, desired, null);
             var metadata = library.metadata(document);
-            if (metadata.deleted() || "trash".equals(metadata.parent())) return review(lease, "DELETE_REVIEW", null);
             if (!(lease.folder() ? "CollectionType" : "DocumentType").equals(metadata.type()))
                 return review(lease, "UNSUPPORTED", null);
+            if (metadata.deleted() || "trash".equals(metadata.parent())) {
+                if (!"trash".equals(metadata.parent()) && !metadata.parent().isEmpty()
+                        && (known.location() == null || !metadata.parent().equals(String.valueOf(known.location().remote().parent()))))
+                    return review(lease, "MOVED", null);
+                return restore(lease, known, desired, metadata.revision());
+            }
+            if (known.conflict()) return Action.REVIEW;
             var route = route(known.location(), desired, Place.of(metadata));
             if (route == null) return review(lease, "MOVED", null);
             if (lease.folder()) {
@@ -333,9 +430,7 @@ final class RemarkableSync {
             RemarkablePanels panels;
             try {
                 if (known.imageChanged()) {
-                    var previous = RemarkableImages.dependencies(lease.note(), copy.typed(copy.source()), copy.figures());
-                    var links = RemarkableImages.references(lease.note(), copy.typed(local));
-                    attachments = work.changedImages(lease, links, previous)
+                    attachments = changedImages(lease, copy, local)
                             .orElseThrow(() -> new IOException("Changed attachment identity"));
                 }
                 panels = RemarkablePanels.render(remote, copy.figures());

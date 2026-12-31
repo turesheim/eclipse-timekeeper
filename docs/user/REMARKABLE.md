@@ -98,11 +98,20 @@ reads only the cloud index. Neither starts a sync.
 | Keep an inherited note selected after moving it | Choose **Keep on move** to give it its own rule. |
 | Follow the parent folder again | Choose **Clear rule**. The closest remaining rule applies. |
 | Pause or resume all selected notes | Turn **Synchronization** off or on in **My Account → reMarkable**. |
+| Delete the notebook on reMarkable and keep the Markdown | Choose **Remove from reMarkable** in Note tools to stop syncing the note. Then delete the notebook on reMarkable. |
 
 A move changes what a note inherits. Direct rules follow the item through
 a rename or move. Clearing a selection does not delete either copy.
 Referenced images are dependencies of a note. They do not select every
 file in the attachments folder.
+
+If you delete a notebook on reMarkable while its note is still selected,
+Dagsverk restores the notebook from the saved note on the next sync.
+This also applies to notes included by a folder. While paused, nothing
+is restored. In manual mode, use **Sync now**. Deleting a whole folder
+on reMarkable needs a separate decision. Restore the folder there first.
+An incomplete download or an unsafe change to handwriting or pictures
+can also delay a restore. Check **My Account → reMarkable** for details.
 
 During a sync, a directly selected note can move to the top of
 the Dagsverk folder when you exclude its previous folder. Check the old
@@ -275,8 +284,7 @@ be read as source. For a more complex drawing, link a local PNG.
 ## Review changes and recover test data
 
 The [isolated rehearsal](../development/REMARKABLE-RIG.md) uses synthetic
-notebooks. A missing or deleted notebook
-stops the affected update and leaves the other copy intact.
+notebooks. Your Markdown stays in Dagsverk if a notebook goes missing.
 
 Markdown remains the text source. The worker maps editable paragraphs
 to their native text and keeps the note's private header in Dagsverk.

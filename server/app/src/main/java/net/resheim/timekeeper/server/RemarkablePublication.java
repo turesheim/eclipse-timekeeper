@@ -144,6 +144,23 @@ final class RemarkablePublication {
 
     record Relocated(RemarkableNotebook notebook, RemarkablePublication plan) {}
 
+    /** The existing UUID is either still in the trash or verified absent from this complete root. */
+    static Relocated restore(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
+            RemarkableMove destination, RemarkableIllustrations.Refresh graphics) throws IOException {
+        checkTarget(base, target);
+        if (!target.item.equals(proposal.document())) throw new Failure(Problem.UNSAFE);
+        String name = target.item + ".metadata";
+        var original = RemarkableReview.bytes(proposal.member(name));
+        if (target.revision != null) {
+            var entry = base.files(target.item, true).get(name);
+            if (!java.util.Arrays.equals(original, base.read(entry, 2 * MIB))) throw new Failure(Problem.STALE);
+        }
+        var changed = destination.restore(base, target.item, original, target.revision == null);
+        var updated = proposal.replaceMetadata(changed);
+        var plan = notebook(base, target, updated, changed, graphics).orElseThrow(() -> new Failure(Problem.STALE));
+        return new Relocated(updated, plan);
+    }
+
     /** Publish the name and any independent text patch under a single pinned root. */
     static Relocated relocate(RemarkableLibrary base, Target target, RemarkableNotebook proposal,
             RemarkableMove move) throws IOException {

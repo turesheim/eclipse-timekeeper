@@ -45,8 +45,24 @@ final class RemarkableWork {
         return scope;
     }
 
+    private record Restore(String previousRevision, RemarkableCopy backup) {
+        @Override public String toString() { return "Restore[]"; }
+    }
+
     record Lease(Identity note, String account, UUID job, UUID token, String tag, String revision,
-            boolean folder, boolean dirty, Receipt pending, Location sentLocation) {
+            boolean folder, boolean dirty, Receipt pending, Location sentLocation, Restore restore) {
+        private Lease(Identity note, String account, UUID job, UUID token, String tag, String revision,
+                boolean folder, boolean dirty, Receipt pending, Location sentLocation) {
+            this(note, account, job, token, tag, revision, folder, dirty, pending, sentLocation, null);
+        }
+
+        Lease restoring(String observed, RemarkableCopy backup) {
+            if (folder || revision == null || pending != null || restore != null) throw stale();
+            if (observed != null) RemarkableCloud.digest(observed);
+            return new Lease(note, account, job, token, tag, observed, false, true, null, null,
+                    new Restore(revision, backup));
+        }
+
         Target target(Root observed) {
             if (pending != null) throw stale();
             return new Target(note.owner(), account, note.entry(), note.notebook(), token, observed, revision);
@@ -317,6 +333,10 @@ final class RemarkableWork {
     private Guard guard(Lease lease, RemarkableCopy candidate, Location location, RemarkableMove.Scope move) {
         return new Guard() {
             private boolean currentSource(Current current) {
+                if (lease.restore == null) {
+                    if (current.state.has("variant")) return false;
+                } else if (!current.state.hasNonNull("base")
+                        || !lease.restore.previousRevision.equals(current.state.path("revision").textValue())) return false;
                 if (move != null && !move.stillSelected(current.scope)) throw stale();
                 if (candidate == null) return true;
                 if (!RemarkableImages.current(store, current.scope, lease.note.entry(), candidate.images())) throw stale();
@@ -327,14 +347,17 @@ final class RemarkableWork {
             }
             @Override public boolean active(Target target) {
                 return valid(target) && checked(lease, true, current -> !current.state.has("receipt")
-                        && !current.state.has("variant")
                         && currentSource(current));
             }
             @Override public boolean sending(Receipt receipt) {
                 return valid(receipt.target()) && checked(lease, true, current -> {
-                    if (current.state.has("receipt") || current.state.has("variant")
-                            || !currentSource(current))
-                        return false;
+                    if (current.state.has("receipt") || !currentSource(current)) return false;
+                    if (lease.restore != null && lease.restore.backup != null) {
+                        retire(current.state, "previousTrash", lease.note);
+                        var id = UUID.randomUUID();
+                        lease.restore.backup.put(store, limits, id, lease.note);
+                        current.state.put("previousTrash", id.toString());
+                    }
                     if (candidate != null) candidate.put(store, limits, lease.token, lease.note);
                     if (candidate != null && !candidate.images().isEmpty())
                         current.state.set("sentImages", MAPPER.valueToTree(candidate.images()));
@@ -366,7 +389,15 @@ final class RemarkableWork {
             if (result == Outcome.CONFIRMED) {
                 if (!lease.folder) {
                     // Only an observed create proves that a plain notebook started as Dagsverk Markdown.
-                    if (receipt.target().revision() == null) current.state.put("createdHere", true);
+                    if (receipt.target().revision() == null && !current.state.hasNonNull("base"))
+                        current.state.put("createdHere", true);
+                    // A confirmed restore can supersede a comparison. Until readback both inputs stay active.
+                    if (current.state.hasNonNull("variant")) {
+                        retire(current.state, "previousVariant", lease.note);
+                        retire(current.state, "previousBase", lease.note);
+                        current.state.set("previousVariant", current.state.remove("variant"));
+                        current.state.set("previousBase", current.state.remove("base"));
+                    }
                     replaceBase(current.state, receipt.target().operation(), lease.note);
                 }
                 current.state.put("acceptedTag", current.state.path("sentTag").textValue())
@@ -383,8 +414,12 @@ final class RemarkableWork {
         });
     }
 
+    private void retire(ObjectNode state, String field, Identity note) {
+        if (state.hasNonNull(field)) RemarkableCopy.release(store, limits, uuid(state.remove(field)), note);
+    }
+
     private void replaceBase(ObjectNode state, UUID id, Identity note) {
-        if (state.hasNonNull("base")) RemarkableCopy.release(store, limits, uuid(state.get("base")), note);
+        retire(state, "base", note);
         state.remove("reviewedTag");
         state.put("base", id.toString()).put("presentationVersion", 1);
     }

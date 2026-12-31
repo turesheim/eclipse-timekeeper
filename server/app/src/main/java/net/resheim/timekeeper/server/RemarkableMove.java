@@ -226,9 +226,28 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
                 "lastModified", Long.toString(modified)));
     }
 
-    // Only splice the values of the named top-level strings. Re-encoding the entire metadata object
+    /** Restore a notebook to the currently selected parent. A trashed folder is never a destination. */
+    byte[] restore(RemarkableLibrary library, UUID item, byte[] metadata, boolean absent) {
+        var current = json(metadata);
+        if (item.equals(root) || !"DocumentType".equals(current.path("type").textValue())
+                || !current.path("parent").isTextual() || !current.path("visibleName").isTextual()
+                || current.has("deleted") && !current.path("deleted").isBoolean())
+            throw new Failure(Problem.UNSAFE);
+        boolean deleted = current.path("deleted").asBoolean();
+        if (!absent && !deleted && !"trash".equals(current.path("parent").textValue()))
+            throw new Failure(Problem.STALE);
+        checkPath(library, item, parent);
+        var fields = new HashMap<String, Object>();
+        fields.put("parent", parent.toString());
+        fields.put("visibleName", title);
+        if (deleted) fields.put("deleted", false);
+        if (current.has("lastModified")) fields.put("lastModified", Long.toString(modified));
+        return replace(metadata, fields);
+    }
+
+    // Only splice the values of named top-level fields. Re-encoding the entire metadata object
     // would normalize unknown numbers, escape sequences and even fields inside nested extensions.
-    static byte[] replace(byte[] metadata, Map<String, String> replacements) {
+    static byte[] replace(byte[] metadata, Map<String, ?> replacements) {
         var pending = new HashSet<>(replacements.keySet());
         var out = new ByteArrayOutputStream();
         int cursor = 0;
@@ -241,13 +260,17 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
                     parser.skipChildren();
                     continue;
                 }
-                if (token != JsonToken.VALUE_STRING) throw new Failure(Problem.UNSUPPORTED);
+                boolean undelete = "deleted".equals(field) && token == JsonToken.VALUE_TRUE
+                        && Boolean.FALSE.equals(replacements.get(field));
+                if (!undelete && (token != JsonToken.VALUE_STRING || !(replacements.get(field) instanceof String)))
+                    throw new Failure(Problem.UNSUPPORTED);
                 int start = Math.toIntExact(parser.currentTokenLocation().getByteOffset());
                 parser.finishToken();
                 if (parser.getText().equals(replacements.get(field))) continue;
                 int end = Math.toIntExact(parser.currentLocation().getByteOffset());
-                if (start < cursor || end <= start || end > metadata.length || metadata[start] != '"'
-                        || metadata[end - 1] != '"') throw new Failure(Problem.UNSUPPORTED);
+                if (start < cursor || end <= start || end > metadata.length
+                        || !undelete && (metadata[start] != '"' || metadata[end - 1] != '"'))
+                    throw new Failure(Problem.UNSUPPORTED);
                 out.write(metadata, cursor, start - cursor);
                 out.writeBytes(JsonValues.MAPPER.writeValueAsString(replacements.get(field)).getBytes(UTF_8));
                 cursor = end;
@@ -259,7 +282,7 @@ record RemarkableMove(UUID root, Set<UUID> folders, UUID parent, String title, l
             if (result.length > 2 * 1024 * 1024) throw new Failure(Problem.UNSUPPORTED);
             var check = json(result);
             for (var replacement : replacements.entrySet())
-                if (!replacement.getValue().equals(check.path(replacement.getKey()).textValue()))
+                if (!check.path(replacement.getKey()).equals(JsonValues.MAPPER.valueToTree(replacement.getValue())))
                     throw new Failure(Problem.UNSUPPORTED);
             return result;
         } catch (IOException | ArithmeticException invalid) {

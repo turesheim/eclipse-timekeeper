@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -173,6 +174,47 @@ class VaultRemarkableWorkerTest {
             var changed = RemarkableTextEdit.propose(book, identity, before, baseline, after, operation).orElseThrow();
             var target = new Target(owner, inventory.account(), note, remote, operation, library.root(), version);
             notebook(library, target, changed).orElseThrow().send(independent(target));
+        }
+
+        /** A second client changes only the metadata or removes the item from the complete index. */
+        void peerDelete(UUID local, String mode) {
+            var library = library();
+            var remote = current().known().get(local).remote();
+            var entries = new TreeMap<>(library.entries());
+            if ("purge".equals(mode)) entries.remove(remote.toString());
+            else {
+                var members = new TreeMap<>(library.files(remote, true));
+                var name = remote + ".metadata";
+                var data = (com.fasterxml.jackson.databind.node.ObjectNode) json(library.read(members.get(name), 2_000_000));
+                if ("trash".equals(mode)) data.put("parent", "trash");
+                else data.put("deleted", true);
+                data.putObject("extension").put("deleted", true).put("parent", "untouched");
+                var bytes = data.toString().getBytes(UTF_8);
+                members.put(name, new RemarkableLibrary.Entry(service.reads.put(bytes), 0, name, 0, bytes.length));
+                long size = members.values().stream().mapToLong(RemarkableLibrary.Entry::size).sum();
+                var item = entries.get(remote.toString());
+                entries.put(item.name(), new RemarkableLibrary.Entry(peerIndex(item.name(), members), item.kind(),
+                        item.name(), members.size(), size));
+            }
+            service.root = peerIndex(".", entries);
+            service.generation++;
+            service.puts.clear();
+        }
+
+        private String peerIndex(String name, TreeMap<String, RemarkableLibrary.Entry> entries) {
+            long size = entries.values().stream().mapToLong(RemarkableLibrary.Entry::size).sum();
+            var data = new StringBuilder(service.schema == 3 ? "3\n" : "4\n0:" + name + ":" + entries.size() + ":" + size + "\n");
+            var hashes = new java.io.ByteArrayOutputStream();
+            for (var item : entries.values()) {
+                data.append(item.hash()).append(':').append(item.kind()).append(':').append(item.name()).append(':')
+                        .append(item.children()).append(':').append(item.size()).append('\n');
+                hashes.writeBytes(java.util.HexFormat.of().parseHex(item.hash()));
+            }
+            var bytes = data.toString().getBytes(UTF_8);
+            if (service.schema == 4) return service.reads.put(bytes);
+            var hash = JournalMarkdown.hash(hashes.toByteArray());
+            service.reads.blobs.put(hash, bytes);
+            return hash;
         }
 
         Guard independent(Target target) {
@@ -2849,6 +2891,125 @@ class VaultRemarkableWorkerTest {
         assertArrayEquals(SOURCE, f.work.source(lease));
         f.work.release(lease);
         assertNull(f.claim().pending());
+    }
+
+    @Test void selectedNotebookReturnsOnTheSamePageWithCurrentTextAndItsPictureAfterTrashOrPurge() throws Exception {
+        for (String mode : List.of("trash", "flag", "purge")) {
+            var f = new Fixture(false);
+            if (!mode.equals("trash")) f.service.versionFour();
+            f.picture("Studio/Map.png");
+            f.write("# Trip\nEstimated time\n![Map](Map.png)".getBytes(UTF_8));
+            assertEquals(3, f.run().accepted());
+            var before = f.accepted(f.note);
+            var doc = before.notebook().document();
+            var location = f.current().known().get(f.note).location();
+            var items = f.library().entries().keySet();
+            f.peerDelete(f.note, mode);
+            var updated = "# Trip\nDeparture at noon\n![Map](Map.png)".getBytes(UTF_8);
+            f.write(updated);
+            assertEquals(1, f.run().accepted(), mode);
+            var library = f.library();
+            assertEquals(items, library.entries().keySet());
+            var metadata = library.metadata(doc);
+            assertFalse(metadata.deleted());
+            assertEquals(location.remote(), RemarkableInventory.Place.of(metadata));
+            var book = library.download(doc, metadata.revision());
+            assertEquals(before.notebook().pages(), book.pages());
+            assertEquals(before.figures(), f.accepted(f.note).figures());
+            assertArrayEquals(updated, f.accepted(f.note).source());
+            assertArrayEquals(updated, f.read());
+            if (!mode.equals("purge")) {
+                var raw = json(RemarkableReview.bytes(book.member(doc + ".metadata")));
+                assertTrue(raw.at("/extension/deleted").asBoolean());
+                assertEquals("untouched", raw.at("/extension/parent").textValue());
+            }
+            assertEquals(3, f.run().unchanged());
+            assertEquals(1, java.util.Collections.frequency(f.service.puts, "root"));
+        }
+    }
+
+    @Test void aRemovedPeerDuringTextReviewRestoresDagsverkOnceEvenAfterAnUncertainResponse() throws Exception {
+        var f = overlap();
+        var before = f.current().known().get(f.note);
+        f.peerDelete(f.note, "trash");
+        f.service.lose = true;
+        assertEquals(Problem.UNCERTAIN, assertThrows(Failure.class, f::run).problem);
+        f.service.lose = false;
+        assertTrue(f.current().known().get(f.note).pending());
+        assertEquals(1, f.run().accepted());
+        assertEquals(3, f.run().unchanged());
+        assertEquals(before.remote(), f.accepted(f.note).notebook().document());
+        assertArrayEquals(source("Browser"), f.accepted(f.note).source());
+        assertEquals(0, f.progress().body().path("review").asInt());
+        assertEquals(1, java.util.Collections.frequency(f.service.puts, "root"));
+    }
+
+    @Test void restoreHonoursPausesExclusionsFolderBoundariesAndTheLastMomentWriteFence() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        f.peerDelete(f.note, "flag");
+        f.select(true, false);
+        f.run();
+        f.select(false, true);
+        f.run();
+        assertTrue(f.service.puts.isEmpty());
+        f.select(false, false);
+        f.service.intercept = request -> {
+            if ("root.docSchema".equals(request.filename())) f.select(true, false);
+            return null;
+        };
+        assertEquals(1, f.run().deferred());
+        assertFalse(f.service.puts.contains("root"));
+        f.select(false, false);
+        f.service.intercept = request -> null;
+        f.peerDelete(f.folder, "trash");
+        assertEquals(1, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(SOURCE, f.read());
+    }
+
+    @Test void anUnavailableMemberOrRacingGenerationNeverAuthorizesAReplacement() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var recorded = f.current().known().get(f.note);
+        f.peerDelete(f.note, "trash");
+        var provider = f.service.reads.intercept;
+        f.service.reads.intercept = request -> (recorded.remote() + ".content").equals(request.filename())
+                ? new Reply(404, null, new byte[0]) : provider.apply(request);
+        assertEquals(1, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        f.service.reads.intercept = provider;
+        f.peerDelete(f.note, "purge");
+        f.service.intercept = request -> {
+            if ("root.docSchema".equals(request.filename())) f.service.generation++;
+            return null;
+        };
+        assertEquals(1, f.run().deferred());
+        assertFalse(f.service.puts.contains("root"));
+        assertEquals(recorded.revision(), f.current().known().get(f.note).revision());
+        assertArrayEquals(SOURCE, f.read());
+    }
+
+    @Test void aConcurrentLiveEditStillNeedsReviewAndNeverInheritsTheTrashDecision() throws Exception {
+        var f = overlap();
+        f.tablet(source("Tablet"), source("Overnight"));
+        f.service.puts.clear();
+        var view = f.observe().page(0, null);
+        assertEquals(1, f.run().review());
+        assertEquals(view.etag(), f.observe().page(0, null).etag());
+        assertTrue(f.service.puts.isEmpty());
+        f.peerDelete(f.note, "trash");
+        f.service.intercept = request -> {
+            if ("root.docSchema".equals(request.filename())) f.write(source("Even later"));
+            return null;
+        };
+        assertEquals(1, f.run().deferred());
+        assertFalse(f.service.puts.contains("root"));
+        assertTrue(f.current().known().get(f.note).conflict());
+        f.service.intercept = request -> null;
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(source("Even later"), f.accepted(f.note).source());
+        assertEquals(3, f.run().unchanged());
     }
 
     @Test void uncertaintyNeverBecomesADuplicateCreateOrAnInferredDeletion() throws Exception {

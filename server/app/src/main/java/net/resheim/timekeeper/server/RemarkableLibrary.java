@@ -73,6 +73,18 @@ final class RemarkableLibrary {
         if (!root.equals(cloud.root())) throw new Failure(Problem.STALE);
     }
 
+    /** An absent document requires two complete, identical observations, never a failed member read. */
+    void confirmAbsent(UUID id, String priorRevision) {
+        publisher();
+        for (var item : entries.values()) {
+            if (item.name().equalsIgnoreCase(id.toString()) || item.hash().equals(priorRevision))
+                throw new Failure(Problem.UNSAFE);
+        }
+        var fresh = open(cloud);
+        fresh.publisher();
+        if (!root.equals(fresh.root) || !entries.equals(fresh.entries)) throw new Failure(Problem.STALE);
+    }
+
     private Entry revision(UUID id) {
         var entry = entries.get(id.toString());
         if (entry == null) throw new Failure(Problem.INCOMPLETE);
