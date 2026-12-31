@@ -945,6 +945,10 @@ IDs when available. The blocked count covers incoming notebooks that
 could not be imported. A successful pass records cloud acceptance only.
 
 Use the response ETag for later pages and `POST /api/v1/remarkable/sync`.
+The Notes menu adds `entryId` to request an earlier pass for one selected
+note. The owner transaction rechecks membership, including inherited
+selection and exclusions. This request cannot add the note or change the
+automatic setting. My Account requests the full saved selection.
 The command records the request before waking the scheduler. A new claim,
 scope change, local edit or expired lease invalidates the earlier snapshot.
 After an uncertain response, read the current status before deciding

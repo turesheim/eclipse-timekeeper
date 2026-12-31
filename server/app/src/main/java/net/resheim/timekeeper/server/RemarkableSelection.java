@@ -113,6 +113,10 @@ final class RemarkableSelection {
 
     boolean active(JsonNode entry) { return !rules.paused() && selected(entry); }
 
+    boolean activeNote(UUID id) {
+        return store.find(VaultIndex.ENTRY, id).filter(this::active).filter(entry -> !folder(entry)).isPresent();
+    }
+
     /** A referenced raster is a dependency only. Explicitly excluded subtrees and configuration stay private. */
     boolean assetAllowed(JsonNode entry) {
         if (entry == null || rules.paused() || !Set.of("ASSET", "BINARY").contains(entry.path("kind").asText())

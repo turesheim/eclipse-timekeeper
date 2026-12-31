@@ -56,8 +56,10 @@ public class RemarkableResource {
 
     @POST @Path("/sync")
     public Response request(@HeaderParam("If-Match") String match) {
-        ContractInputs.queries(uri.getQueryParameters());
-        var response = tx(() -> sync().request(match, limits.pageSize()));
+        var query = uri.getQueryParameters();
+        ContractInputs.queries(query, "entryId");
+        var entry = query.containsKey("entryId") ? ContractInputs.pathId(query.getFirst("entryId")) : null;
+        var response = tx(() -> sync().request(match, limits.pageSize(), entry));
         refresh.wake();
         return response.response();
     }

@@ -1365,8 +1365,12 @@ conditional requests.
 
 When `canRequest` is true, a user with write access can authorize
 one bounded two-way pass by sending `POST /remarkable/sync` with the
-progress ETag in `If-Match`. The request has no body. The worker uses
-the entire saved scope, including linked images. A pending request
+progress ETag in `If-Match`. The request has no body. By default the
+worker uses the entire saved scope, including linked images. Supply
+`?entryId={id}` to request only an already selected note, its required
+ancestor folders and linked images. This leaves the saved rules and
+automatic setting unchanged. A folder, missing entry or unselected note
+returns 409. A malformed or repeated ID returns 400. A pending request
 expires after five minutes and cannot follow a different connection,
 selection, restore generation or vault snapshot.
 

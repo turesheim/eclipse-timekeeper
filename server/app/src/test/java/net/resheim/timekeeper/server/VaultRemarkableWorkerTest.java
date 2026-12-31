@@ -113,7 +113,10 @@ class VaultRemarkableWorkerTest {
         RemarkableSchedule schedule() { return new RemarkableSchedule(store, limits, KEY, service); }
         RemarkableStatus status() { return new RemarkableStatus(store, limits, auth.binding(), Optional.of(schedule())); }
         ApiReplies progress() { return store.transaction(owner, () -> status().page(null, 0, 1)); }
-        ApiReplies syncNow(String match) { return store.transaction(owner, () -> status().request(match, 1)); }
+        ApiReplies syncNow(String match) { return syncNow(match, null); }
+        ApiReplies syncNow(String match, UUID entry) {
+            return store.transaction(owner, () -> status().request(match, 1, entry));
+        }
         ApiReplies selection(UUID entry) {
             return store.transaction(owner, () -> new RemarkableSelection(store, limits, auth.binding(), true)
                     .page(null, null, entry, 0, 1));
@@ -1059,6 +1062,10 @@ class VaultRemarkableWorkerTest {
                 new VaultPath("Studio/Private.md"), null, true, "Not ready".getBytes(UTF_8))));
         var prior = f.selection(f.note);
         assertFalse(prior.body().at("/items/0/selected").asBoolean());
+        var before = f.progress().etag();
+        for (var ineligible : List.of(f.note, f.folder, UUID.randomUUID()))
+            assertEquals(409, assertThrows(ApiFailure.class, () -> f.syncNow(before, ineligible)).status);
+        assertEquals(before, f.progress().etag());
         var selected = f.addNote(prior.etag(), f.note);
         assertTrue(selected.body().at("/items/0/selected").asBoolean());
         assertEquals(f.folder.toString(), selected.body().at("/included/0").asText());
@@ -1075,6 +1082,24 @@ class VaultRemarkableWorkerTest {
         assertTrue(schedule.claim(f.owner).isEmpty());
         assertEquals(1, f.progress().body().path("queued").intValue());
         assertTrue(f.progress().body().path("lastSuccess").isNull());
+        // A second pass from Notes must keep the inherited rule and leave the queued sibling alone.
+        var rules = f.selection(f.note).body();
+        var stale = f.progress().etag();
+        var edited = source("Ready for a second pass");
+        f.write(edited);
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(stale, f.note)).status);
+        var tag = f.progress().etag();
+        var requested = f.syncNow(tag, f.note);
+        assertFalse(requested.body().path("canRequest").asBoolean());
+        assertEquals(412, assertThrows(ApiFailure.class, () -> f.syncNow(tag, f.note)).status);
+        var single = schedule.claim(f.owner).orElseThrow();
+        assertEquals(f.note, single.entry());
+        schedule.execute(single);
+        assertArrayEquals(edited, f.read());
+        assertEquals(4, f.service.puts.stream().filter("root"::equals).count());
+        assertFalse(f.current().known().containsKey(sibling));
+        assertEquals(rules, f.selection(f.note).body());
+        assertEquals(1, f.progress().body().path("queued").intValue());
         f.syncNow(f.progress().etag());
         var all = schedule.claim(f.owner).orElseThrow();
         assertNull(all.entry());

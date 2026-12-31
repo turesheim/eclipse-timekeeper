@@ -380,7 +380,8 @@ async function automaticSync(page,api,headers,card) {
   }
   const manualRequests = [];
   page.on('request', req => {
-    if (req.method() === 'POST' && new URL(req.url()).pathname === url) manualRequests.push(req.method());
+    const target = new URL(req.url());
+    if (req.method() === 'POST' && target.pathname === url) manualRequests.push(target.search || req.method());
   });
   if (sending) {
     stage = 'create an ordinary user’s test document and private control note';
@@ -474,6 +475,29 @@ async function automaticSync(page,api,headers,card) {
   }
   const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
   const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
+  if (data.automatic === 'note-now') {
+    stage = 'request a single pass from the selected note in manual mode';
+    const before = (await resource(api,headers,url)).value;
+    expect(before.automaticWrites).toBe(false);
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+    await waitForTripPictures(page.locator('#notes-formatted'));
+    await page.locator('#notes-panel .markdown-actions-trigger').click();
+    const now = page.getByRole('menuitem',{name:'Sync now with reMarkable',exact:true});
+    await expect(now).toBeEnabled();
+    await now.scrollIntoViewIfNeeded();
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/note-now.png'});
+    await now.press('Enter');
+    await expect(page.locator('#notes-panel')).toContainText('Note queued for sync with reMarkable');
+    await expect.poll(async()=> (await resource(api,headers,url)).value.canRequest,poll).toBe(true);
+    expect(manualRequests).toEqual(['?entryId=' + document]);
+    expect((await resource(api,headers,url)).value.selectionRevision).toBe(before.selectionRevision);
+    expect(await content(document)).toBe(trip.shared);
+    expect(await content(control)).toBe('# Test note\n');
+    console.log('PASS Desktop requested just the selected note and left the manual scope unchanged');
+    return;
+  }
   async function converged() {
     stage = 'verify automatic sync status after ' + data.automatic;
     await expect.poll(async()=>{

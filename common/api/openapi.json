@@ -20125,7 +20125,7 @@
       "post": {
         "operationId": "requestRemarkableSync",
         "summary": "Request a background pass for the current selection",
-        "description": "Authorizes one background pass for the saved selection after checking the status ETag. This can publish notes and linked images and apply cloud changes locally. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. An automatic selection also syncs without an explicit request.",
+        "description": "Authorizes one background pass after checking the status ETag. By default it covers the saved selection. An optional entryId limits the pass to one already selected note, its required parent folders and linked images. Neither option changes the selection. A pause, an unavailable publisher, provider backoff or a running or requested pass prevents a new request. An automatic selection also syncs without an explicit request.",
         "x-required-permission": "write",
         "parameters": [
           {
@@ -20133,6 +20133,14 @@
           },
           {
             "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "name": "entryId",
+            "in": "query",
+            "description": "Stable vault ID of a selected note. Folders, missing notes and exclusions return 409.",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
           }
         ],
         "responses": {

@@ -519,11 +519,15 @@ for (const [language,width,height,name,sync,remove] of [
 ]) {
   test('the note menu stays in Notes in ' + language, async ({page,request}) => {
     const {id,headers,trigger,menu,writes} = await openNote(page,request,{language,name});
+    const {changes} = await progressFixture(page,{ready:true});
     await page.setViewportSize({width,height});
     await trigger.press('Enter');
     const item = menu.getByRole('menuitem',{name:sync,exact:true});
+    const now = menu.getByRole('menuitem',{name:language === 'en-GB' ?
+      'Sync now with reMarkable' : 'Synkroniser med reMarkable nå',exact:true});
     const stop = menu.getByRole('menuitem',{name:remove,exact:true});
     await expect(item).toBeVisible();
+    await expect(now).toHaveCount(0);
     await expect(item.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(stop).toHaveCount(0);
     await item.scrollIntoViewIfNeeded();
@@ -537,6 +541,8 @@ for (const [language,width,height,name,sync,remove] of [
     expect(writes).toEqual([id]);
     await trigger.press('Enter');
     await expect(stop).toBeEnabled();
+    await expect(now).toBeEnabled();
+    await expect(now.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(stop.locator('[aria-hidden=true]')).toHaveText('rM');
     await expect(item).toHaveCount(0);
     await stop.scrollIntoViewIfNeeded();
@@ -549,6 +555,12 @@ for (const [language,width,height,name,sync,remove] of [
     })).toBe(true);
     await captureScreenshot(page,{path:'test-results/remarkable-remove-' + language + '.png'});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await now.press('Space');
+    await expect.poll(() => changes).toEqual([id]);
+    await expect(page).toHaveURL(where);
+    expect(writes).toEqual([id]);
+    await trigger.press('Enter');
+    await expect(stop).toBeEnabled();
     const [question] = await Promise.all([
       page.waitForEvent('dialog').then(async dialog => {
         await dialog.accept();
@@ -565,6 +577,7 @@ for (const [language,width,height,name,sync,remove] of [
     expect((await read.json()).path).toBe(name);
     await trigger.press('Enter');
     await expect(item).toBeEnabled();
+    await expect(now).toHaveCount(0);
   });
 }
 
@@ -602,9 +615,22 @@ test('the note menu confirms recurring sync in place for a new selection', async
   expect(writes).toEqual([id]);
 });
 
-test('removing an inherited note preserves the paused folder and other notes', async ({page,request}) => {
-  const {id,team,writes} = await openNote(page,request,{name:'In the folder.md',inherited:true,paused:true});
+test('Sync now in Notes cannot follow a new account selection', async ({page,request}) => {
+  const {writes} = await openNote(page,request,{name:'Inherited.md',inherited:true});
+  const {changes} = await progressFixture(page,{ready:true,selectionRevision:'b'.repeat(64)});
   const panel = page.locator('#notes-panel');
+  await clickNoteAction(page,panel,'Sync now with reMarkable');
+  await expect(panel.getByRole('alert')).toContainText('selection or sync status changed');
+  expect(changes).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test('removing an inherited note preserves the paused folder and other notes', async ({page,request}) => {
+  const {id,team,writes,trigger,menu} = await openNote(page,request,{name:'In the folder.md',inherited:true,paused:true});
+  const panel = page.locator('#notes-panel');
+  await trigger.press('Enter');
+  await expect(menu.getByRole('menuitem',{name:'Sync now with reMarkable'})).toBeDisabled();
+  await page.keyboard.press('Escape');
   await Promise.all([
     page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
     clickNoteAction(page,panel,'Remove from reMarkable')
@@ -667,7 +693,7 @@ async function progressFixture(page, {failure, retry, paused, issue, ready, prob
     }});
     if (request.method() === 'POST') {
       expect(request.headers()['if-match']).toBe(tag());
-      changes.push(request.method());
+      changes.push(params.get('entryId') ?? request.method());
       version++;
       state = {...progress, phase:'SYNCING'};
       if (failure === 'lost') return route.abort();

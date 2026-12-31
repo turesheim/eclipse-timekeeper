@@ -1663,6 +1663,7 @@
   "remarkable.diagram_stale": "The saved note changed. Reload it before opening the diagrams again.",
   "remarkable.diagram_failed": "Could not load the diagrams. Close this window and try again.",
   "remarkable.note_sync": "Sync with reMarkable",
+  "remarkable.note_now": "Sync now with reMarkable",
   "remarkable.note_remove": "Remove from reMarkable",
   "remarkable.confirm_note_sync": "Sync “{{name}}” and its linked images with the Dagsverk folder on reMarkable? This can bring changes back into Notes.",
   "remarkable.confirm_note_remove": "Stop syncing “{{name}}” with reMarkable? Both copies will be kept.",

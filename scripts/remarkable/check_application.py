@@ -298,7 +298,28 @@ def exercise():
                 worker('inline-received')
             with server():
                 desktop(role='member', automatic='diagrams-resolve')
+                request_one_note()
             worker('diagrams-resolved')
+
+    def request_one_note():
+        # Keep the same multi-note scope. A focused check must leave the full manual pass due.
+        note, outside = json.loads(Path('/tmp/automatic-notes.json').read_bytes())
+        rules, tag = call(path=selection, role='member')
+        call('PUT', selection, tag=tag, role='member', body=dict(included=rules['included'], excluded=rules['excluded'],
+                                                               paused=False, automatic=False))
+        status, tag = call(path=API + '/sync', role='member')
+        require(status['canRequest'] and not status['automaticWrites'], 'Expected an idle manual selection')
+        focus = API + '/sync?entryId='
+        call('POST', focus, tag=tag, role='member', status=400)
+        call('POST', focus + note + '&entryId=' + note, tag=tag, role='member', status=400)
+        call('POST', focus + note, tag=tag, role='member-reader', status=403)
+        call('POST', focus + outside, tag=tag, role='member', status=409)
+        desktop(role='member', automatic='note-now')
+        status, fresh = call(path=API + '/sync', role='member')
+        require(status['selectionRevision'] == call(path=selection, role='member')[0]['selectionRevision']
+                and tag != fresh and status['canRequest'] and status['phase'] == 'QUEUED'
+                and not status['automaticWrites'] and not status['problem'], 'Expected only the note to be checked')
+        call('POST', focus + note, tag=tag, role='member', status=412)
 
     def receive_guide():
         from account_rig import request
@@ -689,7 +710,7 @@ def main():
                                  'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
                                  'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png',
-                                 'diagram-review.png', 'diagram-resolved.png'])
+                                 'diagram-review.png', 'diagram-resolved.png', 'note-now.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
