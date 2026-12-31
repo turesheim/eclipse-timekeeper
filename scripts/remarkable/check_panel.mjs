@@ -616,11 +616,17 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
     console.log('PASS Desktop merged a peer heading with local prose and kept automatic sync enabled');
   } else {
-    stage = 'wait for a fresh automatic pass after the peer trashed the notebook';
     const previousSuccess = readFileSync(last,'utf8');
+    const wait = 'wait for a fresh automatic pass after the peer trashed the notebook';
+    stage = wait;
     await expect.poll(async()=>{
       const value = await status();
-      return value.lastSuccess && value.lastSuccess !== previousSuccess && value.phase;
+      const advanced = !!value.lastSuccess && value.lastSuccess !== previousSuccess;
+      // Report only the phase and counts. Never log the status object or issue details.
+      const phase = /^[A-Z_]{1,32}$/.test(value.phase) ? value.phase : 'UNKNOWN';
+      stage = wait + ' (' + phase + ', queued ' + Number(value.queued) + ', review ' +
+        Number(value.review) + ', new success ' + advanced + ')';
+      return advanced && value.phase;
     },poll).toBe('UP_TO_DATE');
     await converged();
     stage = 'reopen the shared Trip log with both images after recovery';
