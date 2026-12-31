@@ -37,7 +37,7 @@ def fixture(work, images, *, fresh=False):
     return directory
 
 
-def client(work, distribution, sources=('CloudProbe.java', 'WorkerProbe.java')):
+def client(work, distribution, sources=('CloudProbe.java', 'WorkerProbe.java', 'DiagramProbe.java')):
     print('Dagsverk distribution SHA-256', distribution_digest(distribution), flush=True)
     classes = work / 'client'
     classes.mkdir()

@@ -332,7 +332,10 @@ async function automaticSync(page,api,headers,card) {
   const sending = data.automatic === 'send' || previous;
   const receiving = data.automatic === 'receive';
   const extending = data.automatic === 'extend';
-  const trail = data.automatic === 'trail';
+  const extra = {
+    trail:{name:'North trail.md',marker:'START - North trail'},
+    diagrams:{name:'Coast route.md',marker:'Next stop'}
+  }[data.automatic];
   const ids = '/tmp/automatic-notes.json';
   const url = '/api/v1/remarkable/sync';
   const {original,returned,updated,prefixed,extended} = JSON.parse(readFileSync('/tmp/trip.json','utf8'));
@@ -380,10 +383,10 @@ async function automaticSync(page,api,headers,card) {
     await expect(card.getByRole('link',{name:'Choose notes and folders'})).toBeVisible({timeout:30000});
   }
   const poll = {timeout:120000,intervals:[500,1000,2000]};
-  if (trail) {
-    stage = 'create a long note with 13 sections';
-    const reply = await createNote(api,headers,'North trail.md',readFileSync('/tmp/trail.md','utf8'));
-    writeFileSync('/tmp/trail-id',(await reply.json()).id,{flag:'wx',mode:0o600});
+  if (extra) {
+    stage = 'create ' + extra.name;
+    const reply = await createNote(api,headers,extra.name,readFileSync('/tmp/'+data.automatic+'.md','utf8'));
+    writeFileSync('/tmp/'+data.automatic+'-id',(await reply.json()).id,{flag:'wx',mode:0o600});
   }
   if (previous || repairing) {
     stage = previous ? 'save a manual selection on the previous server' : 'check the upgraded manual selection';
@@ -420,11 +423,11 @@ async function automaticSync(page,api,headers,card) {
       console.log('PASS previous Desktop synced the original note on one manual request');
       return;
     }
-  } else if (sending || trail) {
+  } else if (sending || extra) {
     stage = 'open the note to sync';
     await page.locator('[data-tab=notes]').click();
-    await page.locator('#notes-navigation').getByRole('button',{name:trail ? /North trail\.md$/ : /Trip log\.md$/}).click();
-    await expect(page.locator('#notes-formatted')).toContainText(trail ? 'START - North trail' : 'Take the map.');
+    await page.locator('#notes-navigation').getByRole('button',{name:extra?.name ?? 'Trip log.md'}).click();
+    await expect(page.locator('#notes-formatted')).toContainText(extra?.marker ?? 'Take the map.');
     stage = 'wait for the active editor after returning from the account';
     await expect(page.locator('#notes-formatted')).toBeVisible({timeout:30000});
     const tools = page.locator('#notes-panel .markdown-actions-trigger');
@@ -440,7 +443,7 @@ async function automaticSync(page,api,headers,card) {
     await expect(item).toBeEnabled();
     await item.scrollIntoViewIfNeeded();
     await page.mouse.move(1,1);
-    if (!trail) await page.screenshot({path:'/evidence/automatic-selection.png'});
+    if (!extra) await page.screenshot({path:'/evidence/automatic-selection.png'});
     stage = 'confirm automatic sync in place';
     page.once('dialog',dialog=>dialog.accept());
     await item.press('Enter');
@@ -461,6 +464,13 @@ async function automaticSync(page,api,headers,card) {
     expect(manualRequests).toEqual([]);
   }
 
+  if (data.automatic === 'diagrams') return converged();
+  if (data.automatic === 'diagrams-returned') {
+    await checkDiagramInk(page,api,headers,poll);
+    expect(manualRequests).toEqual([]);
+    return;
+  }
+  const trail = data.automatic === 'trail';
   if (trail || data.automatic === 'trail-returned') {
     stage = 'verify the complete long note and the separate checkmark';
     const id = readFileSync('/tmp/trail-id','utf8');
@@ -533,6 +543,70 @@ async function automaticSync(page,api,headers,card) {
     console.log(extending ? 'PASS Desktop received a bold prefix and synced a suffix before the closing switch'
       : 'PASS Desktop added emphasis to an existing paragraph and synced the save automatically after restart');
   }
+}
+
+async function checkDiagramInk(page,api,headers,poll) {
+  const id = readFileSync('/tmp/diagrams-id','utf8');
+  const content = '/api/v1/notes/entries/'+id+'/content';
+  const original = readFileSync('/tmp/diagrams.md','utf8');
+  const status = async () => {
+    const response = await api.get(content,{headers});
+    if (!response.ok()) throw new Error('HTTP ' + response.status());
+    const {value} = await resource(api,{...headers,'If-Match':response.headers().etag},'/api/v1/remarkable/diagrams/'+id);
+    return value;
+  };
+  const dialog = page.locator('dialog.remarkable-diagrams');
+  const select = dialog.getByRole('combobox',{name:'Choose a diagram'});
+  const images = dialog.getByRole('img');
+  const mode = name => dialog.getByRole('button',{name,exact:true});
+  async function open() {
+    await page.locator('[data-tab=notes]').click();
+    await page.locator('#notes-navigation').getByRole('button',{name:'Coast route.md'}).click();
+    await expect(page.locator('#notes-formatted')).toContainText('Next stop');
+    await page.locator('#notes-panel .markdown-actions-trigger').click();
+    await page.getByRole('menuitem',{name:'View diagrams',exact:true}).click();
+    await expect(select.locator('option')).toHaveCount(4);
+  }
+  stage = 'wait for both independently annotated diagrams';
+  await expect.poll(async()=> (await status()).figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
+  const source = await api.get(content,{headers});
+  expect((await source.body()).equals(Buffer.from(original))).toBe(true);
+  await open();
+  for (const [index,file] of [[1,'diagram-flow'],[3,'diagram-sequence']]) {
+    stage = 'toggle ink on '+file;
+    await select.selectOption({index:index-1});
+    await expect(mode('Annotated')).toHaveCount(0);
+    await select.selectOption({index});
+    await expect(mode('Annotated')).toHaveAttribute('aria-pressed','true');
+    await expect(images).toHaveCount(2);
+    await images.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+    expect(await images.first().boundingBox()).toEqual(await images.last().boundingBox());
+    await page.mouse.move(1,1);
+    await page.screenshot({path:'/evidence/'+file+'.png'});
+    await mode('Diagram').click();
+    await expect(images).toHaveCount(1);
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#account').click();
+  stage = 'change just the second annotated sequence from an independent editor';
+  const offset = original.lastIndexOf('Bus');
+  expect(offset).toBeGreaterThan(0);
+  const revised = original.slice(0,offset) + 'Van' + original.slice(offset + 3);
+  const saved = await api.put(content,{headers:{...headers,'Content-Type':'application/octet-stream',
+    'If-Match':source.headers().etag},data:Buffer.from(revised)});
+  expect(saved.ok()).toBe(true);
+  await expect.poll(async()=> (await status()).review,poll).toBe(true);
+  await page.reload();
+  await open();
+  await select.selectOption({index:3});
+  await expect(dialog.getByRole('link',{name:'Compare versions'})).toHaveAttribute('href','#account/remarkable/review/'+id);
+  await expect(images).toHaveCount(3);
+  await images.evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
+  expect(await images.nth(1).boundingBox()).toEqual(await images.last().boundingBox());
+  await page.mouse.move(1,1);
+  await page.screenshot({path:'/evidence/diagram-held.png'});
+  expect((await (await api.get(content,{headers})).body()).equals(Buffer.from(revised))).toBe(true);
+  console.log('PASS Desktop showed ink on the right copies and held the earlier annotated sequence for review');
 }
 
 async function prepareNotes(api,headers) {

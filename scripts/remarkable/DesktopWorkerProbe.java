@@ -149,18 +149,31 @@ public final class DesktopWorkerProbe {
     private static final String TRIP_EXTENDED = TRIP_PREFIXED.replace("compass**", "compass case**");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
+    private static final Path DIAGRAM_LIBRARY = Path.of("/tmp/diagram-library.json");
 
-    private static void trail(RemarkableCloud peer, RemarkableLibrary cloud, boolean sent) throws Exception {
-        var before = JsonValues.MAPPER.readTree(TRAIL_LIBRARY.toFile());
+    private static void rememberLibrary(RemarkableLibrary cloud, String folder, Path destination) throws IOException {
+        var snapshot = JsonValues.object().put("generation", cloud.root().generation()).put("folder", folder);
+        var prior = snapshot.putObject("entries");
+        cloud.entries().forEach((name, entry) -> prior.put(name, entry.hash()));
+        Files.write(destination, JsonValues.MAPPER.writeValueAsBytes(snapshot));
+    }
+
+    private static UUID onlyNewNotebook(RemarkableLibrary cloud, Path snapshot, int writes) throws IOException {
+        var before = JsonValues.MAPPER.readTree(snapshot.toFile());
         var entries = before.path("entries");
         entries.properties().forEach(entry -> check(cloud.entries().get(entry.getKey()).hash().equals(entry.getValue().asText()),
-                "Long note sync changed another library entry"));
+                "Sync changed another library entry"));
         var added = cloud.ids().stream().filter(id -> !entries.has(id.toString())).toList();
-        check(added.size() == 1 && cloud.root().generation() == before.path("generation").asLong() + (sent ? 1 : 2),
-                "Unexpected publication or echo of the long note");
+        check(added.size() == 1 && cloud.root().generation() == before.path("generation").asLong() + writes,
+                "Unexpected publication or echo");
         var doc = added.getFirst();
+        check(cloud.metadata(doc).parent().equals(before.path("folder").asText()), "Notebook outside the original folder");
+        return doc;
+    }
+
+    private static void trail(RemarkableCloud peer, RemarkableLibrary cloud, boolean sent) throws Exception {
+        var doc = onlyNewNotebook(cloud, TRAIL_LIBRARY, sent ? 1 : 2);
         var metadata = cloud.metadata(doc);
-        check(metadata.parent().equals(before.path("folder").asText()), "Long note outside the original folder");
         var local = UUID.fromString(Files.readString(Path.of("/tmp/trail-id")));
         var note = new RemarkableSource.Identity("owner-c", local, doc);
         var book = cloud.download(doc, metadata.revision());
@@ -172,8 +185,31 @@ public final class DesktopWorkerProbe {
         check(map.spans().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
                 == (sent ? 13 : 14), "Wrong number of native checkmarks");
         if (sent) WorkerProbe.peerEdit(peer, note, original, checked);
+        else {
+            rememberLibrary(cloud, metadata.parent(), DIAGRAM_LIBRARY);
+            Files.writeString(Path.of("/tmp/diagrams.md"), DiagramProbe.SOURCE);
+        }
         System.out.println(sent ? "PASS peer read every paragraph on one native page and checked a task in section 7"
                 : "PASS peer still has the long note and the new checkmark with no echo");
+    }
+
+    private static void diagrams(RemarkableLibrary cloud, boolean sent) throws Exception {
+        var doc = onlyNewNotebook(cloud, DIAGRAM_LIBRARY, sent ? 1 : 2);
+        var version = cloud.metadata(doc).revision();
+        var local = UUID.fromString(Files.readString(Path.of("/tmp/diagrams-id")));
+        var book = cloud.download(doc, version);
+        var identity = new RemarkableSource.Identity("owner-c", local, doc);
+        RemarkableText.read(book).bind(identity, DiagramProbe.SOURCE.getBytes(UTF_8));
+        check(book.pages().size() == 5, "Missing diagram pages");
+        if (sent) {
+            var annotated = DiagramProbe.annotate(book, book, Path.of("/desktop-fixture"), "added");
+            var target = new Target(identity.owner(), cloud.account(), local, doc, UUID.randomUUID(), cloud.root(), version);
+            notebook(cloud, target, annotated).orElseThrow().send(new CloudProbe.Lease(target));
+        } else {
+            for (int i = 1; i < 5; i++)
+                check(book.pages().get(i).strokeRecords() == (i % 2 == 0 ? 1 : 0), "Changed diagram annotations");
+            System.out.println("PASS diagram review kept both annotated copies and the original source in the cloud");
+        }
     }
 
     private static void tripFiles() throws IOException {
@@ -313,10 +349,7 @@ public final class DesktopWorkerProbe {
                     System.out.println("PASS peer inserted a word just inside the opening bold switch");
                 } else if (extended) {
                     System.out.println("PASS peer found both words inside the same emphasis and no duplicate publication");
-                    var snapshot = JsonValues.object().put("generation", cloud.root().generation()).put("folder", folder.toString());
-                    var prior = snapshot.putObject("entries");
-                    cloud.entries().forEach((name, entry) -> prior.put(name, entry.hash()));
-                    Files.write(TRAIL_LIBRARY, JsonValues.MAPPER.writeValueAsBytes(snapshot));
+                    rememberLibrary(cloud, folder.toString(), TRAIL_LIBRARY);
                     Files.writeString(Path.of("/tmp/trail.md"), FigureProbe.trailSource());
                 }
                 System.out.println("PASS peer verified new native emphasis, checkbox, page IDs and both original PNGs");
@@ -343,6 +376,10 @@ public final class DesktopWorkerProbe {
         var other = new CloudProbe.Writer();
         var peer = connect(other, pair(other, input.path("code").textValue()));
         var original = RemarkableLibrary.open(peer);
+        if (args.length == 1 && Set.of("diagrams-sent", "diagrams-held").contains(args[0])) {
+            diagrams(original, args[0].equals("diagrams-sent"));
+            return;
+        }
         if (args.length == 1 && Set.of("trail-sent", "trail-received").contains(args[0])) {
             trail(peer, original, args[0].equals("trail-sent"));
             return;

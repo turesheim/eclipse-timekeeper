@@ -269,13 +269,22 @@ python3.13 -B scripts/remarkable/provision_rig.py \
   --offline /path/to/downloads --exports /path/to/exports
 ```
 
-Each run assigns fresh notebook and page IDs. The set contains four
-notebooks in eleven native archives, their Markdown, two server previews, two
+Each run assigns fresh notebook and page IDs. The set contains five
+notebooks in thirteen native archives, their Markdown, two server previews, two
 private source maps, checksums and a [device guide](REMARKABLE-DEVICE.md).
 Only the initial archive of each notebook is a candidate for testing
 on a disposable tablet. Keep the other versions for local comparisons.
 
-The clean rehearsal checks a Markdown heading, table and flowchart.
+**Coast route** has two pairs of identical diagrams. The independent
+reader checks the separate image identities, both pairs of PNGs, the
+text page and which copies contain ink. On the disposable cloud a second
+client adds, moves and erases the pen marks. Dagsverk inserts a paragraph
+during the move. Each stage runs twice to detect duplicate writes. A
+changed marked diagram or blocked include must keep its last annotated
+render. The Desktop check captures the two overlays and the review of
+the edited sequence. These checks run without a tablet.
+
+The clean rehearsal also checks a Markdown heading, table and flowchart.
 It edits the heading twice, inserts a paragraph above the graphics and
 removes that paragraph. An independent reader checks each version. The
 packaged reader follows all five versions in order. The last archive,

@@ -268,6 +268,12 @@ def exercise():
             with server():
                 desktop(role='member', automatic='trail-returned')
             worker('trail-received')
+            with server():
+                desktop(role='member', automatic='diagrams')
+            worker('diagrams-sent')
+            with server():
+                desktop(role='member', automatic='diagrams-returned')
+            worker('diagrams-held')
 
     def review_layout():
         nonlocal preserved
@@ -615,9 +621,11 @@ def main():
             from check_cloud import client
             command.extend(['--ro-bind', Path(__file__).with_name('account_rig.py').resolve(), '/probes/account_rig.py'])
             classes = client(Path(work), dist, ('CloudProbe.java', 'WorkerProbe.java', 'FigureProbe.java',
-                                                'DesktopWorkerProbe.java'))
+                                                'DesktopWorkerProbe.java', 'DiagramProbe.java'))
             command.extend(['--ro-bind', classes, WORKER])
             samples = ['note.md', 'panel.png']
+            if not args.upgrade_from:
+                samples.append('diagram-added.records')
             if args.instance_restore:
                 samples.extend(['original.rm', 'pen-added.rm', 'pen-moved.rm', 'pen-erased.rm'])
             for name in samples:
@@ -631,7 +639,8 @@ def main():
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
                                  'route-layout.png', 'route-refreshed.png', 'route-saved.png',
                                  'automatic-prefixed.png', 'automatic-extended.png',
-                                 'trail-start.png', 'trail-middle.png', 'trail-finish.png'])
+                                 'trail-start.png', 'trail-middle.png', 'trail-finish.png',
+                                 'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png'])
         if args.evidence:
             require(not args.evidence.exists(), 'Use a new evidence directory')
             root = Path(__file__).resolve().parents[2]
