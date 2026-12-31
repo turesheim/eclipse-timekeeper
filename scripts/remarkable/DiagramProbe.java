@@ -84,6 +84,9 @@ final class DiagramProbe {
         Files.write(directory.resolve("diagrams.md"), source, CREATE_NEW);
         Files.write(directory.resolve("diagrams.rmdoc"), RemarkableReview.bytes(book.original()), CREATE_NEW);
         Files.write(directory.resolve("diagrams-marked.rmdoc"), RemarkableReview.bytes(marked.original()), CREATE_NEW);
+        // Only the offline comparator uses this second drawing. Never put it in the device kit.
+        var dashed = RemarkableDiagram.render(FLOW.replace("A --> C", "A -.-> C")).getFirst();
+        Files.write(records.resolve("dashed.png"), dashed.png(), CREATE_NEW);
         System.out.println("PASS edits to annotated diagrams and invalid includes retain the original ink and render");
     }
 }

@@ -67,7 +67,7 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
     print('PASS independent read of native heading, diagram source, two image objects, raster bytes, source ranges and placements')
 
 
-def check_diagrams(directory):
+def check_diagrams(classes, directory, scratch):
     """Cross-check the packaged writer and the independent pen records in the device kit."""
     import rmscene as rm
     from rmscene.scene_items import Image, Line
@@ -103,6 +103,55 @@ def check_diagrams(directory):
         if len(assets) != 4 or rasters[::2] != rasters[1::2] or rasters[0] == rasters[2]:
             raise ValueError('Expected two pairs of identical rasters with four distinct placements')
     print('PASS independent diagram readback, four identities and pen marks only on the second copies')
+    check_marked_copy(classes, directory, scratch, pictures[1])
+
+
+def check_marked_copy(classes, directory, scratch, page):
+    """Exercise the device comparison on one marked copy without creating more import candidates."""
+    import rmscene as rm
+    from probe import encode
+
+    initial = directory / 'diagrams.rmdoc'
+    marked = directory / 'diagrams-marked.rmdoc'
+    moved = scratch / 'moved-copy.rmdoc'
+    revised = scratch / 'revised-copy.rmdoc'
+    member = page + '.rm'
+    with ZipFile(marked) as book:
+        image, = (name for name in book.namelist() if name.startswith(page + '/') and name.endswith('.png'))
+        old, new = book.read(image), (scratch / 'dashed.png').read_bytes()
+        if old == new or old[16:24] != new[16:24]:
+            raise ValueError('Expected two different flowcharts with identical PNG dimensions')
+        scene = book.read(member)
+        blocks = list(rm.read_blocks(BytesIO(scene)))
+        if encode(blocks) != scene:
+            raise ValueError('Cannot isolate the marked placement')
+        picture, = (block for block in blocks if isinstance(block, rm.SceneImageItemBlock))
+        vertices = picture.item.value.vertices
+        vertices[::4] = [x + 50 for x in vertices[::4]]
+        shifted = encode(blocks)
+        with ZipFile(moved, 'x') as first, ZipFile(revised, 'x') as second:
+            for name in book.namelist():
+                data = shifted if name == member else book.read(name)
+                first.writestr(name, data)
+                second.writestr(name, new if name == image else data)
+
+    source = directory / 'diagrams.md'
+    output = StringIO()
+    with redirect_stdout(output):
+        status = compare(classes, [initial, marked, moved, revised], source, steps=[source] * 3)
+    report = output.getvalue()
+    pages = [line for line in report.splitlines() if line.startswith('Compared page ')]
+    if status != 2 or len(pages) != 12 or page in report or image in report:
+        raise ValueError('Expected a private page comparison and layout review')
+    for index, line in enumerate(pages):
+        step, offset = divmod(index, 4)
+        number = offset + 2
+        if (not line.startswith(f'Compared page {number}.') or 'Items unchanged. Assets unchanged.' not in line
+                or ('Stroke records changed.' in line) != (step == 0 and number in (3, 5))
+                or ('Geometry changed.' in line) != (step == 1 and number == 3)
+                or ('PNG files changed.' in line) != (step == 2 and number == 3)):
+            raise ValueError('Changed the wrong diagram, annotation, placement or file')
+    print('PASS isolated pen edits on pages 3 and 5, then movement and a same-size replacement only on page 3')
 
 
 def check_trail(directory):
@@ -396,7 +445,7 @@ def main():
         subprocess.run(['java', '-Djava.awt.headless=true', '-Xmx512m', '-cp', f'{classes}:{classes}/*',
                         'net.resheim.timekeeper.server.FigureProbe', args.output, work], timeout=60, check=True)
         check(args.output)
-        check_diagrams(args.output)
+        check_diagrams(classes, args.output, Path(work))
         check_checklist(args.output)
         check_trail(args.output)
         check_sequence(classes, args.output, Path(work))

@@ -67,10 +67,12 @@ public final class ExportCheck {
     private static final class Counts {
         private int original, current, changedPages;
 
-        void compare(Collection<?> before, Collection<?> after) {
+        boolean compare(Collection<?> before, Collection<?> after) {
             original += before.size();
             current += after.size();
-            if (!before.equals(after)) changedPages++;
+            if (before.equals(after)) return true;
+            changedPages++;
+            return false;
         }
 
         void report(String kind) {
@@ -87,6 +89,29 @@ public final class ExportCheck {
             assets.computeIfAbsent(placement.member(), notebook::member);
         }
         return assets;
+    }
+
+    private static String difference(boolean same) {
+        return same ? "unchanged" : "changed";
+    }
+
+    /** Compare ordered placements on a known page. Never use identical pixels to match occurrences. */
+    private static void reportPictures(int page, List<Placement> before, List<Placement> after,
+            boolean sameAuthors, boolean sameFiles, boolean sameInk, boolean sameDeletions) {
+        if (before.isEmpty() && after.isEmpty()) return;
+        boolean sameCount = before.size() == after.size();
+        boolean sameItems = sameCount && sameAuthors, sameAssets = sameCount, sameGeometry = sameCount;
+        for (int i = 0; sameCount && i < before.size(); i++) {
+            var old = before.get(i);
+            var current = after.get(i);
+            sameItems &= old.item().equals(current.item());
+            sameAssets &= old.asset().equals(current.asset());
+            sameGeometry &= old.vertices().equals(current.vertices());
+        }
+        System.out.printf("Compared page %d. Pictures %d to %d. Items %s. Assets %s. Geometry %s. "
+                + "PNG files %s. Stroke records %s. Tombstones %s.%n",
+                page, before.size(), after.size(), difference(sameItems), difference(sameAssets), difference(sameGeometry),
+                difference(sameFiles), difference(sameInk), difference(sameDeletions));
     }
 
     private static byte[] markdown(JsonNode path) throws IOException {
@@ -116,13 +141,17 @@ public final class ExportCheck {
             var oldScene = new Scene(before.member(name));
             var newScene = new Scene(after.member(name));
             if (inkOnly ? !before.member(name).equals(after.member(name)) : !oldScene.retainedBy(newScene)) changedScenes++;
-            ink.compare(oldScene.ofType(5), newScene.ofType(5));
+            boolean sameInk = ink.compare(oldScene.ofType(5), newScene.ofType(5));
             declarations.compare(oldScene.ofType(14), newScene.ofType(14));
             items.compare(oldScene.ofType(15), newScene.ofType(15));
-            placements.compare(before.pages().get(index).placements(), after.pages().get(index).placements());
-            images.compare(linked(before, index).entrySet(), linked(after, index).entrySet());
+            var oldPictures = before.pages().get(index).placements();
+            var newPictures = after.pages().get(index).placements();
+            placements.compare(oldPictures, newPictures);
+            boolean sameFiles = images.compare(linked(before, index).entrySet(), linked(after, index).entrySet());
             glyphs.compare(oldScene.ofType(3), newScene.ofType(3));
-            deletions.compare(oldScene.ofType(8), newScene.ofType(8));
+            boolean sameDeletions = deletions.compare(oldScene.ofType(8), newScene.ofType(8));
+            reportPictures(index + 1, oldPictures, newPictures, newScene.authors.entrySet().containsAll(oldScene.authors.entrySet()),
+                    sameFiles, sameInk, sameDeletions);
             var original = RemarkablePreview.render(before, page);
             panels += original.size();
             if (!original.equals(RemarkablePreview.render(after, page))) changedPanels++;
