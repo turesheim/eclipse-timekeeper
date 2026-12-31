@@ -654,11 +654,18 @@ async function checkDiagramInk(page,api,headers,poll) {
   const offset = original.lastIndexOf('Bus');
   expect(offset).toBeGreaterThan(0);
   const revised = original.slice(0,offset) + 'Van' + original.slice(offset + 3);
-  const status = async () => {
+  const status = async (polling = false) => {
     const response = await api.get(content,{headers});
     if (!response.ok()) throw new Error('HTTP ' + response.status());
-    const {value} = await resource(api,{...headers,'If-Match':response.headers().etag},'/api/v1/remarkable/diagrams/'+id);
-    return value;
+    const match = response.headers().etag;
+    expect(match).toBeTruthy();
+    const view = await api.get('/api/v1/remarkable/diagrams/'+id,{headers:{...headers,'If-Match':match}});
+    // A worker can change the review while the server paints the PNGs outside its transaction.
+    // Only the bounded read polls may acquire a new snapshot. Never retry a stale save.
+    if (polling && view.status() === 412) return null;
+    if (!view.ok()) throw new Error('HTTP ' + view.status());
+    expect(view.headers().etag).toBeTruthy();
+    return view.json();
   };
   const dialog = page.locator('dialog.remarkable-diagrams');
   const select = dialog.getByRole('combobox',{name:'Choose a diagram'});
@@ -713,7 +720,7 @@ async function checkDiagramInk(page,api,headers,poll) {
     return;
   }
   stage = 'wait for both independently annotated diagrams';
-  await expect.poll(async()=> (await status()).figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
+  await expect.poll(async()=> (await status(true))?.figures.map(item=>!!item.ink),poll).toEqual([false,true,false,true]);
   stage = 'check the unchanged Markdown and open all four diagrams';
   const source = await api.get(content,{headers});
   expect((await source.body()).equals(Buffer.from(original))).toBe(true);
@@ -743,7 +750,7 @@ async function checkDiagramInk(page,api,headers,poll) {
     'If-Match':source.headers().etag},data:Buffer.from(revised)});
   expect(saved.ok()).toBe(true);
   stage = 'wait for review of the annotated layout';
-  await expect.poll(async()=> (await status()).review,poll).toBe(true);
+  await expect.poll(async()=> (await status(true))?.review,poll).toBe(true);
   stage = 'compare the current sequence with the previous annotated sequence';
   await page.reload();
   await compareHeld();
