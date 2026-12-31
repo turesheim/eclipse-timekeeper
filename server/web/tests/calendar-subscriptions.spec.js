@@ -208,7 +208,7 @@ test('calendar event details remain available with read-only access while subscr
     const issued=await(await f.api('POST','/auth/tokens',{name:'Read-only calendar',permissions:['read'],expiresAt:null})).json();
     viewer=await browser.newContext({baseURL:base(),ignoreHTTPSErrors:true,locale:'en-GB'});const page=await viewer.newPage();await page.goto('/web/');await expect(page.locator('#login-form button[type=submit]')).toBeEnabled();await page.locator('#auth-mode').selectOption('token');await page.locator('#token').fill(issued.token);await page.locator('#login-form button[type=submit]').click();await ready(page);
     await page.locator('[data-tab=calendar]').click();await page.locator('#calendar-date').fill('2026-05-04');await expect(planned(page,subscription)).toHaveCount(1);await manage(page);await expect(page.locator('#calendar-subscription-add')).toBeDisabled();
-    await expect(page.getByRole('button',{name:'Refresh calendar Team planning',exact:true})).toBeDisabled();await expect(page.getByRole('checkbox',{name:'Show calendar Team planning',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Refresh calendar Team planning',exact:true})).toBeDisabled();await expect(page.getByRole('switch',{name:'Show calendar Team planning',exact:true})).toBeDisabled();
     await tracking(page);await planned(page,subscription).click();await expect(page.locator('#calendar-event-details')).toContainText('Read-only access');await expect(page.locator('#calendar-event-details').getByRole('button',{name:'Create activity',exact:true})).toBeDisabled();await page.keyboard.press('Escape');await expect(planned(page,subscription)).toBeFocused();
   }finally{if(viewer)await viewer.close();await f.context.close();}
 });
@@ -295,9 +295,9 @@ test('My Account calendars supports direct links, visibility changes and safe na
     await manage(page);await page.reload();await ready(page);await manage(page);await expect(page.locator('#calendar-subscription-list')).toContainText('Team planning');
     await captureScreenshot(page,{path:'test-results/account-calendars-desktop.png',fullPage:true});
     await expect(page.locator('#account-navigation a[href="#account/calendars"]')).toHaveAttribute('aria-current','page');
-    await page.getByRole('checkbox',{name:'Show calendar Team planning',exact:true}).uncheck();await expect(page.getByRole('checkbox',{name:'Show calendar Team planning',exact:true})).not.toBeChecked();
+    await page.getByRole('switch',{name:'Show calendar Team planning',exact:true}).uncheck();await expect(page.getByRole('switch',{name:'Show calendar Team planning',exact:true})).not.toBeChecked();
     await tracking(page);await page.locator('[data-tab=calendar]').click();await page.locator('#calendar-date').fill('2026-05-04');await expect(planned(page,subscription)).toHaveCount(0);
-    await manage(page);await page.getByRole('checkbox',{name:'Show calendar Team planning',exact:true}).check();await tracking(page);await expect(planned(page,subscription)).toBeVisible();
+    await manage(page);await page.getByRole('switch',{name:'Show calendar Team planning',exact:true}).check();await tracking(page);await expect(planned(page,subscription)).toBeVisible();
     await manage(page);let requested;const arrived=new Promise(resolve=>{requested=resolve;}),gate=new Promise(resolve=>{release=resolve;});
     await page.route('**/api/v1/calendar-subscriptions/'+subscription.id,async route=>{requested();await gate;await route.continue();});
     await page.getByRole('button',{name:'Edit calendar Team planning',exact:true}).click();await arrived;await tracking(page);release();await page.unrouteAll({behavior:'wait'});

@@ -121,7 +121,9 @@ export class CalendarSubscriptions {
     this.add.disabled=!this.writable||!activeClients(this.data.allClients||this.data.clients).length;this.list.replaceChildren();
     if(!subscriptions.length)this.list.append(node('li',activeClients(this.data.allClients||this.data.clients).length?t('calendar.none'):t('calendar.client_required'),'hint'));
     for(const value of subscriptions) {
-      const row=node('li',undefined,'calendar-subscription-row'),label=node('label',undefined,'calendar-subscription-choice'),input=node('input',undefined,'form-check-input');input.type='checkbox';input.checked=value.visible;input.disabled=!this.writable||this.busy.has(value.id);input.dataset.calendarAction='visible:'+value.id;input.setAttribute('aria-label',t('calendar.show_name',{name:value.name}));
+      const row=node('li',undefined,'calendar-subscription-row'),label=node('label',undefined,'calendar-subscription-choice form-check form-switch ps-0');
+      const input=node('input',undefined,'form-check-input m-0');input.type='checkbox';input.setAttribute('role','switch');
+      input.checked=value.visible;input.disabled=!this.writable||this.busy.has(value.id);input.dataset.calendarAction='visible:'+value.id;input.setAttribute('aria-label',t('calendar.show_name',{name:value.name}));
       input.addEventListener('change',()=>void this.visibility(value,input.checked));
       const text=node('span');text.append(node('strong',value.name),node('small',(this.data.allClients||this.data.clients).find(client=>client.id===value.clientId)?.name||t('ui.client')));label.append(input,text);
       const status=node('div',undefined,'calendar-subscription-status hint');status.append(node('span',t('calendar.last_success',{date:this.date(value.lastSuccess)})));

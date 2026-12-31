@@ -23,8 +23,8 @@ export async function renderNotesAccount(view){
   preferences.value.append(node('p',t('notes.settings_help'),'hint'));
   for(const name of ['journalFolder','eventsFolder','assetsFolder'])fields[name]=field(preferences.value,t('notes.'+name),settings.data[name],{maxLength:1024});
   for(const [name,label,help]of [['hideJournalFolder','notes.hide_journal','notes.hide_journal_help'],['syncObsidianConfig','notes.config_opt_in','notes.config_help']]){
-    const wrap=node('div',undefined,'form-check my-3'),input=node('input',undefined,'form-check-input'),caption=node('label',t(label),'form-check-label'),hint=node('p',t(help),'hint');
-    input.type='checkbox';input.id='notes-preference-'+name;input.checked=!!settings.data[name];caption.htmlFor=input.id;hint.id=input.id+'-help';input.setAttribute('aria-describedby',hint.id);wrap.append(input,caption);preferences.value.append(wrap,hint);checks[name]=input;
+    const wrap=node('div',undefined,'form-check form-switch my-3'),input=node('input',undefined,'form-check-input'),caption=node('label',t(label),'form-check-label'),hint=node('p',t(help),'hint');
+    input.type='checkbox';input.setAttribute('role','switch');input.id='notes-preference-'+name;input.checked=!!settings.data[name];caption.htmlFor=input.id;hint.id=input.id+'-help';input.setAttribute('aria-describedby',hint.id);wrap.append(input,caption);preferences.value.append(wrap,hint);checks[name]=input;
   }
   fields.editorCursor=field(preferences.value,t('notes.editor_cursor'),settings.data.editorCursor,{choices:['default','line','underscore','solid'].map(value=>[value,t('notes.cursor_'+value)])});
   const recent=field(preferences.value,t('notes.recent_days'),settings.data.recentNotesDays,{type:'number'});recent.min='1';recent.max='3650';recent.step='1';numbers.recentNotesDays=recent;
