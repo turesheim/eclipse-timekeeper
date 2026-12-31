@@ -690,6 +690,37 @@ provider update while the server stays active. It polls only at the
 generation produced by the trash write. A duplicate publication still
 fails the exact count check.
 
+The H2 run of the revised probe at `92cec263` passed with the server
+package from `e0891ed3`. It also waits for both images to finish loading
+before checking the restored note in Desktop.
+
+## Receiving a scrolling notebook and resolving diagrams on 31 December 2026
+
+On the Ubuntu builder above, the peer at `3f437406` put **Fjord guide**
+in a new selected folder while **Coast route** still needed review.
+The independent reader found one text page, four anchored pictures
+and a pen arrow. Two offline proposals that could displace the pictures
+were held for review. Desktop loaded all four previews. The first
+import flattened the native text styles. At `c0afd5cf` the imported
+heading and checkbox also appeared in Notes, with the wiki reference
+and fenced code intact. The peer saw no echo.
+
+The diagram exercise at `4dffdfd9` used the server from `d294ebfe`
+on H2 and a fresh build on PostgreSQL 18.7. After an account restore,
+the unpaired account could still inspect the annotated sequence.
+The original owner combined a local paragraph with the annotated
+sequence from the notebook. The peer saw one publication, the chosen
+text and identical diagram files and strokes. Other entries were
+unchanged.
+
+At `46860e45`, a regular user requested **Trip log** alone in Desktop.
+The remaining manual pass stayed queued. Empty, duplicate and excluded
+IDs, a read-only request and a stale retry were rejected. The H2 run
+saved 54 screenshots and the PostgreSQL 18.7 run saved 36. Both
+verified the checksums of 14 synthetic exports. All these runs used
+rmfakecloud v0.0.34. Physical rendering of the scrolling pictures
+and the duplicate diagrams remains unverified.
+
 ## Provider attempt
 
 A disposable account without a linked tablet was tried with packaged

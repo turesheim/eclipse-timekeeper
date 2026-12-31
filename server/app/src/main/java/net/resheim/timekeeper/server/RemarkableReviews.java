@@ -34,7 +34,7 @@ final class RemarkableReviews {
 
     record Snapshot(Identity note, Binding binding, String validator, String name, String reason, byte[] local, boolean changed,
             String revision, Location location, RemarkableCopy base, RemarkableCopy variant, Device device,
-            boolean createdHere, boolean imagesCurrent) {
+            boolean createdHere, Optional<List<Dependency>> currentImages) {
         @Override public String toString() { return "Snapshot[]"; }
     }
 
@@ -91,13 +91,14 @@ final class RemarkableReviews {
         var current = current(id, null);
         var work = current.work;
         var note = new Identity(store.owner(), id, uuid(work.get("document")));
+        var images = RemarkableImages.tracked(work);
         return new Snapshot(note, current.binding, current.validator, path(current.entry).name(), work.path("problem").asText(),
                 new VaultCollection(store, limits).read(current.entry), current.changed, work.path("problemRevision").textValue(),
                 MAPPER.convertValue(work.get("location"), Location.class),
                 RemarkableCopy.load(store, uuid(work.get("base")), note),
                 RemarkableCopy.load(store, uuid(work.get("variant")), note),
                 new RemarkableConnections(store, key).workerDevice(), work.path("createdHere").asBoolean(),
-                RemarkableImages.current(store, current.scope, id, RemarkableImages.tracked(work)));
+                RemarkableImages.current(store, current.scope, id, images) ? Optional.of(images) : Optional.empty());
     }
 
     void check(Snapshot snapshot) {
@@ -148,8 +149,8 @@ final class RemarkableReviews {
                     .put("online", library != null));
             var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator,
                     library != null, attachment, snapshot.createdHere,
-                    snapshot.imagesCurrent && (!"LAYOUT".equals(snapshot.reason)
-                            || snapshot.createdHere && unchangedGraphics(base, retained, remote)));
+                    snapshot.currentImages.isPresent() && (!"LAYOUT".equals(snapshot.reason)
+                            || snapshot.createdHere && unchangedGraphics(snapshot, base, retained, remote)));
             return new View(snapshot, review, library, revision);
         } catch (IOException corrupt) {
             throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
@@ -158,15 +159,17 @@ final class RemarkableReviews {
 
     /** A local edit can invalidate a drawing even though the tablet still holds the exact annotated baseline.
      * Keep that source available for a text decision. Never use a preview to infer native equality. */
-    private static boolean unchangedGraphics(RemarkableCopy.Contents base, RemarkableCopy.Contents retained,
-            RemarkableNotebook remote) {
+    private static boolean unchangedGraphics(Snapshot snapshot, RemarkableCopy.Contents base,
+            RemarkableCopy.Contents retained, RemarkableNotebook remote) throws IOException {
         var pages = remote.pages();
         if (base.figures().isEmpty() || pages.size() != base.figures().size() + 1
-                || pages.getFirst().strokeRecords() != 0 || !pages.getFirst().placements().isEmpty()
-                || base.figures().stream().anyMatch(figure -> figure.sourceAsset() != null)
-                || pages.stream().noneMatch(page -> page.strokeRecords() > 0)) return false;
-        return RemarkableMerge.sameMembers(base.notebook(), remote)
-                && RemarkableMerge.sameMembers(retained.notebook(), remote);
+                || pages.getFirst().strokeRecords() != 0 || !pages.getFirst().placements().isEmpty()) return false;
+        if (!RemarkableMerge.sameMembers(base.notebook(), remote)
+                || !RemarkableMerge.sameMembers(retained.notebook(), remote)) return false;
+        var drawn = base.figures().stream().anyMatch(figure -> figure.sourceAsset() == null && pages.stream()
+                .anyMatch(page -> page.id().equals(figure.page()) && page.strokeRecords() > 0));
+        return drawn && RemarkableImages.sameFiles(snapshot.currentImages.orElseThrow(),
+                RemarkableImages.dependencies(snapshot.note, base.typed(base.source()), base.figures()));
     }
 
     /** Apply a previously confirmed observation. Recheck the local note and scope in the same transaction. */

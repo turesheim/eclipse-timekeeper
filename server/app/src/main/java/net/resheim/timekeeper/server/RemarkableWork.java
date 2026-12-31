@@ -205,7 +205,7 @@ final class RemarkableWork {
         if (lease.folder || lease.revision == null || lease.pending != null) throw stale();
         if (previous.isEmpty()) return Optional.empty();
         return checked(lease, true, current -> {
-            if (!MAPPER.valueToTree(previous).equals(current.state.get("images"))) return Optional.empty();
+            if (!RemarkableImages.sameFiles(RemarkableImages.tracked(current.state), previous)) return Optional.empty();
             return RemarkableImages.recapture(store, limits, current.scope, current.entry, links, previous);
         });
     }
@@ -440,6 +440,8 @@ final class RemarkableWork {
             if (!copy.matchesSource(entry) || !RemarkableImages.current(store, current.scope, lease.note.entry(), copy.images())) throw stale();
             replaceBase(current.state, lease.token, lease.note);
             copy.put(store, limits, lease.token, lease.note);
+            // A peer can insert or remove a paragraph above a linked image without changing its file.
+            if (!copy.images().isEmpty()) current.state.set("images", MAPPER.valueToTree(copy.images()));
             current.state.put("acceptedTag", etag(entry)).put("revision", revision).put("acceptedAt", store.now().toString());
             if (location != null) current.state.set("location", MAPPER.valueToTree(location));
             current.state.remove(List.of("problem", "problemRevision", "problemTag"));

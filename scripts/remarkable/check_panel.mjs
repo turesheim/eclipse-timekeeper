@@ -369,7 +369,8 @@ async function automaticSync(page,api,headers,card) {
   }
   async function captureTrip(image) {
     const note = page.locator('#notes-formatted');
-    const phrase = {updated:'compass',prefixed:'brass compass',extended:'brass compass case'}[image];
+    const phrase = {updated:'compass',prefixed:'brass compass',extended:'brass compass case',shifted:'brass compass case'}[image];
+    if (image === 'shifted') await expect(note).toContainText('At dawn.');
     if (phrase) await expect(note.locator('strong').first()).toHaveText(phrase);
     else await expect(note).toContainText('Take the map.');
     await expect(note.getByRole('checkbox',{name:/Check the route/})).toBeChecked({checked:image !== 'original'});
@@ -475,6 +476,33 @@ async function automaticSync(page,api,headers,card) {
   }
   const [document,control] = JSON.parse(readFileSync(ids,'utf8'));
   const content = async id => (await api.get('/api/v1/notes/entries/' + id + '/content',{headers})).text();
+  if (data.automatic === 'trip-shifted') {
+    const checkTrip = async () => {
+      const {tag} = await resource(api,headers,url);
+      const response = await api.post(url+'?entryId='+document,{headers:{...headers,'If-Match':tag}});
+      if (!response.ok()) throw new Error('HTTP ' + response.status());
+      await expect.poll(async()=> (await resource(api,headers,url)).value.canRequest,poll).toBe(true);
+      const {value} = await resource(api,headers,url);
+      expect(value.problem).toBeFalsy();
+      expect(value.review).toBe(0);
+      expect(await content(document)).toBe(trip.shifted);
+    };
+    stage = 'receive a paragraph above two linked pictures';
+    expect(await content(document)).toBe(trip.shared);
+    await checkTrip();
+    stage = 'update only the PNG beside the first checkbox';
+    const asset = await api.get('/api/v1/notes/resolve?'+new URLSearchParams({path:'Field kit/Schedule.png'}),{headers});
+    if (!asset.ok()) throw new Error('HTTP ' + asset.status());
+    const path = '/api/v1/notes/entries/' + (await asset.json()).id + '/content';
+    const old = await api.get(path,{headers});
+    expect((await old.body()).equals(readFileSync('/tmp/schedule.png'))).toBe(true);
+    await replace(api,{...headers,'Content-Type':'application/octet-stream'},path,old.headers().etag,
+      readFileSync('/tmp/longer.png'));
+    await checkTrip();
+    await openTrip('shifted');
+    console.log('PASS Desktop kept the peer paragraph and updated the schedule beside the checked task');
+    return;
+  }
   if (data.automatic === 'note-now') {
     stage = 'request a single pass from the selected note in manual mode';
     const before = (await resource(api,headers,url)).value;
