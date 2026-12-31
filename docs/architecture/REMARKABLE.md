@@ -874,6 +874,15 @@ inspects at most 100 headers or ten candidate items and carries a cursor
 to the next batch. A newly imported folder must be confirmed before its
 children become eligible. Unreadable headers cannot imply deletion.
 
+For a first import with no earlier Markdown, first validate the visible
+text as a literal body. Then try conventional Markdown for native
+headings, subheadings, bullets, nested bullets, checkboxes and simple
+emphasis. Reparse the complete candidate with the outbound projection.
+Accept it only when the text, paragraph styles and inline switch
+positions match on every line. Otherwise import the literal body.
+Mappings already established for other notes are never rewritten by
+this step. Existing task creation and reconciliation rules still apply.
+
 Before downloading and again at commit, recheck the connection, scope,
 destination ID and validator. Validate and map the native bytes outside
 the database transaction. Create the ordinary Markdown note, linked tasks,

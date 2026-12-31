@@ -781,7 +781,8 @@ async function checkGuide(page,api,headers) {
   expect((await source.body()).equals(expected)).toBe(true);
   const text = expected.toString();
   expect(text).toContain('[[Trip log]].\n\n```python\nif rain:\n    wait()\n```\n\n');
-  expect(text).toMatch(/^Fjord guide 🫐[\s\S]*Første stopp\.[\s\S]*Distance table[\s\S]*Route[\s\S]*Ferry message[\s\S]*Colour key[\s\S]*FINISH/);
+  expect(text.startsWith('# Fjord guide 🫐\n\nFørste stopp.\n- [ ] Add the **map** to [[Trip log]].\n\n')).toBe(true);
+  expect(text).toMatch(/## 1\. Distance table\s+## 2\. Route\s+## 3\. Ferry message\s+## 4\. Colour key\s+FINISH/);
   const names = text.match(/remarkable-[a-f0-9]{64}\.png/g);
   expect(names).toHaveLength(4);
   expect(new Set(names).size).toBe(4);
@@ -801,7 +802,12 @@ async function checkGuide(page,api,headers) {
   await navigation.getByRole('button',{name:'Landing',exact:true}).click();
   await navigation.getByRole('button',{name:/(?:^| · )Landing\/Fjord guide\.md$/}).click();
   const note = page.locator('#notes-formatted');
-  await expect(note).toContainText('Fjord guide 🫐');
+  await expect(note.getByRole('heading',{name:'Fjord guide 🫐',level:1})).toBeVisible();
+  await expect(note.getByRole('heading',{level:2})).toHaveCount(4);
+  const task = note.getByRole('checkbox',{name:/Add the map/});
+  await expect(task).toBeVisible();
+  await expect(task).not.toBeChecked();
+  await expect(note.locator('strong')).toHaveText('map');
   await expect(note).toContainText('FINISH');
   await expect(note.locator('[data-wiki-reference="Trip log"]')).toHaveAttribute('data-resolved','true');
   await expect(note.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();

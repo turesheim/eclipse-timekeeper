@@ -122,7 +122,7 @@ final class RemarkableIncoming {
         var identity = new Identity(plan.owner(), UUID.randomUUID(), metadata.id());
         var notebook = library.download(metadata.id(), metadata.revision());
         var panels = RemarkablePanels.render(notebook);
-        byte[] bytes = panels.append(RemarkableText.read(notebook).initialSource(identity).orElse(new byte[0]));
+        byte[] bytes = panels.append(RemarkableText.read(notebook).importedSource(identity).orElse(new byte[0]));
         if (bytes.length == 0) throw new Failure(Problem.UNSUPPORTED);
         return new Prepared(identity, bytes, RemarkableCopy.prepare(identity, bytes, notebook, panels));
     }

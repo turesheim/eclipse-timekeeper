@@ -253,6 +253,10 @@ class VaultRemarkableWorkerTest {
         }
 
         UUID addRemote(UUID parent, String name, byte[] source) throws IOException {
+            return addRemote(parent, name, source, false);
+        }
+
+        UUID addRemote(UUID parent, String name, byte[] source, boolean formatted) throws IOException {
             var inventory = current();
             var base = library();
             var id = UUID.randomUUID();
@@ -263,7 +267,7 @@ class VaultRemarkableWorkerTest {
             } else {
                 var identity = new RemarkableSource.Identity(owner, target.local(), id);
                 var book = RemarkableNewNotebook.create(identity, UUID.randomUUID(), UUID.randomUUID(), parent, name,
-                        1000, source);
+                        1000, source, formatted);
                 notebook(base, target, book).orElseThrow().send(independent(target));
             }
             return id;
@@ -2108,6 +2112,44 @@ class VaultRemarkableWorkerTest {
             assertEquals("MARKDOWN", entry.path("kind").asText());
             assertEquals("Første 🐦\n- [ ] Imported", new String(f.vault.read(entry), UTF_8));
             assertEquals(2, store.service().tasks().size());
+            return null;
+        });
+    }
+
+    @Test void nativeCheckboxImportedFromTheTabletUpdatesOneLinkedTaskWithoutAnEcho() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var prior = store.transaction(f.owner, () -> store.service().tasks().stream().findFirst().orElseThrow().id());
+        var parent = f.current().known().get(f.folder).remote();
+        var text = "# Øya 🐦\n\n- [ ] Pack the **map**";
+        byte[] source = text.getBytes(UTF_8);
+        var notebook = f.addRemote(parent, "Ferry", source, true);
+        f.service.puts.clear();
+        assertEquals(1, f.discover(null).imported());
+        var local = f.local(notebook);
+        assertArrayEquals(source, f.accepted(local).source());
+        var task = store.transaction(f.owner, () -> {
+            var tasks = store.service().tasks();
+            assertEquals(2, tasks.size());
+            return tasks.stream().filter(t -> !t.id().equals(prior)).findFirst().orElseThrow();
+        });
+        assertEquals(TaskStatus.NOT_STARTED, task.planning().status());
+        assertEquals(0, f.run().accepted());
+        assertTrue(f.service.puts.isEmpty());
+
+        var checked = text.replace("[ ]", "[x]").getBytes(UTF_8);
+        f.tablet(local, source, checked);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertEquals(0, f.run().accepted());
+        assertTrue(f.service.puts.isEmpty());
+        assertEquals(notebook, f.current().known().get(local).remote());
+        store.transaction(f.owner, () -> {
+            assertArrayEquals(checked, f.vault.read(f.vault.get(local)));
+            var tasks = store.service().tasks();
+            assertEquals(2, tasks.size());
+            assertEquals(TaskStatus.COMPLETED, tasks.stream().filter(t -> t.id().equals(task.id()))
+                    .findFirst().orElseThrow().planning().status());
             return null;
         });
     }

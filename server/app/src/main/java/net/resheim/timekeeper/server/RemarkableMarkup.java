@@ -41,6 +41,31 @@ final class RemarkableMarkup {
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
     record Span(int start, int end, int source, int format) {}
     record Format(int offset, int code) {}
+
+    /** Conventional spellings for a new note that has no earlier Markdown to preserve. */
+    static String importedLine(String text, int style, List<Format> formats) {
+        var line = new StringBuilder(switch (style) {
+            case HEADING -> "# ";
+            case SUBHEADING -> "## ";
+            case BULLET -> "- ";
+            case NESTED -> "  - ";
+            case OPEN -> "- [ ] ";
+            case CHECKED -> "- [x] ";
+            default -> "";
+        });
+        int start = 0;
+        for (var change : formats) {
+            line.append(text, start, change.offset());
+            line.append(switch (change.code()) {
+                case BOLD, BOLD + 1 -> "**";
+                case ITALIC, ITALIC + 1 -> "*";
+                default -> "";
+            });
+            start = change.offset();
+        }
+        return line.append(text, start, text.length()).toString();
+    }
+
     record BoundaryEdit(int switchIndex, boolean before, int start, int end, int source, String text) {
         String apply(String markdown) {
             return markdown.substring(0, source) + text + markdown.substring(source + end - start);
