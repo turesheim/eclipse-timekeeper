@@ -307,8 +307,9 @@ def exercise():
         deadline = time.monotonic() + 60
         while True:
             status, _ = call(path=API + '/sync', role='member')
+            # Changing scope clears lastSuccess. Coast route still needs review after the folder is sent.
             if (status['phase'] == 'ATTENTION' and status['review'] == 1 and not status['queued']
-                    and status['lastSuccess'] and not status['blocked']):
+                    and not status['blocked'] and status['automaticWrites']):
                 break
             require(time.monotonic() < deadline, 'Did not publish the selected Landing folder')
             time.sleep(1)
