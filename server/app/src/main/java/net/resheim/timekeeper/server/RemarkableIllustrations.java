@@ -283,7 +283,8 @@ final class RemarkableIllustrations {
             var figure = figures.get(index);
             require((figure.kind == Kind.ATTACHMENT) == (figure.sourceAsset != null));
             // Earlier Mermaid copies have no renderer tag. Their saved bytes remain authoritative.
-            if (figure.renderer != null) require(figure.kind.diagram() && RemarkableDrawing.VERSION.equals(figure.renderer));
+            if (figure.renderer != null) require(figure.kind.diagram()
+                    && (RemarkableDrawing.VERSION.equals(figure.renderer) || "dagsverk-epaper-1".equals(figure.renderer)));
             if (figure.kind == Kind.PLANTUML) require(figure.renderer != null);
             require(figure.first > previous && figure.last >= figure.first && figure.last < baseline.spans().size());
             previous = figure.last;

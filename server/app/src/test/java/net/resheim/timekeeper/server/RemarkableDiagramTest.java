@@ -25,6 +25,25 @@ class RemarkableDiagramTest {
         }
     }
 
+    @Test void closedRoutesKeepTheLastArrowAndEveryInputWithoutDroppingOtherComponents() throws Exception {
+        String prefix = "~~~mermaid\nflowchart LR\n";
+        String finish = "\n~~~";
+        String route = "A --> B --> C --> A";
+        for (int size = 3; size <= 10; size++) {
+            var steps = java.util.stream.IntStream.range(0, size).mapToObj(i -> "N" + i).toList();
+            String loop = String.join(" --> ", steps) + " --> N0";
+            var source = prefix.replace("LR", List.of("LR", "RL", "BT", "TD").get(size % 4))
+                    + "Weather -.-> N0\nWeather -.-> N1\n" + loop + finish;
+            var picture = RemarkableDiagram.render(source).getFirst();
+            var solid = RemarkableDiagram.render(source.replace("-.->", "-->")).getFirst();
+            assertFalse(java.util.Arrays.equals(picture.png(), solid.png()));
+        }
+        assertEquals(1, RemarkableDiagram.render(prefix + route + finish).size());
+        for (String extra : List.of("A --> C", "C --> D", "D --> E --> F --> D", "D --> A\nE --> B")) {
+            assertTrue(RemarkableDiagram.render(prefix + route + "\n" + extra + finish).isEmpty());
+        }
+    }
+
     @Test void noPartialGraphicOrUnboundedWorkForUnsupportedSyntax() throws Exception {
         for (String source : List.of(UML.replace("@enduml", ""), UML.replace("Hent", "<img:https://example.invalid/>"),
                 UML.replace("Hent", "x".repeat(4097)), UML.replace("Hent", "!include x.txt"),

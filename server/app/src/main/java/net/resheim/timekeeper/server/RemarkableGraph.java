@@ -1,6 +1,7 @@
 package net.resheim.timekeeper.server;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,38 @@ final class RemarkableGraph {
     }
     record Model(Direction direction, List<String> labels, List<Edge> edges) {
         @Override public String toString() { return "Model[" + direction + "]"; }
+
+        /** A single directed loop, optionally fed by one node with no incoming arrows. */
+        Loop loop() {
+            int size = labels.size();
+            var incoming = new boolean[size];
+            for (var edge : edges) incoming[edge.to] = true;
+            int feed = -1;
+            for (int i = 0; i < size; i++) {
+                if (incoming[i]) continue;
+                if (feed >= 0) return null;
+                feed = i;
+            }
+            var next = new int[size];
+            Arrays.fill(next, -1);
+            for (var edge : edges) {
+                if (edge.from == feed) continue;
+                if (next[edge.from] >= 0) return null;
+                next[edge.from] = edge.to;
+            }
+            int length = feed < 0 ? size : size - 1;
+            if (length < 3 || length > 10 || edges.size() < size) return null;
+            int start = feed == 0 ? 1 : 0;
+            var order = new ArrayList<Integer>();
+            int node = start;
+            while (node >= 0 && !order.contains(node)) {
+                order.add(node);
+                node = next[node];
+            }
+            return node == start && order.size() == length ? new Loop(order, feed) : null;
+        }
     }
+    record Loop(List<Integer> order, int feed) {}
 
     private final Map<String, Integer> indices = new LinkedHashMap<>();
     private final Map<String, String> titles = new LinkedHashMap<>();

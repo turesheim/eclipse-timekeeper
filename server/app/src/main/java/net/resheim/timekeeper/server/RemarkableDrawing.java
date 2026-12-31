@@ -7,6 +7,8 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -23,7 +25,7 @@ import net.resheim.timekeeper.server.RemarkableGraph.Model;
 /** The only drawing inputs are literal labels and indexed edges. No script, HTML, SVG or external resource loader. */
 final class RemarkableDrawing {
     private RemarkableDrawing() {}
-    static final String VERSION = "dagsverk-epaper-1";
+    static final String VERSION = "dagsverk-epaper-2";
     private static final Color PEN = new Color(0x172529), PAPER = new Color(0xeff4f3);
     private static final BasicStroke SOLID = new BasicStroke(3);
     private static final BasicStroke DASHED = new BasicStroke(3, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
@@ -87,6 +89,12 @@ final class RemarkableDrawing {
     }
 
     private record Box(int x, int y, int width, List<String> lines) {
+        Point toward(Box other) {
+            int dx = other.x - x, dy = other.y - y;
+            double scale = Math.min((width / 2.0 + 3) / Math.abs(dx), 51.0 / Math.abs(dy));
+            return new Point(x + (int) Math.round(dx * scale), y + (int) Math.round(dy * scale));
+        }
+
         void paint(Graphics2D g) {
             g.setStroke(SOLID);
             g.setColor(PAPER);
@@ -176,7 +184,7 @@ final class RemarkableDrawing {
         });
     }
 
-    /** Longest paths in a small DAG. Reject cycles and edges that could cross an intervening box. */
+    /** Longest paths in a small DAG. A single cycle has its own layout. */
     private static Raster graph(Block block, Model model) throws IOException {
         int count = model.labels().size();
         int[] depth = new int[count];
@@ -190,7 +198,7 @@ final class RemarkableDrawing {
                 done = false;
             }
             if (done) break;
-            if (round == count - 1) return null;
+            if (round == count - 1) return block.kind() == Kind.FLOWCHART ? loop(block, model) : null;
         }
         for (var edge : model.edges()) if (depth[edge.to()] != depth[edge.from()] + 1) return null;
         int[] lanes = new int[ranks];
@@ -224,6 +232,58 @@ final class RemarkableDrawing {
                 var from = boxes.get(edge.from());
                 var to = boxes.get(edge.to());
                 arrow(g, from.x + dx, from.y + dy, to.x - dx, to.y - dy, edge.dashed(), edge.both());
+            }
+            for (var box : boxes) box.paint(g);
+        });
+    }
+
+    /** Reserve the centre for an optional input. Follow the declared arrow direction from the first box. */
+    private static Raster loop(Block block, Model model) throws IOException {
+        var loop = model.loop();
+        if (loop == null) return null;
+        int count = loop.order().size();
+        int width = 1392, height = count > 8 ? 856 : 624;
+        int left = width / 6, right = width - left, top = 80, bottom = height - top;
+        var rim = new ArrayList<Point>();
+        rim.add(new Point(left, top));
+        if (count >= 5) rim.add(new Point(width / 2, top));
+        rim.add(new Point(right, top));
+        int sides = Math.max(count - 6, 0);
+        int east = (sides + 1) / 2, west = sides / 2;
+        for (int k = 1; k <= east; k++) rim.add(new Point(right, top + k * (bottom - top) / (east + 1)));
+        if (count >= 4) rim.add(new Point(right, bottom));
+        if (count == 3 || count >= 6) rim.add(new Point(width / 2, bottom));
+        if (count >= 4) rim.add(new Point(left, bottom));
+        for (int k = 1; k <= west; k++) rim.add(new Point(left, bottom - k * (bottom - top) / (west + 1)));
+
+        var direction = model.direction();
+        boolean vertical = direction == Direction.TB || direction == Direction.BT;
+        var boxes = new Box[model.labels().size()];
+        // Keep the input inside a triangular route, clear of its sloping edges.
+        var centre = new Point(width / 2, count == 3 ? top + (bottom - top) / 3 : height / 2);
+        for (int i = 0; i < boxes.length; i++) {
+            int index = loop.order().indexOf(i);
+            var point = i == loop.feed() ? centre : rim.get(vertical ? (count - index) % count : index);
+            boxes[i] = box(model.labels().get(i), direction == Direction.RL ? width - point.x : point.x,
+                    direction == Direction.BT ? height - point.y : point.y, 392);
+            if (boxes[i] == null) return null;
+        }
+        for (var edge : model.edges()) {
+            var from = boxes[edge.from()];
+            var to = boxes[edge.to()];
+            for (var other : boxes) {
+                if (other == from || other == to) continue;
+                var bounds = new Rectangle(other.x - other.width / 2 - 4, other.y - 52, other.width + 8, 104);
+                if (bounds.intersectsLine(from.x, from.y, to.x, to.y)) return null;
+            }
+        }
+        return paint(block.kind(), block.first(), block.last(), width, height, g -> {
+            for (var edge : model.edges()) {
+                var from = boxes[edge.from()];
+                var to = boxes[edge.to()];
+                var start = from.toward(to);
+                var end = to.toward(from);
+                arrow(g, start.x, start.y, end.x, end.y, edge.dashed(), edge.both());
             }
             for (var box : boxes) box.paint(g);
         });

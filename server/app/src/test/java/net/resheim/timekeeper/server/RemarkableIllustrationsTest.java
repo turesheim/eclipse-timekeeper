@@ -437,6 +437,44 @@ class RemarkableIllustrationsTest {
 
     private static final String PLANT = "```plantuml\r\n@startuml\r\nAlice -> Bob: Hei\r\nBob --> Alice: Ja\r\n@enduml\r\n```";
     private static final String BRANCH = "```mermaid\r\nflowchart LR\r\nA[\"Vest\"] --> B[Hei]\r\nA -.-> C[Øst]\r\n```";
+    private static final String LOOP = "```mermaid\r\nflowchart LR\r\n"
+            + "A[\"Havn\"] --> B[Hei] --> C[Utsiktspunkt] --> D[Skog]\r\n"
+            + "D --> E[Strand] --> F[Hytte] --> G[Kai] --> H[Øya] --> I[Ferge] --> A\r\n"
+            + "V[\"Værmelding og sikkerhetskontroller\"] -.-> C\r\nV -.-> E\r\nV -.-> F\r\nV -.-> G\r\n```";
+
+    @Test void routesWithBranchesAndAClosedCircuitShareOneEditableTextPage() throws Exception {
+        String outward = """
+                ~~~mermaid
+                flowchart LR
+                A["Deltakere og turledere"] <--> B["Felles turplan"]
+                B --> C["Felles organisasjonsmodell"]
+                C --> D["Turforslag og kart"]
+                C --> E["Transport og overnatting"]
+                C --> F["Rutevalg og tid"]
+                C --> G["Vær-, føre- og trafikkmeldinger"]
+                H["Informasjon og påmelding"] --> B
+                I["Kontaktpersoner"] --> B
+                J["Oppfølging og beredskap"] --> B
+                B --> K["Evaluering, forbedring og erfaringer"]
+                ~~~""";
+        String returnTrip = """
+                ~~~mermaid
+                flowchart TB
+                A["Innspill fra turen"] --> B["Trygghet underveis"]
+                A --> C["Fra start til mål"]
+                A --> D["Felles opplevelser"]
+                A --> E["Planer for neste tur"]
+                F["Reiserapport"] --> A
+                G["Innspill fra deltakerne"] --> A
+                H["Vurdering av vær og føre"] --> A
+                ~~~""";
+        var source = String.join("\n\n", "# Ut", outward, "# Runde", LOOP, "# Hjem", returnTrip).getBytes(UTF_8);
+        var proposal = propose(source);
+        var opened = RemarkableCopy.prepare(note, source, proposal.notebook(), RemarkablePanels.EMPTY, proposal.figures()).open();
+        assertEquals(4, opened.notebook().pages().size());
+        assertEquals(3, opened.figures().size());
+        assertTrue(RemarkableText.read(opened.notebook()).patch(note, source, opened.baseline()).isEmpty());
+    }
 
     @Test void drawingLayersRecomposeTheNativeViewWithoutAddingAnyMarkup() throws Exception {
         for (String block : List.of(PLANT, BRANCH)) {
@@ -478,16 +516,19 @@ class RemarkableIllustrationsTest {
         }
     }
 
-    @Test void aLegacyFlowchartWithoutARendererTagUsesTheSavedRaster() throws Exception {
+    @Test void earlierFlowchartsUseTheirSavedRasterWithOrWithoutARendererTag() throws Exception {
         var source = DIAGRAM.getBytes(UTF_8);
         var original = propose(source);
         var mapper = JsonValues.MAPPER;
         ObjectNode saved = mapper.valueToTree(original.figures().getFirst());
-        saved.remove("renderer");
-        var prior = mapper.treeToValue(saved, RemarkableIllustrations.Figure.class);
-        var accepted = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, List.of(prior)).open();
-        assertEquals(List.of(prior), accepted.figures());
-        assertEquals(original.notebook().original(), accepted.notebook().original());
+        for (String profile : List.of("", "dagsverk-epaper-1")) {
+            if (profile.isEmpty()) saved.remove("renderer");
+            else saved.put("renderer", profile);
+            var prior = mapper.treeToValue(saved, RemarkableIllustrations.Figure.class);
+            var accepted = RemarkableCopy.prepare(note, source, original.notebook(), RemarkablePanels.EMPTY, List.of(prior)).open();
+            assertEquals(List.of(prior), accepted.figures());
+            assertEquals(original.notebook().original(), accepted.notebook().original());
+        }
         saved.put("renderer", "unrecognized");
         var modified = mapper.treeToValue(saved, RemarkableIllustrations.Figure.class);
         assertThrows(IOException.class, () -> RemarkableCopy.prepare(note, source, original.notebook(),
@@ -495,7 +536,7 @@ class RemarkableIllustrationsTest {
     }
 
     @Test void aLaterIdenticalDiagramCanChangeWithoutReassigningTheFirstDrawing() throws Exception {
-        for (String block : List.of(PLANT, BRANCH)) {
+        for (String block : List.of(PLANT, BRANCH, LOOP)) {
             String prefix = "\ufeff---\r\ntitle: Reiser\r\n---\r\n" + block + "\r\n\r\n# Neste\r\n\r\n";
             var original = (prefix + block + "\r\n").getBytes(UTF_8);
             var result = propose(original);
