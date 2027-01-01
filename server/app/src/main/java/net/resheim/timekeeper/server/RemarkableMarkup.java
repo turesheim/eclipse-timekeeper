@@ -151,16 +151,20 @@ final class RemarkableMarkup {
             return original;
         }
 
-        boolean canonicalInline() {
-            // Only discard escapes that this emphasis span projected. Other authored syntax stays opaque.
-            var source = new StringBuilder(original);
-            for (int i = spans.size() - 1; i >= 0; i--) {
-                var span = spans.get(i);
-                if (span.escapedColons)
-                    source.replace(span.source, span.sourceBoundary(original, span.end),
-                            text.substring(span.start, span.end));
+        /** Remove only colon escapes consumed inside mapped emphasis. Keep code, links and literal spans opaque. */
+        String withoutColonEscapes() {
+            var source = new StringBuilder();
+            int copied = 0;
+            for (var span : spans) {
+                if (!span.escapedColons) continue;
+                source.append(original, copied, span.source).append(text, span.start, span.end);
+                copied = span.sourceBoundary(original, span.end);
             }
-            return importedLine(text, style, formats()).contentEquals(source);
+            return copied == 0 ? original : source.append(original, copied, original.length()).toString();
+        }
+
+        boolean canonicalInline() {
+            return importedLine(text, style, formats()).equals(withoutColonEscapes());
         }
 
         /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */

@@ -125,13 +125,18 @@ final class RemarkableMerge {
         try {
             if (!note.notebook().equals(remote.document())) return review(Issue.STALE_BASE);
             if (!preservesPages(retained, remote)) return review(Issue.LAYOUT);
-            var text = RemarkableText.read(remote);
-            byte[] incoming = text.patch(note, original, baseline, previous).orElse(original);
-            var incomingMap = text.bind(note, incoming);
-            var theirs = RemarkableSource.project(note, incoming, incomingMap);
             var body = RemarkableSource.literalBody(note, local);
             if (body.chars().filter(ch -> ch == '\n').count() >= 65_536) return review(Issue.UNSUPPORTED);
             var ours = List.of(body.split("\n", -1));
+            var commonSource = withLocalColonEscapes(note, original, baseline, previous, prior, body, ours);
+            if (commonSource != original) {
+                baseline = previous.bind(note, commonSource);
+                prior = RemarkableSource.project(note, commonSource, baseline);
+            }
+            var text = RemarkableText.read(remote);
+            byte[] incoming = text.patch(note, commonSource, baseline, previous).orElse(commonSource);
+            var incomingMap = text.bind(note, incoming);
+            var theirs = RemarkableSource.project(note, incoming, incomingMap);
             byte[] merged;
             int localAdded = ours.size() - prior.size();
             int remoteAdded = theirs.size() - prior.size();
@@ -192,6 +197,28 @@ final class RemarkableMerge {
         } catch (IOException unsupported) {
             return review(Issue.UNSUPPORTED);
         }
+    }
+
+    /** Compare against the local spelling when the native emphasis has not changed. Never rewrite stored source. */
+    private static byte[] withLocalColonEscapes(Identity note, byte[] original, Baseline baseline,
+            RemarkableText previous, List<Line> prior, String body, List<String> ours) {
+        if (ours.size() != prior.size()) return original;
+        List<RemarkableMarkup.Block> before = null, after = null;
+        List<Line> adjusted = null;
+        for (int i = 0; i < prior.size(); i++) {
+            var line = prior.get(i);
+            var local = ours.get(i);
+            if (line.text().equals(local) || !line.text().replace("\\:", ":").equals(local.replace("\\:", ":"))) continue;
+            if (before == null) {
+                before = previous.formatting(note, prior);
+                if (before.isEmpty()) return original;
+                after = RemarkableMarkup.project(body);
+            }
+            if (!before.get(i).withoutColonEscapes().equals(after.get(i).withoutColonEscapes())) continue;
+            if (adjusted == null) adjusted = new ArrayList<>(prior);
+            adjusted.set(i, new Line(line.anchor(), local));
+        }
+        return adjusted == null ? original : RemarkableSource.patch(note, original, baseline, adjusted).orElse(original);
     }
 
     /** The native reader has already checked any deletion record and all surviving lines. */

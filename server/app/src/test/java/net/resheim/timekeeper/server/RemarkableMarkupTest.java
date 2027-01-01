@@ -148,6 +148,22 @@ class RemarkableMarkupTest {
         RemarkableText.read(result.cloudEdit()).bind(note, updated.getBytes(UTF_8));
     }
 
+    @Test void realOverlapsAndVisibleCodeEscapesStillNeedReview() throws Exception {
+        for (String original : List.of("# Trip\n- **Meet\\:** Noon", "# Trip\n```\nMeet\\: Noon\n```")) {
+            var notebook = book(original);
+            byte[] before = original.getBytes(UTF_8);
+            var baseline = RemarkableText.read(notebook).bind(note, before);
+            var tablet = edit(notebook, original, original.replace("Noon", "Morning"));
+            String local = original.replace("\\:", ":");
+            if (original.contains("**")) local = local.replace("Noon", "Evening");
+            var result = RemarkableMerge.compare(note, before, notebook, baseline,
+                    local.getBytes(UTF_8), tablet, UUID.randomUUID());
+            assertEquals(RemarkableMerge.Issue.OVERLAP, result.issue());
+            assertNull(result.localEdit());
+            assertNull(result.cloudEdit());
+        }
+    }
+
     @Test void anOlderLiteralEmphasisSpanDoesNotPreventAnUnrelatedEditOrReadback() throws Exception {
         String source = "# Avtale\n- **Fri telefon\\:** Antatt dekket.\nArbeidsgiver";
         // An earlier writer left the inline span literal but used a native heading and bullet.
