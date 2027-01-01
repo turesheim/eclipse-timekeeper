@@ -172,11 +172,18 @@ export async function renderRemarkableReview(view, entryId) {
     const data = result.data;
     card.querySelector('h2').textContent = message('compare_named', {name:data.name});
     const keepFigures = data.reason === 'LAYOUT' && data.canUseCloud;
-    const intro = message(keepFigures ? 'review_keep_graphics' : data.reason === 'LAYOUT' ? 'review_layout' :
-      data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
+    const detached = Number.isInteger(data.detachedPage) && data.detachedPage >= 0 && data.detachedPage < data.cloudLayout.pages;
+    const intro = detached ? message('review_detached', {page:data.detachedPage + 1})
+      : message(keepFigures ? 'review_keep_graphics' : data.reason === 'LAYOUT' ? 'review_layout' :
+        data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
     const columns = node('div', undefined, 'remarkable-sources');
     columns.append(source('common_text', data.common), source('local_text', data.local), source('cloud_text', data.cloud));
-    content.replaceChildren(node('p', intro, 'mt-3'));
+    const explanation = node('p', intro, detached ? 'alert alert-warning mt-3' : 'mt-3');
+    if (detached && data.page !== data.detachedPage) {
+      explanation.append(' ', button(message('page_number',{page:data.detachedPage + 1,total:data.cloudLayout.pages}),
+        () => void view.run(() => load(data.detachedPage)), 'btn btn-sm btn-outline-secondary'));
+    }
+    content.replaceChildren(explanation);
     if (!pageOnly) {
       // Reloading a different comparison never replays a choice or overwrites the previous draft.
       manual = changed;
@@ -345,7 +352,7 @@ export async function renderRemarkableReview(view, entryId) {
       if (error.status === 412 || error.uncertain || [404,409].includes(error.status)) return await reconcile(error);
       const key = [413,507].includes(error.status) ? 'review_quota'
         : error.status !== 422 ? 'decision_error'
-        : current?.data.reason === 'LAYOUT' ? 'graphics_merge_rejected' : 'merge_rejected';
+        : current?.data.reason === 'LAYOUT' && current.data.detachedPage == null ? 'graphics_merge_rejected' : 'merge_rejected';
       if (error.status === 422 && error.code === 'REMARKABLE_UNSAFE' && choice !== 'BOTH') rejected = true;
       notice(message(key), true);
     } finally {

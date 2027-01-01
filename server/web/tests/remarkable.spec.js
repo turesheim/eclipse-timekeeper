@@ -1295,6 +1295,25 @@ test('keep an annotated graphic while merging the surrounding text', async ({pag
   expect(calls).toEqual([{choice:'MERGE',text:local},{choice:'MERGE',text:combined}]);
 });
 
+test('follow a deleted paragraph to the affected page and accept the notebook on narrow Norwegian Desktop', async ({page,request}) => {
+  await login(page,request,{language:'nb-NO'});
+  await setTheme(page,'timekeeper-dark');
+  await page.setViewportSize({width:390,height:844});
+  await fixture(page,true,true);
+  const common = '# Fjordtur\n\nRute\n\n\nNeste stopp';
+  const {card,calls} = await reviewFixture(page,{layout:true,unchangedGraphics:true,
+    versions:{common,local:common,cloud:common.replace('Rute\n\n','Rute\n'),detachedPage:1}});
+  await expect(card).toContainText('På side 2 er håndskrift eller et bilde knyttet til et slettet avsnitt');
+  await expect(card.getByRole('button',{name:'Bruk valget'})).toBeDisabled();
+  await captureScreenshot(page,{path:'test-results/remarkable-detached.png',fullPage:true});
+  await card.getByRole('button',{name:'Side 2 av 2'}).press('Enter');
+  await expect(card.getByRole('heading',{name:'Side 2 av 2'})).toBeFocused();
+  await card.getByRole('radio',{name:'Bruk reMarkable-versjonen i begge appene'}).check();
+  await card.getByRole('button',{name:'Bruk valget'}).press('Enter');
+  await expect(card.getByRole('status')).toContainText('Valget er lagret');
+  expect(calls).toEqual([{choice:'CLOUD'}]);
+});
+
 test('unsafe reflow keeps the original notebook and offers a separate file on narrow Norwegian Desktop', async ({page,request}) => {
   await login(page,request,{language:'nb-NO'});
   await setTheme(page,'timekeeper-dark');

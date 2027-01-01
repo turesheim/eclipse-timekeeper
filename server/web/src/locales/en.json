@@ -1638,6 +1638,7 @@
   "remarkable.review_overlap": "The same text changed in both copies. Both versions are kept.",
   "remarkable.review_structure": "The paragraphs no longer match. Both versions are kept.",
   "remarkable.review_layout": "Changing this page could move handwriting or images. The original layout is kept.",
+  "remarkable.review_detached": "Handwriting or an image on page {{page}} is linked to a deleted paragraph. Check the layout on your reMarkable before choosing a version.",
   "remarkable.review_keep_graphics": "The reMarkable version can be kept as it is. To keep syncing a merged version, preserve the source of any annotated diagram or table.",
   "remarkable.graphics_merge_rejected": "The draft couldn’t be applied safely. Keep the reMarkable diagram or table source intact and check the surrounding lines. Your draft is still here.",
   "remarkable.review_incomplete": "The cloud copy is incomplete. No changes have been applied.",
