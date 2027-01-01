@@ -8,6 +8,9 @@ participate.
 
 See [Markdown styles on reMarkable](#markdown-styles-on-remarkable)
 for examples of headings, tasks, highlights, links, pictures and code.
+Try [Fjordtur.md](../development/remarkable/Fjordtur.md) with the
+[round-trip checklist](../development/remarkable/README.md) to test
+both directions and resolve conflicting edits.
 
 **Tablet compatibility is still being tested.** Start with a disposable
 note and keep a backup. Use a reMarkable account linked to a test tablet. This

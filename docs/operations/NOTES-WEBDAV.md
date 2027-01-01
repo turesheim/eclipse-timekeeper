@@ -12,9 +12,9 @@ An account import preserves these files for recovery. You can retrieve
 them in your next account export. Importing never pairs an account or
 resumes publishing. Inspect both versions before selecting notes on a
 new installation. After a full instance restore, pair with the original
-account and review the paused selection. Automatic cloud writes remain
-disabled while [device compatibility](../architecture/REMARKABLE.md)
-is being verified.
+account and review the paused selection before resuming synchronization.
+New selections default to automatic sync. See the
+[reMarkable guide](../user/REMARKABLE.md) for current device limitations.
 
 ## Account settings and importing a folder
 
