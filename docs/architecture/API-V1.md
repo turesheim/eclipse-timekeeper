@@ -1433,6 +1433,12 @@ without applying notebook annotations. An unverified source returns
 previews remain independent. Clients can omit the local column when
 the field is absent.
 
+The optional `detachedPage` gives the first zero-based page where visible
+handwriting or a picture still points to a paragraph removed from the
+common copy. The same index appears on each page of the comparison.
+Two identical preview images can hide this change. Check `canUseCloud`
+and `canUseLocal` separately before offering a decision that keeps sync on.
+
 The optional `graphicChanges` list identifies up to eight mapped graphics
 that differ between the common copy and the observed notebook. The list
 is the same on every page of a comparison. Use the zero-based `page` to

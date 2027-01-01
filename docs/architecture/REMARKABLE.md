@@ -750,6 +750,15 @@ ambiguous change of structure or proposed text reflow on an annotated
 page requires review. The comparison never interprets a failed download
 as a deletion. A missing or deleted document does not remove its peer.
 
+When a tablet edit deletes a paragraph, the comparison checks the page,
+author and counter of that paragraph against the text references of
+visible groups and their parents. A surviving picture or pen mark that
+still references the deleted paragraph requires layout review. This also
+prevents an automatic restore from silently adopting the changed layout.
+The owner can accept the current notebook intact after inspecting it.
+The check uses the native records in the retained and current archives.
+It makes no assumption about the tablet's fallback placement.
+
 ### A bounded pass in the test service
 
 The pass starts with an owner snapshot and a fresh cloud root. It

@@ -296,8 +296,12 @@ text. Check the heading and task in the editor and the literal wiki
 link and code block in the imported Markdown. The test compares
 Markdown and asset digests, checks that the
 unrelated diagram review stays open and checks for a duplicate upload.
-The Desktop screenshots show the imported previews. Only a tablet can
-verify placement relative to the text after editing.
+The peer then deletes the paragraph holding the flowchart and arrow.
+Desktop must keep the previous Markdown and show the affected page
+even though all four previews match. After the owner chooses the entire
+reMarkable version, the peer checks every scene and image and verifies
+that the library generation did not advance. Only a tablet can verify
+placement relative to the text after editing.
 
 **Coast route** has two pairs of identical diagrams. The independent
 reader checks the separate image identities, both pairs of PNGs, the

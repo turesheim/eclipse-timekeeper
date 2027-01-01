@@ -364,8 +364,9 @@ including strokes and placements.
    note. The comparison uses the same view as **Note revisions**.
    Lines with − come from Dagsverk and lines with + come from reMarkable.
    Expand **Last common version** to see what both copies started with.
-2. A change made on just one side is preselected. Where both sides
-   changed, choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
+2. For text conflicts, Dagsverk preselects changes made on just one side.
+   A layout review can leave these changes open for you to check.
+   Choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
    Including both puts the Dagsverk lines first in the same note. Choosing
    a side with no lines removes that passage.
 3. Check **Merged text**. You can also choose **Merge the text myself**
@@ -386,6 +387,14 @@ to **Merge the text myself** to recover your line choices and draft.
 Open an affected page to check moved or missing images.
 Download the original notebooks if the previews are incomplete. A text
 merge cannot safely reposition ink or repair a changed picture.
+
+If a picture or handwriting was attached to a deleted paragraph, the
+comparison points to the affected page. Even a blank line can hold a
+drawing. Check the page on your reMarkable, since the small previews
+can look identical. If the page looks right, choose **Use the reMarkable
+version in both apps** and **Apply decision** to keep that notebook
+intact and continue syncing.
+
 If the text decision cannot be synced safely, select the Dagsverk text,
 the reMarkable text, or edit the merged draft, then choose **Save text
 and stop syncing this note**. This saves the text in Dagsverk, keeps the

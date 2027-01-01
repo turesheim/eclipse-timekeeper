@@ -211,7 +211,8 @@ def main():
         if args.evidence:
             extra.extend(['--evidence', args.evidence.resolve(), '--browser', args.browser or 'chromium'])
             if args.exports:
-                extra.extend(['--inline-fixture', work / 'figures' / 'inline.rmdoc'])
+                extra.extend(['--inline-fixture', work / 'figures' / 'inline.rmdoc',
+                              '--inline-edit', work / 'figures' / 'inline-detached.rmdoc'])
         subprocess.run([python, '-B', HERE / 'check_rig.py', *inputs, '--rmfakecloud', server, *extra], check=True)
         if args.exports:
             save_exports(work / 'figures', args.exports, digest)
