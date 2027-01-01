@@ -12,7 +12,7 @@ export function reviewDiff(plan, choose) {
   summary.setAttribute('aria-live', 'polite');
   const legend = node('div', message('diff_legend'), 'small fw-semibold');
   diff.append(summary, legend);
-  const actions = [];
+  const lineChoices = [];
   for (const [index, hunk] of plan.hunks.entries()) {
     const group = node('div', undefined, 'remarkable-hunk');
     const heading = node('h3', message('difference', {number:index + 1}), 'h6 mb-0');
@@ -36,31 +36,36 @@ export function reviewDiff(plan, choose) {
     group.append(view);
     if (choose) {
       const options = node('div', undefined, 'd-flex gap-2 flex-wrap p-2');
+      const actions = [];
       for (const value of ['local','cloud','both']) {
         if (value === 'both' && (!hunk.local.length || !hunk.cloud.length)) continue;
         const action = button(message('include_' + value), () => choose(hunk, value),
           'btn btn-sm btn-outline-secondary');
-        actions.push({action,hunk,value});
+        actions.push({action,value});
         options.append(action);
       }
+      lineChoices.push({options,actions,hunk});
       group.append(options);
     }
     diff.append(group);
   }
-  function update(manual, locked) {
+  function update({manual, locked, decision}) {
     if (!choose) {
       summary.textContent = message('readonly_diff');
       return;
     }
-    for (const {action,hunk,value} of actions) {
-      action.disabled = locked || manual;
-      const selected = !manual && hunk.choice === value;
-      action.setAttribute('aria-pressed', String(selected));
-      action.classList.toggle('btn-primary',selected);
-      action.classList.toggle('btn-outline-secondary',!selected);
+    for (const {options,actions,hunk} of lineChoices) {
+      options.classList.toggle('d-none', !!decision);
+      for (const {action,value} of actions) {
+        action.disabled = locked || manual || !!decision;
+        const selected = !decision && !manual && hunk.choice === value;
+        action.setAttribute('aria-pressed', String(selected));
+        action.classList.toggle('btn-primary',selected);
+        action.classList.toggle('btn-outline-secondary',!selected);
+      }
     }
     const pending = plan.hunks.filter(hunk => !hunk.choice).length;
-    const hint = message(manual ? 'manual_diff' : pending ? 'pending_diff' : 'ready_diff', {pending});
+    const hint = decision || message(manual ? 'manual_diff' : pending ? 'pending_diff' : 'ready_diff', {pending});
     if (summary.textContent !== hint) summary.textContent = hint;
   }
   return {diff,update};

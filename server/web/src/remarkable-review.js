@@ -49,6 +49,7 @@ export async function renderRemarkableReview(view, entryId) {
   const refresh = button(message('reload_comparison'), () => void view.run(() => load()));
   const form = node('form');
   const choices = node('fieldset');
+  const bothHelp = node('p', message('both_help'), 'hint');
   const stopHelp = node('p', message('local_resolution_help'), 'alert alert-warning');
   const submit = node('button', message('resolve'), 'btn btn-primary');
   submit.type = 'submit';
@@ -94,20 +95,29 @@ export async function renderRemarkableReview(view, entryId) {
 
   function controls() {
     const online = current?.data.online;
+    const localOnly = savesLocally();
+    const separate = choice === 'BOTH';
+    const merging = !choice || choice === 'MERGE';
     for (const control of content.querySelectorAll('button')) control.disabled = busy || !current;
     refresh.disabled = busy;
     refresh.hidden = done;
     choices.disabled = busy || !online;
-    draftBox.hidden = choice !== 'MERGE' && !changed;
+    // Keep a stale draft visible for recovery, but set it aside while a different decision is selected.
+    draftBox.hidden = !merging || (!choice && !changed);
     draft.readOnly = busy || choice !== 'MERGE' || !online;
     restart.hidden = !manual || !comparison || draft.readOnly;
-    comparison?.update(manual, busy || !online);
+    let decision = '';
+    if (!merging) {
+      decision = separate || localOnly ? message(options[choice])
+        : message('whole_diff', {app:message(choice === 'LOCAL' ? 'local_text' : 'cloud_text')});
+    }
+    comparison?.update({manual,locked:busy || !online,decision});
     const incomplete = !manual && plan?.hunks.some(hunk => !hunk.choice);
     submit.disabled = busy || !choice || !online || (choice === 'MERGE' && incomplete);
-    const localOnly = savesLocally();
-    submit.textContent = message(choice === 'BOTH' ? 'save_separate' : localOnly ? 'resolve_locally' : 'resolve');
+    submit.textContent = message(separate ? 'save_separate' : localOnly ? 'resolve_locally' : 'resolve');
+    bothHelp.hidden = !separate;
     stopHelp.hidden = !localOnly;
-    if (localOnly) submit.setAttribute('aria-describedby', stopHelp.id);
+    if (localOnly || separate) submit.setAttribute('aria-describedby', separate ? bothHelp.id : stopHelp.id);
     else submit.removeAttribute('aria-describedby');
     if (changed && !done) view.dirty.add(form);
     else view.clean(form);
@@ -150,8 +160,9 @@ export async function renderRemarkableReview(view, entryId) {
       row.append(radio, node('span', message(labelKey), 'form-check-label'));
       choices.append(row);
     }
+    bothHelp.id = 'remarkable-separate-help';
     stopHelp.id = 'remarkable-local-resolution-help';
-    choices.append(node('p', message('both_help'), 'hint'), stopHelp);
+    choices.append(bothHelp, stopHelp);
     if (!changed) draft.value = plan ? mergedText(plan) : data.local ?? '';
     form.hidden = false;
   }

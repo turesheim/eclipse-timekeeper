@@ -378,9 +378,12 @@ including strokes and placements.
    If either version changed during review, your draft remains available
    and you can compare again.
 
-To use one complete version in both apps, choose **Use the Dagsverk
-version in both apps** or **Use the reMarkable version in both apps**,
-then select **Apply decision**. Open an affected page to check moved or missing images.
+To use one complete version, choose **Use the Dagsverk version in both
+apps** or **Use the reMarkable version in both apps**. You can skip the
+line choices. Before you select **Apply decision**, you can switch back
+to **Merge the text myself** to recover your line choices and draft.
+
+Open an affected page to check moved or missing images.
 Download the original notebooks if the previews are incomplete. A text
 merge cannot safely reposition ink or repair a changed picture.
 If the text decision cannot be synced safely, select the Dagsverk text,
