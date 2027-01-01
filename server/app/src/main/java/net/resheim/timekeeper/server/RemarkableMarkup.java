@@ -39,7 +39,15 @@ final class RemarkableMarkup {
     private RemarkableMarkup() {}
 
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
-    record Span(int start, int end, int source, int format) {}
+    record Span(int start, int end, int source, int format, boolean escapedColons) {
+        int sourceBoundary(String original, int offset) {
+            if (!escapedColons) return source + offset - start;
+            int at = source;
+            for (int i = start; i < offset; i++, at++)
+                if (original.charAt(at) == '\\' && original.charAt(at + 1) == ':') at++;
+            return at;
+        }
+    }
     record Format(int offset, int code) {}
 
     /** Conventional spellings for a new note that has no earlier Markdown to preserve. */
@@ -66,9 +74,9 @@ final class RemarkableMarkup {
         return line.append(text, start, text.length()).toString();
     }
 
-    record BoundaryEdit(int switchIndex, boolean before, int start, int end, int source, String text) {
+    record BoundaryEdit(int switchIndex, boolean before, int start, int end, int source, int sourceEnd, String text) {
         String apply(String markdown) {
-            return markdown.substring(0, source) + text + markdown.substring(source + end - start);
+            return markdown.substring(0, source) + text + markdown.substring(sourceEnd);
         }
         @Override public String toString() { return "BoundaryEdit[]"; }
     }
@@ -76,7 +84,7 @@ final class RemarkableMarkup {
         @Override public String toString() { return "Block[" + style + "]"; }
 
         static Block literal(String value) {
-            return new Block(value, value, PLAIN, -1, List.of(new Span(0, value.length(), 0, 0)));
+            return new Block(value, value, PLAIN, -1, List.of(new Span(0, value.length(), 0, 0, false)));
         }
 
         List<Format> formats() {
@@ -110,8 +118,13 @@ final class RemarkableMarkup {
                 if (start < 0 || end > text.length() || !value.regionMatches(0, text, 0, start)
                         || !value.regionMatches(limit, text, end, text.length() - end)) continue;
                 // A removed range must belong to a single editable span, even next to a link.
-                int source = removed > 0 ? sourceOffset(start, end) : switchOffset(i, before, start);
-                if (source >= 0) return new BoundaryEdit(i, before, start, end, source, value.substring(start, limit));
+                var span = editableSpan(start, end);
+                int source = removed > 0 ? span == null ? -1 : span.sourceBoundary(original, start)
+                        : switchOffset(i, before, start);
+                if (source >= 0) {
+                    int sourceEnd = removed == 0 ? source : span.sourceBoundary(original, end);
+                    return new BoundaryEdit(i, before, start, end, source, sourceEnd, value.substring(start, limit));
+                }
             }
             return null;
         }
@@ -119,23 +132,35 @@ final class RemarkableMarkup {
         private int switchOffset(int index, boolean before, int at) {
             var span = spans.stream().filter(s -> s.format != 0).skip(index / 2).findFirst().orElseThrow();
             int width = span.format == ITALIC ? 1 : 2;
-            int source = span.source + at - span.start;
+            int source = span.sourceBoundary(original, at);
             if (index % 2 == 0 && before) return source - width;
             if (index % 2 == 1 && !before) return source + width;
             return source;
         }
 
-        private int sourceOffset(int start, int end) {
+        private Span editableSpan(int start, int end) {
             for (var span : spans)
                 if (span.source >= 0 && start >= span.start && end <= span.end)
-                    return span.source + start - span.start;
-            return -1;
+                    return span;
+            return null;
         }
 
         String withTaskState(int actual) {
             if (marker >= 0 && actual != style && (actual == OPEN || actual == CHECKED))
                 return original.substring(0, marker) + (actual == OPEN ? ' ' : 'x') + original.substring(marker + 1);
             return original;
+        }
+
+        boolean canonicalInline() {
+            // Only discard escapes that this emphasis span projected. Other authored syntax stays opaque.
+            var source = new StringBuilder(original);
+            for (int i = spans.size() - 1; i >= 0; i--) {
+                var span = spans.get(i);
+                if (span.escapedColons)
+                    source.replace(span.source, span.sourceBoundary(original, span.end),
+                            text.substring(span.start, span.end));
+            }
+            return importedLine(text, style, formats()).contentEquals(source);
         }
 
         /** Preserve the spelling, delimiters, link targets, whitespace and original list marker. */
@@ -153,13 +178,19 @@ final class RemarkableMarkup {
                 last--;
                 limit--;
             }
-            int at = sourceOffset(first, last);
-            if (at < 0) throw new Conflict(note, "edit crosses Markdown delimiters");
-            return source.substring(0, at) + value.substring(first, limit) + source.substring(at + last - first);
+            var span = editableSpan(first, last);
+            if (span == null) throw new Conflict(note, "edit crosses Markdown delimiters");
+            return source.substring(0, span.sourceBoundary(original, first)) + value.substring(first, limit)
+                    + source.substring(span.sourceBoundary(original, last));
         }
     }
 
-    static List<Block> project(String body) {
+    static List<Block> project(String body) { return project(body, false); }
+
+    /** Earlier notebooks rendered an emphasis span containing an escaped colon literally. */
+    static List<Block> legacy(String body) { return project(body, true); }
+
+    private static List<Block> project(String body, boolean legacy) {
         String[] lines = body.split("\n", -1);
         // Match the existing attachment parser's bounds and keep oversized documents literal.
         if (body.length() > 256_000 || lines.length > 8193)
@@ -179,7 +210,7 @@ final class RemarkableMarkup {
                     var span = child.getSourceSpans().getFirst();
                     var line = layout[span.getLineIndex()];
                     int column = span.getColumnIndex();
-                    line.inline(child, column, column + span.getLength());
+                    line.inline(child, column, column + span.getLength(), legacy);
                 }
             }
         }
@@ -211,20 +242,24 @@ final class RemarkableMarkup {
             }
         }
 
-        private void append(String value, int offset, int format) {
+        private void append(String value, int offset, int format, boolean escapedColons) {
             if (value.isEmpty()) return;
-            spans.add(new Span(text.length(), text.length() + value.length(), offset, format));
+            spans.add(new Span(text.length(), text.length() + value.length(), offset, format, escapedColons));
             text.append(value);
         }
 
         private void replace(int start, int end, String value, int offset, int format) {
+            replace(start, end, value, offset, format, false);
+        }
+
+        private void replace(int start, int end, String value, int offset, int format, boolean escapedColons) {
             if (start < cursor || value.isEmpty()) return;
-            append(source.substring(cursor, start), cursor, 0);
-            append(value, offset, format);
+            append(source.substring(cursor, start), cursor, 0, false);
+            append(value, offset, format, escapedColons);
             cursor = end;
         }
 
-        void inline(Node node, int start, int end) {
+        void inline(Node node, int start, int end, boolean legacy) {
             if (end <= cursor || end > source.length()) return;
             if (node instanceof Text) {
                 var matches = SPECIAL.matcher(source).region(Math.max(cursor, start), end);
@@ -253,8 +288,10 @@ final class RemarkableMarkup {
             String value = label.getLiteral();
             if (node instanceof Emphasis || node instanceof StrongEmphasis) {
                 int skip = node instanceof Emphasis ? 1 : 2;
-                if (raw.length() == value.length() + 2 * skip && raw.startsWith(value, skip))
-                    replace(start, end, value, start + skip, skip == 1 ? ITALIC : BOLD);
+                String authored = raw.substring(skip, raw.length() - skip);
+                boolean escaped = !legacy && authored.contains("\\:") && authored.replace("\\:", ":").equals(value);
+                if (authored.equals(value) || escaped)
+                    replace(start, end, value, start + skip, skip == 1 ? ITALIC : BOLD, escaped);
             } else if (node instanceof Link link) {
                 String address = link.getDestination();
                 if (!(address.startsWith("https://") || address.startsWith("http://"))
@@ -268,7 +305,7 @@ final class RemarkableMarkup {
 
         Block build() {
             if (cursor == 0) return Block.literal(source);
-            append(source.substring(cursor), cursor, 0);
+            append(source.substring(cursor), cursor, 0, false);
             if (text.isEmpty()) return Block.literal(source);
             return new Block(source, text.toString(), style, marker, List.copyOf(spans));
         }

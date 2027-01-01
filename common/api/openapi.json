@@ -39993,6 +39993,10 @@
               "BOTH"
             ]
           },
+          "localOnly": {
+            "const": true,
+            "description": "Save the selected or merged text in Dagsverk and stop synchronization for this note. Keep the current notebook and recovery data."
+          },
           "text": {
             "type": "string",
             "maxLength": 4194304
@@ -40002,6 +40006,26 @@
           "choice"
         ],
         "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "localOnly"
+              ]
+            },
+            "then": {
+              "properties": {
+                "choice": {
+                  "enum": [
+                    "LOCAL",
+                    "CLOUD",
+                    "MERGE"
+                  ]
+                }
+              }
+            }
+          }
+        ],
         "if": {
           "properties": {
             "choice": {
@@ -40032,6 +40056,10 @@
               "MERGE",
               "BOTH"
             ]
+          },
+          "stopped": {
+            "const": true,
+            "description": "The text decision was saved and synchronization for this note was stopped."
           },
           "copyName": {
             "type": [

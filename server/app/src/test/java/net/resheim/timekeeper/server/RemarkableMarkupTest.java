@@ -119,6 +119,23 @@ class RemarkableMarkupTest {
                 RemarkableText.read(changed).patch(note, bytes, baseline, prior).orElseThrow());
     }
 
+    @Test void reviewCanRecoverNativeFormatChangesAroundAnEscapedColon() throws Exception {
+        String original = HEADER + "# Avtale\r\n- **Fri telefon\\:** Antatt dekket.";
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        var prior = RemarkableText.read(notebook);
+        var baseline = prior.bind(note, source);
+        String revised = original.replace("**Fri telefon\\:**", "*Fri telefon:*");
+        var tablet = RemarkableTextEdit.reviewed(notebook, note, source, baseline, revised.getBytes(UTF_8),
+                UUID.randomUUID(), List.of(), true).orElseThrow();
+        var cloud = RemarkableText.read(tablet);
+        assertArrayEquals(revised.getBytes(UTF_8), cloud.reviewedSource(note, source, baseline, prior));
+        var base = RemarkableCopy.prepare(note, source, notebook).open();
+        var incoming = RemarkableReview.rebase(note, base, source, tablet);
+        assertNotNull(incoming);
+        assertArrayEquals(revised.getBytes(UTF_8), incoming.copy().source());
+    }
+
     @Test void tabletCheckmarksCanMergeWithAnIndependentLocalEditWithoutChangingAnchors() throws Exception {
         var book = book(SOURCE);
         var done = SOURCE.replace("* [ ] Pack", "* [x] Pack").replace("* [X] Visit", "* [ ] Visit");

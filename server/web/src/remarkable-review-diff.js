@@ -25,10 +25,12 @@ export function reviewDiff(plan, choose) {
     const view = revisionView(message('diff_label',{number:index + 1}));
     showRevisionDiff(view, revisionRange(hunk.local, hunk.cloud, hunk.left, hunk.right, hunk.leading, hunk.trailing));
     group.append(header);
-    if (!hunk.suggested && hunk.before.length) {
+    if (!hunk.suggested) {
       const original = node('details', undefined, 'small px-2 py-1');
-      original.append(node('summary', message('common_text')),
-        node('pre', hunk.before.join('\n'), 'font-monospace mb-0'));
+      original.open = true;
+      original.append(node('summary', message('common_text')), hunk.before.length
+        ? node('pre', hunk.before.join('\n'), 'font-monospace mb-0')
+        : node('p', message('no_text'), 'hint mb-0'));
       group.append(original);
     }
     group.append(view);

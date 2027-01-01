@@ -97,6 +97,15 @@ final class RemarkableText {
 
     Item switchItem(Anchor anchor, int index) { return formats.get(anchor).get(index).item(); }
 
+    List<Item> switchItems(Anchor anchor) {
+        var items = formats.get(anchor);
+        return items == null ? List.of() : items.stream().map(Switch::item).toList();
+    }
+
+    boolean formatsMatch(Anchor anchor, List<RemarkableMarkup.Format> expected) {
+        return nativeFormats(anchor).equals(expected);
+    }
+
     private List<RemarkableMarkup.Format> nativeFormats(Anchor anchor) {
         var items = formats.get(anchor);
         return items == null ? List.of() : items.stream().map(Switch::format).toList();
@@ -116,18 +125,27 @@ final class RemarkableText {
     /** Empty means a literal notebook, including older Dagsverk exports and imported native material. */
     List<RemarkableMarkup.Block> formatting(Identity note, List<Line> source) {
         if (source.equals(lines)) return List.of();
-        var blocks = RemarkableMarkup.project(source.stream().map(Line::text).collect(Collectors.joining("\n")));
+        String body = source.stream().map(Line::text).collect(Collectors.joining("\n"));
+        var blocks = new ArrayList<>(RemarkableMarkup.project(body));
+        List<RemarkableMarkup.Block> legacy = null;
         if (blocks.size() != lines.size()) throw new Conflict(note, "different paragraph count");
         for (int i = 0; i < blocks.size(); i++) {
             var current = lines.get(i);
-            var block = blocks.get(i);
-            var marks = block.formats();
-            if (!current.anchor().equals(source.get(i).anchor()) || !current.text().equals(block.text())
-                    || block.style() != RemarkableMarkup.PLAIN && block.style() != style(current.anchor())
-                    || !marks.isEmpty() && !marks.equals(nativeFormats(current.anchor())))
-                throw new Conflict(note, "native text differs from the proposed common source");
+            if (!current.anchor().equals(source.get(i).anchor()))
+                throw new Conflict(note, "different paragraph anchor");
+            if (matches(current, blocks.get(i))) continue;
+            if (legacy == null) legacy = RemarkableMarkup.legacy(body);
+            var old = legacy.get(i);
+            if (!matches(current, old)) throw new Conflict(note, "native text differs from the proposed common source");
+            blocks.set(i, old);
         }
         return blocks;
+    }
+
+    private boolean matches(Line line, RemarkableMarkup.Block block) {
+        return line.text().equals(block.text())
+                && (block.style() == RemarkableMarkup.PLAIN || block.style() == style(line.anchor()))
+                && (block.formats().isEmpty() || block.formats().equals(nativeFormats(line.anchor())));
     }
 
     Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline) {
@@ -173,19 +191,53 @@ final class RemarkableText {
                 else deletions.remove(anchor);
             }
         }
+        if (reviewed) {
+            try {
+                return Optional.of(reviewedBody(note, source, mapped, false));
+            } catch (Conflict changedFormatting) {
+                return Optional.of(reviewedBody(note, source, mapped, true));
+            }
+        }
         var restored = new ArrayList<Line>();
         for (var line : lines) {
             var block = mapped.get(line.anchor());
             restored.add(block == null ? line : new Line(line.anchor(),
                     block.restore(note, line.text(), style(line.anchor()), nativeFormats(line.anchor()))));
         }
-        if (reviewed) {
-            String body = restored.stream().map(Line::text).collect(Collectors.joining("\n"));
-            byte[] result = RemarkableSource.reviewedBody(note, source, body);
-            bind(note, result);
-            return Optional.of(result);
-        }
         return RemarkableSource.patch(note, source, baseline, restored, deletions);
+    }
+
+    private byte[] reviewedBody(Identity note, byte[] source, Map<Anchor, RemarkableMarkup.Block> originals,
+            boolean allowStyleChanges) {
+        var body = new ArrayList<String>();
+        for (var line : lines) {
+            var prior = originals.get(line.anchor());
+            String value = line.text();
+            int style = style(line.anchor());
+            var marks = nativeFormats(line.anchor());
+            if (prior == null) {
+                body.add(value);
+            } else if (allowStyleChanges && prior.canonicalInline()
+                    && (!value.equals(prior.text()) || style != prior.style() || !marks.equals(prior.formats()))) {
+                // Only reconstruct paragraphs whose complete source is represented by the native text and switches.
+                body.add(RemarkableMarkup.importedLine(value, style, marks));
+            } else {
+                body.add(prior.restore(note, value, style, marks));
+            }
+        }
+        byte[] result = RemarkableSource.reviewedBody(note, source, String.join("\n", body));
+        bind(note, result);
+        var blocks = RemarkableMarkup.project(RemarkableSource.literalBody(note, result));
+        for (int i = 0; i < blocks.size(); i++) {
+            var line = lines.get(i);
+            var prior = originals.get(line.anchor());
+            if (prior == null || !prior.canonicalInline()) continue;
+            var block = blocks.get(i);
+            if (!line.text().equals(block.text()) || style(line.anchor()) != block.style()
+                    || !formatsMatch(line.anchor(), block.formats()))
+                throw new Conflict(note, "cannot replay the reviewed paragraph");
+        }
+        return result;
     }
 
     private List<RemarkableMarkup.Block> matching(Identity note, List<Line> prior) {
@@ -295,9 +347,9 @@ final class RemarkableText {
         return parseRun(data, remainingCharacters).run();
     }
 
-    private record Parsed(Run<String> run, boolean deleted, int format) {}
+    record Parsed(Run<String> run, boolean deleted, int format) {}
 
-    private static Parsed parseRun(ByteBuffer data, int remainingCharacters) throws IOException {
+    static Parsed parseRun(ByteBuffer data, int remainingCharacters) throws IOException {
         var first = id(data, 0x2f);
         var left = id(data, 0x3f);
         var right = id(data, 0x4f);

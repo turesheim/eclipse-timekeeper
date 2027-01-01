@@ -139,9 +139,14 @@ class VaultRemarkableWorkerTest {
             }), image -> store.transaction(owner, () -> reviews.picture(snapshot, image)));
         }
         ApiReplies resolve(String tag, String choice, String text) {
+            return resolve(tag, choice, text, false);
+        }
+
+        ApiReplies resolve(String tag, String choice, String text, boolean localOnly) {
             var view = observe();
             var body = object().put("choice", choice);
             if (text != null) body.put("text", text);
+            if (localOnly) body.put("localOnly", true);
             var decision = view.review().choose(inputs.validate("RemarkableDecision", body), tag);
             view.confirm();
             var result = store.transaction(owner, () -> reviews.apply(view, decision));
@@ -517,8 +522,8 @@ class VaultRemarkableWorkerTest {
             assertEquals(1, f.run().review());
             f.service.puts.clear();
             var view = f.observe().page(0, null);
+            assertTrue(view.body().path("canUseCloud").asBoolean(), view.body().path("reason").asText());
             assertTrue(view.body().path("canUseLocal").asBoolean(), choice);
-            assertTrue(view.body().path("canUseCloud").asBoolean());
             f.resolve(view.etag(), choice, "MERGE".equals(choice) ? merged : null);
             String expected = switch (choice) {
                 case "LOCAL" -> local;
@@ -583,6 +588,79 @@ class VaultRemarkableWorkerTest {
         assertEquals(3, f.run().unchanged());
         assertTrue(f.service.puts.isEmpty());
         assertArrayEquals(source("Browser"), other.read());
+    }
+
+    @Test void usingTheRemarkableVersionCanRestoreAnIntactPictureReferenceAndKeepSyncOn() throws Exception {
+        var f = new Fixture(false);
+        f.picture("Studio/Map.png");
+        byte[] original = "Walk\n\n![Map](Map.png)".getBytes(UTF_8);
+        byte[] tablet = "Walk at dawn\n\n![Map](Map.png)".getBytes(UTF_8);
+        f.write(original);
+        assertEquals(3, f.run().accepted());
+        f.tablet(original, tablet);
+        f.write("Walk this evening".getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        var view = f.observe().page(0, null);
+        assertEquals("LAYOUT", view.body().path("reason").asText());
+        assertTrue(view.body().path("canUseCloud").asBoolean());
+        assertFalse(view.body().path("canUseLocal").asBoolean());
+        f.service.puts.clear();
+        f.resolve(view.etag(), "CLOUD", null);
+        assertArrayEquals(tablet, f.read());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(tablet, f.accepted(f.note).source());
+    }
+
+    @Test void choosingTextForAnUnsafeNotebookPreservesBothCopiesAndStopsOnlyThatNote() throws Exception {
+        for (String choice : List.of("LOCAL", "CLOUD", "MERGE", "CLOUD_SYNCED")) {
+            var f = new Fixture(false);
+            f.write(source("Original"));
+            assertEquals(3, f.run().accepted());
+            var base = f.accepted(f.note);
+            var library = f.library();
+            var remote = base.notebook().document();
+            var identity = new RemarkableSource.Identity(f.owner, f.note, remote);
+            UUID operation = UUID.randomUUID();
+            var changed = RemarkableTextEdit.propose(base.notebook(), identity, base.typed(base.source()),
+                    base.baseline(), source("Tablet"), operation).orElseThrow();
+            var annotated = RemarkableNotebookTest.annotate(changed, changed.pages().getFirst().id());
+            var target = new Target(f.owner, f.current().account(), f.note, remote, operation,
+                    library.root(), library.metadata(remote).revision());
+            notebook(library, target, annotated).orElseThrow().send(f.independent(target));
+            f.write(source("Browser"));
+            assertEquals(1, f.run().review());
+            f.service.puts.clear();
+            var view = f.observe().page(0, null);
+            assertFalse(view.body().path("canUseLocal").asBoolean());
+            assertTrue(view.body().path("canUseCloud").asBoolean());
+            String draft = "MERGE".equals(choice) ? "- [ ] Check\nCombined 🐦" : null;
+            if ("CLOUD_SYNCED".equals(choice)) {
+                f.resolve(view.etag(), "CLOUD", null);
+                var accepted = f.accepted(f.note);
+                assertArrayEquals(source("Tablet"), accepted.typed(f.read()));
+                assertEquals(1, accepted.previews().size());
+                assertEquals(annotated.original(), accepted.notebook().original());
+                assertEquals(3, f.run().unchanged());
+                assertTrue(f.service.puts.isEmpty());
+                continue;
+            }
+            var result = f.resolve(view.etag(), choice, draft, true);
+            assertTrue(result.body().path("stopped").asBoolean());
+            assertTrue(result.body().path("copyName").isNull());
+            String expected = switch (choice) {
+                case "LOCAL" -> "Browser";
+                case "CLOUD" -> "Tablet";
+                default -> "Combined";
+            };
+            assertArrayEquals(source(expected), f.read());
+            assertTrue(f.current().items().stream().noneMatch(item -> item.local().equals(f.note)));
+            assertEquals(0, f.run().review());
+            assertTrue(f.service.puts.isEmpty());
+            var currentLibrary = f.library();
+            assertEquals(annotated.original(), currentLibrary.download(remote,
+                    currentLibrary.metadata(remote).revision()).original());
+        }
     }
 
     @Test void retainingBothCreatesARecoverableNativeFileAndStopsRecursiveSynchronization() throws Exception {

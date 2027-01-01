@@ -132,7 +132,10 @@ class ContractTest(unittest.TestCase):
             command.validate({'choice': action})
             self.assertFalse(command.is_valid({'choice': action, 'text': 'ignored'}))
         command.validate({'choice': 'MERGE', 'text': 'updated 🔧'})
+        command.validate({'choice': 'MERGE', 'text': 'updated 🔧', 'localOnly': True})
+        command.validate({'choice': 'CLOUD', 'localOnly': True})
         for invalid in [{}, {'choice': 'MERGE'}, {'choice': 'DELETE'}, {'choice': 'CLOUD', 'revision': 'stale'},
+                        {'choice': 'BOTH', 'localOnly': True}, {'choice': 'LOCAL', 'localOnly': False},
                         {'choice': 'MERGE', 'text': 'draft', 'account': 'other'}]:
             self.assertFalse(command.is_valid(invalid))
         path = '/remarkable/reviews/{entryId}'

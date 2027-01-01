@@ -376,6 +376,10 @@ To take a complete version, choose the Dagsverk or reMarkable text
 instead. Open an affected page to check moved or missing images.
 Download the original notebooks if the previews are incomplete. A text
 merge cannot safely reposition ink or repair a changed picture.
+If the text decision cannot be synced safely, select the Dagsverk text,
+the reMarkable text, or edit the merged draft, then choose **Save text
+and stop syncing this note**. This saves the text in Dagsverk, keeps the
+current reMarkable notebook intact and stops syncing only this note.
 
 If you edited a table or diagram in Dagsverk and the annotated
 notebook is unchanged, choose **Use reMarkable** for the table or

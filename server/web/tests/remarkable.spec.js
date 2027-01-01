@@ -1111,7 +1111,8 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
         if (failure === 'lost') return route.abort();
         return reply({code:'STALE_VERSION'},412);
       }
-      return reply({choice:decision.choice,copyName:decision.choice === 'BOTH' ? 'Workshop (reMarkable).rmdoc' : null});
+      return reply({choice:decision.choice,stopped:decision.localOnly,
+        copyName:decision.choice === 'BOTH' ? 'Workshop (reMarkable).rmdoc' : null});
     }
     const index = Number(url.searchParams.get('page'));
     return reply({name:layout ? 'Plan.md' : 'Workshop.md',reason:layout ? 'LAYOUT' : 'OVERLAP',
@@ -1189,6 +1190,19 @@ for (const language of ['en-GB','nb-NO']) test('merge notebook changes by paragr
   expect(calls).toEqual([{choice:'MERGE',text}]);
 });
 
+for (const [choice,label] of [
+  ['LOCAL','Use the Dagsverk version in both apps'],
+  ['CLOUD','Use the reMarkable version in both apps']
+]) test('choose the complete ' + choice + ' version and keep syncing', async ({page,request}) => {
+  await login(page,request);
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page);
+  await card.getByRole('radio',{name:label,exact:true}).check();
+  await card.getByRole('button',{name:'Apply decision',exact:true}).click();
+  await expect(card.getByRole('status')).toContainText('Decision saved');
+  expect(calls).toEqual([{choice}]);
+});
+
 test('a stale comparison keeps the merge draft, fetches new text and requires a new choice', async ({page,request}) => {
   await page.setViewportSize({width:1440,height:1000});
   await login(page,request);
@@ -1233,7 +1247,7 @@ test('keep an annotated graphic while merging the surrounding text', async ({pag
   const local = common.replace('11','12').replace('Blue','Red');
   const {card,calls} = await reviewFixture(page,{layout:true,unchangedGraphics:true,failure:'unsafe',
     versions:{common,local,cloud:common}});
-  await expect(card).toContainText('The annotated notebook is unchanged');
+  await expect(card).toContainText('The reMarkable version can be kept as it is');
   const changes = card.getByRole('group',{name:/^Change /});
   await expect(changes).toHaveCount(2);
   await expect(changes.locator('[aria-pressed=true]')).toHaveCount(0);
@@ -1246,6 +1260,7 @@ test('keep an annotated graphic while merging the surrounding text', async ({pag
   await changes.last().getByRole('button',{name:'Use Dagsverk'}).press('Enter');
   await apply.click();
   await expect(card.getByRole('alert')).toContainText('Keep the reMarkable diagram or table source intact');
+  await expect(card.getByRole('button',{name:'Save text and stop syncing this note'})).toBeEnabled();
   await expect(draft).toHaveValue(local);
   await changes.last().getByRole('button',{name:'Use reMarkable'}).press('Enter');
   const combined = common.replace('11','12');
@@ -1262,8 +1277,8 @@ test('unsafe reflow keeps the original notebook and offers a separate file on na
   await page.setViewportSize({width:390,height:844});
   await fixture(page,true,true);
   const {card,calls} = await reviewFixture(page,{layout:true});
-  await expect(card.getByRole('radio',{name:'Behold teksten fra Dagsverk'})).toBeDisabled();
-  await expect(card.getByRole('radio',{name:'Slå sammen teksten selv'})).toBeDisabled();
+  await expect(card.getByRole('radio',{name:'Behold teksten fra Dagsverk'})).toBeEnabled();
+  await expect(card.getByRole('radio',{name:'Slå sammen teksten selv'})).toBeEnabled();
   const image = card.getByRole('img');
   await expect(image).toBeVisible();
   expect(await image.evaluate(element => element.complete && !!element.naturalWidth)).toBe(true);
@@ -1279,6 +1294,28 @@ test('unsafe reflow keeps the original notebook and offers a separate file on na
   await card.getByRole('button',{name:'Lagre en egen kopi'}).click();
   await expect(card.getByRole('status')).toContainText('Workshop (reMarkable).rmdoc');
   expect(calls).toEqual([{choice:'BOTH'}]);
+});
+
+test('layout review shows all three versions and saves a combined text with an explicit stop', async ({page,request}) => {
+  await page.setViewportSize({width:1440,height:1000});
+  await login(page,request);
+  await fixture(page,true,true);
+  const {card,calls} = await reviewFixture(page,{layout:true});
+  const change = card.getByRole('group',{name:'Change 1'});
+  await expect(change.locator('details[open]')).toContainText('Meet at 10:00');
+  await expect(change.locator('[data-diff=removed]')).toContainText('Meet at 11:00');
+  await expect(change.locator('[data-diff=added]')).toContainText('Meet at 14:00');
+  await change.getByRole('button',{name:'Include both'}).click();
+  const draft = card.getByLabel('Merged text');
+  await expect(draft).toHaveValue('# Workshop\nMeet at 11:00\nMeet at 14:00\n- [ ] Bring plans');
+  const text = '# Workshop\nMeet at 11:00 or 14:00\n- [ ] Bring plans';
+  await draft.fill(text);
+  const save = card.getByRole('button',{name:'Save text and stop syncing this note'});
+  await expect(save).toHaveAccessibleDescription(/The reMarkable notebook stays as it is/);
+  await captureScreenshot(page,{path:'test-results/remarkable-layout-merge-after.png',fullPage:true});
+  await save.click();
+  await expect(card.getByRole('status')).toContainText('Text saved in Dagsverk');
+  expect(calls).toEqual([{choice:'MERGE',localOnly:true,text}]);
 });
 
 test('a stale graphic choice reopens the same page and flags an unavailable local image', async ({page,request}) => {
@@ -1325,7 +1362,7 @@ test('changed image position links to the right page and a stale choice reports 
   await expect(card).not.toContainText('Bildet er flyttet');
   await expect(card.locator('.remarkable-layout img')).toHaveCount(1);
   await expect(keep).not.toBeChecked();
-  await expect(card.getByRole('radio').and(card.locator(':enabled'))).toHaveCount(1);
+  await expect(card.getByRole('radio').and(card.locator(':enabled'))).toHaveCount(4);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).include('#account-page').analyze()).violations).toEqual([]);
   expect(calls).toEqual([{choice:'BOTH'}]);
