@@ -35,6 +35,31 @@ class RemarkableMarkupTest {
         return new String(RemarkableText.read(book).initialSource(note).orElseThrow(), UTF_8);
     }
 
+    @Test void markdownSeparatorsStayInTheVaultAcrossATabletEditAndAReview() throws Exception {
+        String original = HEADER + "# Øya\r\n\r\nVi møtes ved kaia.\n\nTa med **tau**.\r\n\n## Retur\r\n\r\n* [ ] Sjekk båten\r\n";
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        assertEquals("Øya\nVi møtes ved kaia.\nTa med tau.\nRetur\nSjekk båten\n", visible(notebook));
+        var previous = RemarkableText.read(notebook);
+        var saved = RemarkableCopy.prepare(note, source, notebook).open();
+        assertArrayEquals(source, saved.source());
+        assertTrue(previous.patch(note, source, saved.baseline(), previous).isEmpty());
+        var revised = original.replace("[ ]", "[x]");
+        var peer = RemarkableText.read(edit(notebook, original, revised));
+        assertEquals(revised, new String(peer.patch(note, source, saved.baseline(), previous).orElseThrow(), UTF_8));
+        assertEquals(revised, new String(peer.reviewedSource(note, source, saved.baseline(), previous), UTF_8));
+        var local = original.replace("kaia", "fyret");
+        var merge = RemarkableMerge.compare(note, source, notebook, saved.baseline(), local.getBytes(UTF_8),
+                edit(notebook, original, revised), UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.NONE, merge.issue());
+        assertEquals(local.replace("[ ]", "[x]"), new String(merge.localEdit(), UTF_8));
+    }
+
+    @Test void softBreaksCodeAndIntentionalEmptyRowsSurviveTheParagraphProjection() throws IOException {
+        var body = "\nFirst\nsecond  \nthird\n\nNext\n\n\nRoom\n\n~~~text\none\n\ntwo\n~~~\n\nEnd\n";
+        assertEquals("\nFirst\nsecond  \nthird\nNext\n\n\nRoom\n~~~text\none\n\ntwo\n~~~\nEnd\n", visible(book(body)));
+    }
+
     @Test void firstImportUsesConventionalDelimitersWithoutChangingTheNativeWords() throws IOException {
         var input = "# Øya 🐦\n### Departure\n\n* Pack _food_\n  * Visit ==Bergen==\n"
                 + "* [ ] Read the **map**\n* [X] Ask Ada\n";
