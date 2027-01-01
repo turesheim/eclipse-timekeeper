@@ -168,7 +168,7 @@ async function exercise() {
       stage = 'read all three versions of ' + name;
       await expect(review.locator('.remarkable-text')).toHaveCount(3);
       expect(await review.locator('.remarkable-text').allTextContents()).toEqual(versions);
-      for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+      for (const label of ['Use the Dagsverk version in both apps','Use the reMarkable version in both apps','Merge the text myself']) {
         stage = 'offer ' + label + ' for ' + name;
         await expect(review.getByRole('radio',{name:label})).toBeEnabled();
       }
@@ -1221,6 +1221,21 @@ async function pinnedNote(page,card,moved) {
   }
 }
 
+async function checkLayoutChoices(review) {
+  stage = 'verify that unsafe text decisions explicitly stop synchronization';
+  await expect(review.getByRole('radio',{checked:true})).toHaveCount(0);
+  await expect(review.getByRole('button',{name:'Apply decision'})).toBeDisabled();
+  await expect(review.getByRole('radio',{name:/in both apps/})).toHaveCount(0);
+  for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+    await review.getByRole('radio',{name:label,exact:true}).check();
+    await expect(review.getByRole('button',{name:'Save text and stop syncing this note'})).toBeEnabled();
+    await expect(review.getByText(/The reMarkable notebook stays as it is/)).toBeVisible();
+  }
+  await review.getByRole('radio',{name:'Keep both and stop syncing this note'}).check();
+  await expect(review.getByRole('button',{name:'Save a separate copy'})).toBeEnabled();
+  await expect(review.getByText(/The reMarkable notebook stays as it is/)).toBeHidden();
+}
+
 async function compareRoute(page,issues,removed) {
   stage = 'inspect a changed placement on the restored Route page';
   const message = removed ? 'The image is missing from this page' : 'The image position, size or crop has changed';
@@ -1236,8 +1251,8 @@ async function compareRoute(page,issues,removed) {
   await expect(images).toHaveCount(removed ? 2 : 3);
   await images.evaluateAll(items=>Promise.all(items.map(item=>item.decode())));
   if (!removed) expect(await images.first().getAttribute('src')).toBe(await images.last().getAttribute('src'));
-  await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
-  await expect(review.getByRole('radio').and(review.locator(':enabled'))).toHaveCount(1);
+  await checkLayoutChoices(review);
+  await title.focus();
   const name = removed ? 'missing' : 'moved';
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -1259,8 +1274,7 @@ async function resolveLayout(page,api,headers) {
   const review = page.locator('.remarkable-review');
   const keep = review.getByRole('radio',{name:'Keep both and stop syncing this note'});
   const save = review.getByRole('button',{name:'Save a separate copy'});
-  await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
-  await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
+  await checkLayoutChoices(review);
   await review.getByRole('button',{name:'Next page'}).press('Enter');
   await expect(review.locator('.remarkable-text')).toHaveCount(3);
   expect(await review.locator('.remarkable-text').allTextContents()).toEqual([routeSource,routeSource,routeSource]);
@@ -1270,7 +1284,7 @@ async function resolveLayout(page,api,headers) {
   const local = review.getByRole('img',{name:'Graphic from the current note for page 2'});
   const before = await local.getAttribute('src');
   expect(before).not.toBe(await panels.first().getAttribute('src'));
-  await keep.press('Space');
+  await expect(keep).toBeChecked();
   await expect(save).toBeEnabled();
   await page.screenshot({path:'/evidence/route-layout.png',fullPage:true});
 
