@@ -262,14 +262,17 @@ public final class DesktopWorkerProbe {
         System.out.println("PASS peer read the new prose once with all diagram pages and ink unchanged");
     }
 
-    private static void inlineGuide(RemarkableLibrary cloud, boolean send) throws Exception {
-        var original = RemarkableNotebook.read(Path.of("/desktop-fixture/inline.rmdoc"));
+    private static void inlineGuide(RemarkableLibrary cloud, String stage) throws Exception {
+        boolean send = stage.equals("inline-send"), detach = stage.equals("inline-detach");
+        boolean edited = detach || stage.equals("inline-accepted");
+        var original = RemarkableNotebook.read(Path.of("/desktop-fixture", edited ? "inline-detached.rmdoc" : "inline.rmdoc"));
         var doc = original.document();
         var metadata = doc + ".metadata";
-        if (send) {
-            var folder = onlyNewNotebook(cloud, HELD_LIBRARY, 1);
+        if (!send) check(doc.equals(onlyNewNotebook(cloud, INLINE_LIBRARY, edited && !detach ? 2 : 1)), "Guide was replaced");
+        if (send || detach) {
+            var folder = send ? onlyNewNotebook(cloud, HELD_LIBRARY, 1) : UUID.fromString(cloud.metadata(doc).parent());
             check("Landing".equals(cloud.metadata(folder).name()), "Unexpected destination folder");
-            rememberLibrary(cloud, folder.toString(), INLINE_LIBRARY);
+            if (send) rememberLibrary(cloud, folder.toString(), INLINE_LIBRARY);
             var files = new LinkedHashMap<String, byte[]>();
             for (var name : original.memberNames()) files.put(name, RemarkableReview.bytes(original.member(name)));
             var header = (com.fasterxml.jackson.databind.node.ObjectNode) JsonValues.MAPPER.readTree(files.get(metadata));
@@ -287,19 +290,21 @@ public final class DesktopWorkerProbe {
                 check(link.anchored() && link.images() == 1 && link.strokes() == (index == 1 ? 1 : 0),
                         "Expected the arrow on the flowchart alone");
             }
-            Files.write(Path.of("/tmp/inline-note.md"), panels.append(text));
-            var target = new Target(identity.owner(), cloud.account(), local, doc, UUID.randomUUID(), cloud.root(), null);
+            if (send) Files.write(Path.of("/tmp/inline-note.md"), panels.append(text));
+            var target = new Target(identity.owner(), cloud.account(), local, doc, UUID.randomUUID(), cloud.root(),
+                    send ? null : cloud.metadata(doc).revision());
             notebook(cloud, target, book).orElseThrow().send(new CloudProbe.Lease(target));
-            System.out.println("PASS peer sent one scrolling notebook with four anchored images and one arrow");
+            System.out.println(send ? "PASS peer sent one scrolling notebook with four anchored images and one arrow"
+                    : "PASS peer removed only the blank paragraph under the flowchart and pen arrow");
         } else {
-            check(doc.equals(onlyNewNotebook(cloud, INLINE_LIBRARY, 1)), "Guide was replaced");
             var saved = cloud.download(doc, cloud.metadata(doc).revision());
             check(saved.memberNames().equals(original.memberNames()), "Changed file list");
             for (var name : original.memberNames())
                 if (!name.equals(metadata)) check(saved.member(name).equals(original.member(name)), "Changed guide data");
             // Include the new guide and its folder in the next check for unrelated writes.
             rememberLibrary(cloud, JsonValues.MAPPER.readTree(HELD_LIBRARY.toFile()).path("folder").textValue(), HELD_LIBRARY);
-            System.out.println("PASS one incoming guide with unchanged text, image placements and ink and no echo");
+            System.out.println(edited ? "PASS peer confirmed the accepted edit and original ink without an upload"
+                    : "PASS one incoming guide with unchanged text, image placements and ink and no echo");
         }
     }
 
@@ -592,8 +597,8 @@ public final class DesktopWorkerProbe {
             shiftPictures(peer, original, false);
             return;
         }
-        if (args.length == 1 && Set.of("inline-send", "inline-received").contains(args[0])) {
-            inlineGuide(original, args[0].equals("inline-send"));
+        if (args.length == 1 && Set.of("inline-send", "inline-received", "inline-detach", "inline-accepted").contains(args[0])) {
+            inlineGuide(original, args[0]);
             return;
         }
         if (args.length == 1 && Set.of("trail-sent", "trail-received").contains(args[0])) {

@@ -300,6 +300,11 @@ def exercise():
                 with server():
                     receive_guide()
                 worker('inline-received')
+                if Path('/desktop-fixture/inline-detached.rmdoc').is_file():
+                    worker('inline-detach')
+                    with server():
+                        desktop(role='member', inline='detached')
+                    worker('inline-accepted')
             with server():
                 desktop(role='member', automatic='diagrams-resolve')
                 request_one_note()
@@ -700,6 +705,9 @@ def main():
                 if (args.desktop_fixture / 'inline.rmdoc').is_file():
                     samples.append('inline.rmdoc')
                     captures.extend(['inline-text.png', 'inline-panels.png'])
+                    if (args.desktop_fixture / 'inline-detached.rmdoc').is_file():
+                        samples.append('inline-detached.rmdoc')
+                        captures.append('inline-review.png')
             if args.instance_restore:
                 samples.extend(['original.rm', 'pen-added.rm', 'pen-moved.rm', 'pen-erased.rm'])
             for name in samples:

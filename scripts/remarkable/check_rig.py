@@ -78,6 +78,7 @@ def main():
     parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a manual selection from a previous trusted server ZIP')
     parser.add_argument('--evidence', type=Path, help='Include the application and its Desktop UI with synthetic evidence')
     parser.add_argument('--inline-fixture', type=Path, help='Include the disposable one-page sample from check_figures')
+    parser.add_argument('--inline-edit', type=Path, help='Test a lost picture attachment on the disposable sample')
     parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     args = parser.parse_args()
     check_desktop(parser, args)
@@ -86,6 +87,11 @@ def main():
         if (not args.evidence or sample.name != 'inline.rmdoc' or not sample.is_file()
                 or sample.is_symlink() or sample.stat().st_size > 5_000_000):
             parser.error('--inline-fixture needs the generated inline.rmdoc and --evidence')
+    if args.inline_edit:
+        sample = args.inline_edit
+        if (not args.inline_fixture or sample != args.inline_fixture.with_name('inline-detached.rmdoc')
+                or not sample.is_file() or sample.is_symlink() or sample.stat().st_size > 5_000_000):
+            parser.error('--inline-edit needs the matching synthetic edit from check_figures')
     if args.upgrade_from:
         from cloud_rig import distribution_digest, verify_upgrade
         verify_upgrade(args.upgrade_from.resolve(), distribution_digest(args.distribution.resolve()))
@@ -120,6 +126,8 @@ def main():
             subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images, *sample], env=env, check=True)
             if args.inline_fixture:
                 shutil.copyfile(args.inline_fixture, Path(home) / 'desktop' / 'inline.rmdoc')
+                if args.inline_edit:
+                    shutil.copyfile(args.inline_edit, Path(home) / 'desktop' / 'inline-detached.rmdoc')
             if args.postgres:
                 subprocess.run([*probe, '--rmfakecloud', root / 'rmfakecloud-x64', *images,
                                 '--postgres', args.postgres], env=env, check=True)

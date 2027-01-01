@@ -411,7 +411,8 @@ def check_inline_anchors(classes, inline, scratch):
     shorter = scratch / 'shorter.md'
     shorter.write_bytes(source.read_bytes().replace(b'2. Route\n\n', b'2. Route\n'))
     for case, expected in [('detached', 2), ('adjacent', 0), ('retargeted', 2)]:
-        changed = scratch / f'{case}.rmdoc'
+        # Only the disposable peer needs the detached version. It is excluded from the device kit.
+        changed = inline.with_name('inline-detached.rmdoc') if case == 'detached' else scratch / f'{case}.rmdoc'
         retarget = case == 'retargeted'
         observation(inline, changed, retarget=retarget, adjacent=case == 'adjacent')
         output = StringIO()
