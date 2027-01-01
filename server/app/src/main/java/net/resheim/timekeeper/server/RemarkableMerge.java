@@ -58,6 +58,15 @@ final class RemarkableMerge {
                 if (!RemarkableImages.preservesReferences(note, copy, ours)) return review(Issue.LAYOUT);
                 var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote,
                         operation, copy.figures(), createdHere, panels);
+                // An enclosing fence can expose formerly hidden separators and hide a mapped table or
+                // diagram. Report the layout problem even if the paragraph alignment fails first.
+                if (result.issue == Issue.STRUCTURE && !copy.figures().isEmpty()) {
+                    var blocks = RemarkableDiagram.blocks(RemarkableSource.literalBody(note, ours));
+                    var remaining = new ArrayList<>(blocks.stream().map(RemarkableDiagram.Block::kind).toList());
+                    for (var figure : copy.figures())
+                        if (figure.kind() != RemarkableDiagram.Kind.ATTACHMENT && !remaining.remove(figure.kind()))
+                            return review(Issue.LAYOUT);
+                }
                 if (result.issue != Issue.NONE) return result;
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;

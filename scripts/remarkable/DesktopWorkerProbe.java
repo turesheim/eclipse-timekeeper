@@ -204,7 +204,7 @@ public final class DesktopWorkerProbe {
         String checked = original.replace("[ ] Point 07.1.", "[x] Point 07.1.");
         var text = RemarkableText.read(book);
         var map = text.bind(note, (sent ? original : checked).getBytes(UTF_8));
-        check(map.spans().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
+        check(map.paragraphs().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
                 == (sent ? 13 : 14), "Wrong number of native checkmarks");
         if (sent) WorkerProbe.peerEdit(peer, note, original, checked);
         else {

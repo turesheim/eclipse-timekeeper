@@ -275,7 +275,9 @@ class VaultRemarkableWorkerTest {
             } else {
                 var identity = new RemarkableSource.Identity(owner, target.local(), id);
                 var book = RemarkableNewNotebook.create(identity, UUID.randomUUID(), UUID.randomUUID(), parent, name,
-                        1000, source, formatted);
+                        1000, source);
+                // The tablet owns every paragraph here, including any explicit blank ones.
+                if (formatted) book = RemarkableTextEdit.typeset(identity, book, source, UUID.randomUUID());
                 notebook(base, target, book).orElseThrow().send(independent(target));
             }
             return id;

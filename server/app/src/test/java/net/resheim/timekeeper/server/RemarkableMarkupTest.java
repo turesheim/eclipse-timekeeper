@@ -60,6 +60,44 @@ class RemarkableMarkupTest {
         assertEquals("\nFirst\nsecond  \nthird\nNext\n\n\nRoom\n~~~text\none\n\ntwo\n~~~\nEnd\n", visible(book(body)));
     }
 
+    @Test void aNewTabletTaskDoesNotStealTheSeparatorFromTheFollowingHeading() throws Exception {
+        var original = "# Trip\n\n- [ ] First\n\n## Home\n\nLast";
+        var inserted = original.replace("First", "First\n- [ ] Take **rope**");
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        var prior = RemarkableText.read(notebook);
+        var baseline = prior.bind(note, source);
+        var peer = RemarkableText.read(edit(notebook, original, inserted));
+        var restored = peer.patch(note, source, baseline, prior).orElseThrow();
+        assertEquals(inserted, new String(restored, UTF_8));
+        assertArrayEquals(restored, peer.reviewedSource(note, source, baseline, prior));
+        assertTrue(peer.patch(note, restored, peer.bind(note, restored), peer).isEmpty());
+    }
+
+    @Test void addingMarkdownSeparatorsAfterTheFirstSyncNeedsNoNativeRewrite() throws Exception {
+        var original = "# Trip\nStart\nFinish";
+        var notebook = book(original);
+        var before = original.getBytes(UTF_8);
+        var copy = RemarkableCopy.prepare(note, before, notebook).open();
+        var spaced = original.replace("\n", "\n\n").getBytes(UTF_8);
+        var merge = RemarkableMerge.compare(note, copy, spaced, notebook, UUID.randomUUID(),
+                RemarkablePanels.EMPTY, List.of(), true);
+        assertEquals(RemarkableMerge.Issue.NONE, merge.issue());
+        assertNull(merge.cloudEdit());
+        assertNull(merge.localEdit());
+        assertTrue(merge.remember());
+        var next = RemarkableCopy.prepare(note, spaced, notebook).open();
+        assertTrue(next.baseline().removedSince(copy.baseline()).isEmpty());
+        assertTrue(copy.baseline().removedSince(next.baseline()).isEmpty());
+        var change = new String(spaced, UTF_8).replace("Start", "Begin");
+        var peer = edit(notebook, new String(spaced, UTF_8), change);
+        var result = RemarkableMerge.compare(note, next, spaced, peer, UUID.randomUUID(),
+                RemarkablePanels.EMPTY, List.of(), true);
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertArrayEquals(change.getBytes(UTF_8), result.localEdit());
+        assertNull(result.cloudEdit());
+    }
+
     @Test void firstImportUsesConventionalDelimitersWithoutChangingTheNativeWords() throws IOException {
         var input = "# Øya 🐦\n### Departure\n\n* Pack _food_\n  * Visit ==Bergen==\n"
                 + "* [ ] Read the **map**\n* [X] Ask Ada\n";

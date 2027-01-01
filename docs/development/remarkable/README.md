@@ -20,7 +20,11 @@ step. Do not include pairing codes, account details or personal notes.
    the italic word *Husk* and the bold word **tidevannet**.
    Check that the three boxes are open, checked and open in that order.
    The code sample under **Feltnotater** must stay literal.
-4. Turn the page. Expect the timetable on page 2, the route on page 3
+4. On a new notebook, look at the heading and first two sentences.
+   Each starts on the next line with no empty paragraph between them.
+   After a tablet edit, check that the blank lines are still present
+   in **Markdown source**.
+5. Turn the page. Expect the timetable on page 2, the route on page 3
    and the exchange between Turleder and Kaptein on page 4. Keep the
    typed table and diagram source in the note.
 

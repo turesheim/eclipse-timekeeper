@@ -40,7 +40,8 @@ def check(directory, notebook='figures.rmdoc', markdown='source.md', mapping='ma
         tree = rm.read_tree(BytesIO(archive.read(prefix + text['id'] + '.rm')))
         paragraphs = TextDocument.from_scene_item(tree.root_text).contents
         decoded = '\n'.join(map(str, paragraphs))
-        if (decoded != source.decode().replace('\r\n', '\n').removeprefix('# ')
+        # These fixtures have one empty Markdown row between blocks and none inside the fences.
+        if (decoded != source.decode().replace('\r\n', '\n').replace('\n\n', '\n').removeprefix('# ')
                 or paragraphs[0].style.value != ParagraphStyle.HEADING):
             raise ValueError('Native heading or literal diagram source changed')
         for page, figure in zip(pages, figures, strict=True):
@@ -81,7 +82,8 @@ def check_diagrams(classes, directory, scratch):
         text, *pictures = (prefix + page['id'] for page in pages)
         tree = rm.read_tree(BytesIO(clean.read(text + '.rm')))
         paragraphs = TextDocument.from_scene_item(tree.root_text).contents
-        if '\n'.join(map(str, paragraphs)) != body.decode().replace('\r\n', '\n').removeprefix('# '):
+        expected = body.decode().replace('\r\n', '\n').replace('\n\n', '\n').removeprefix('# ')
+        if '\n'.join(map(str, paragraphs)) != expected:
             raise ValueError('Diagram source or surrounding text changed')
         changed = {page + '.rm' for page in pictures[1::2]}
         if (set(clean.namelist()) != set(marked.namelist())
@@ -172,7 +174,11 @@ def check_trail(directory):
                 raise ValueError('Text refers to a future item on the scrolling page')
     paragraphs = TextDocument.from_scene_item(root).contents
     expected = []
-    for line in (directory / 'trail.md').read_text(encoding='utf-8').splitlines():
+    source = (directory / 'trail.md').read_text(encoding='utf-8').splitlines()
+    for index, line in enumerate(source):
+        # This sample spaces groups of four points inside each list. Keep those intentional blanks.
+        if not line and not (source[index - 1].startswith('- ') and source[index + 1].startswith('- ')):
+            continue
         for prefix in ('# ', '## ', '- [ ] ', '- [x] ', '- '):
             if line.startswith(prefix):
                 line = line.removeprefix(prefix)
@@ -208,10 +214,10 @@ def check_checklist(directory):
             paragraphs = TextDocument.from_scene_item(tree.root_text).contents
             if list(map(str, paragraphs)) != ['Fieldwork 🐦', 'Departure', f'Pack the {colour} bag',
                     'Ask Ada about weather', 'Compare field notes (https://example.org/guide)',
-                    'Check distances table.png', '', 'Route']:
+                    'Check distances table.png', 'Route']:
                 raise ValueError('Unexpected checklist text')
             if [line.style.value for line in paragraphs] != [Style.HEADING, Style.BOLD, first,
-                    Style.CHECKBOX_CHECKED, Style.BULLET, Style.CHECKBOX, Style.PLAIN, Style.PLAIN]:
+                    Style.CHECKBOX_CHECKED, Style.BULLET, Style.CHECKBOX, Style.PLAIN]:
                 raise ValueError('Missing or misplaced native paragraph styles')
             runs = {str(run): run.properties for line in paragraphs for run in line.contents}
             bold = ''.join(str(run) for run in paragraphs[2].contents if run.properties['font-weight'] == 'bold')
@@ -391,12 +397,12 @@ def check_mixed_page(archive, word):
         page = notebook.read(scene)
     tree = rm.read_tree(BytesIO(page))
     paragraphs = TextDocument.from_scene_item(tree.root_text).contents
-    if (list(map(str, paragraphs)) != ['Blåbær 🫐', '', f'{word} avsnitt.', 'Les [[Øya]] og tekst', '',
+    if (list(map(str, paragraphs)) != ['Blåbær 🫐', f'{word} avsnitt.', 'Les [[Øya]] og tekst',
                                       '```python', 'print("æøå")', '```']
             or paragraphs[0].style.value != ParagraphStyle.HEADING
-            or paragraphs[3].style.value != ParagraphStyle.CHECKBOX
+            or paragraphs[2].style.value != ParagraphStyle.CHECKBOX
             or not any(str(run) == 'tekst' and run.properties['font-weight'] == 'bold'
-                       for run in paragraphs[3].contents)):
+                       for run in paragraphs[2].contents)):
         raise ValueError('Missing native heading, checkbox or emphasis in the mixed notebook')
     stroke, = (item for item in tree.walk() if isinstance(item, Line))
     if [(point.x, point.y) for point in stroke.points] != POINTS:

@@ -203,7 +203,7 @@ final class RemarkableTextEdit {
         var previous = RemarkableText.read(original).bind(note, source);
         var blocks = RemarkableMarkup.project(RemarkableSource.literalBody(note, source));
         var patch = new RemarkableTextEdit();
-        require(blocks.size() == previous.spans().size());
+        require(blocks.size() == previous.paragraphs().size());
         for (int i = 0; i < blocks.size(); i++) {
             var block = blocks.get(i);
             var anchor = previous.spans().get(i).anchor();
