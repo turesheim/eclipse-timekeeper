@@ -404,6 +404,34 @@ def check_mixed_page(archive, word):
     check_images(page)
 
 
+def check_inline_anchors(classes, inline, scratch):
+    from inline_fixture import observation
+
+    source = inline.with_suffix('.md')
+    shorter = scratch / 'shorter.md'
+    shorter.write_bytes(source.read_bytes().replace(b'2. Route\n\n', b'2. Route\n'))
+    for case, expected in [('detached', 2), ('adjacent', 0), ('retargeted', 2)]:
+        changed = scratch / f'{case}.rmdoc'
+        retarget = case == 'retargeted'
+        observation(inline, changed, retarget=retarget, adjacent=case == 'adjacent')
+        output = StringIO()
+        with redirect_stdout(output):
+            status = compare(classes, [inline, changed], source, source if retarget else shorter)
+        report = output.getvalue()
+        panels = [line for line in report.splitlines() if line.startswith('Compared panel ')]
+        if (status != expected or len(panels) != 4 or 'Pages with changed previews 0.' not in report
+                or 'Geometry unchanged. PNG files unchanged. Stroke records unchanged.' not in report
+                or 'Final Markdown matched byte for byte.' not in report or 'Fjord' in report or str(changed) in report):
+            raise ValueError(f'Incorrect inline comparison for {case}')
+        for number, line in enumerate(panels, 1):
+            route = number == 2
+            if (not line.startswith(f'Compared panel {number} on page 1. Pictures 1. Strokes {int(route)}.')
+                    or ('Text attachment changed.' in line) != (route and retarget)
+                    or ('Removed paragraph targets 1.' in line) != (route and case == 'detached')):
+                raise ValueError(f'Incorrect inline association for {case}')
+    print('PASS distinguished a lost route anchor, an adjacent blank line and a retargeted picture with identical crops')
+
+
 def check_mixed(classes, scratch, images, output):
     # Give each set its own document and page. Never reuse the persistent rig's notebook identity.
     import inline_fixture
@@ -423,6 +451,7 @@ def check_mixed(classes, scratch, images, output):
     print('PASS mixed notebook, native heading, checkbox, emphasis, two prose edits, ink and placed images')
     inline = inline_fixture.build(directory, output.parent)
     check_mixed_edits(classes, inline)
+    check_inline_anchors(classes, inline, directory)
     print('PASS one scrolling text page, four separate anchored pictures, one pen mark and two held text proposals')
 
 
