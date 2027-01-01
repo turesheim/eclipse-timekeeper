@@ -34,7 +34,7 @@ final class RemarkableReviews {
 
     record Snapshot(Identity note, Binding binding, String validator, String name, String reason, byte[] local, boolean changed,
             String revision, Location location, RemarkableCopy base, RemarkableCopy variant, Device device,
-            boolean createdHere, Optional<List<Dependency>> currentImages) {
+            boolean createdHere, boolean trackedImagesCurrent) {
         @Override public String toString() { return "Snapshot[]"; }
     }
 
@@ -98,7 +98,7 @@ final class RemarkableReviews {
                 RemarkableCopy.load(store, uuid(work.get("base")), note),
                 RemarkableCopy.load(store, uuid(work.get("variant")), note),
                 new RemarkableConnections(store, key).workerDevice(), work.path("createdHere").asBoolean(),
-                RemarkableImages.current(store, current.scope, id, images) ? Optional.of(images) : Optional.empty());
+                RemarkableImages.current(store, current.scope, id, images));
     }
 
     void check(Snapshot snapshot) {
@@ -149,27 +149,21 @@ final class RemarkableReviews {
                     .put("online", library != null));
             var review = new RemarkableReview(snapshot.note, base, retained, snapshot.local, remote, validator,
                     library != null, attachment, snapshot.createdHere,
-                    snapshot.currentImages.isPresent() && (!"LAYOUT".equals(snapshot.reason)
-                            || snapshot.createdHere && unchangedGraphics(snapshot, base, retained, remote)));
+                    snapshot.trackedImagesCurrent && (!"LAYOUT".equals(snapshot.reason) || intactFigureScenes(base, remote)));
             return new View(snapshot, review, library, revision);
         } catch (IOException corrupt) {
             throw new ApiFailure(409, "REMARKABLE_UNSUPPORTED");
         }
     }
 
-    /** A local edit can invalidate a drawing even though the tablet still holds the exact annotated baseline.
-     * Keep that source available for a text decision. Never use a preview to infer native equality. */
-    private static boolean unchangedGraphics(Snapshot snapshot, RemarkableCopy.Contents base,
-            RemarkableCopy.Contents retained, RemarkableNotebook remote) throws IOException {
-        var pages = remote.pages();
-        if (base.figures().isEmpty() || pages.size() != base.figures().size() + 1
-                || pages.getFirst().strokeRecords() != 0 || !pages.getFirst().placements().isEmpty()) return false;
-        if (!RemarkableMerge.sameMembers(base.notebook(), remote)
-                || !RemarkableMerge.sameMembers(retained.notebook(), remote)) return false;
-        var drawn = base.figures().stream().anyMatch(figure -> figure.sourceAsset() == null && pages.stream()
-                .anyMatch(page -> page.id().equals(figure.page()) && page.strokeRecords() > 0));
-        return drawn && RemarkableImages.sameFiles(snapshot.currentImages.orElseThrow(),
-                RemarkableImages.dependencies(snapshot.note, base.typed(base.source()), base.figures()));
+    /** A text choice cannot resolve changed native records on a mapped graphic page. */
+    private static boolean intactFigureScenes(RemarkableCopy.Contents base, RemarkableNotebook remote) throws IOException {
+        for (var figure : base.figures()) {
+            String member = remote.document() + "/" + figure.page() + ".rm";
+            if (!remote.memberNames().contains(member) || !base.notebook().member(member).equals(remote.member(member)))
+                return false;
+        }
+        return true;
     }
 
     /** Apply a previously confirmed observation. Recheck the local note and scope in the same transaction. */
@@ -190,8 +184,17 @@ final class RemarkableReviews {
             vault.put(target, null, true, decision.separate());
             current.scope.exclude(snapshot.note.entry());
             response.put("copyName", target.name());
+        } else if (decision.stopped()) {
+            if (decision.target() != null) vault.put(path(entry), vault.tag(entry), false, decision.target());
+            retire(state, "previousVariant", snapshot.note);
+            var id = UUID.randomUUID();
+            decision.next().put(store, limits, id, snapshot.note);
+            state.put("previousVariant", id.toString());
+            current.scope.exclude(snapshot.note.entry());
+            response.put("stopped", true);
         } else {
             if (!decision.next().matches(snapshot.note, view.revision, null)) throw stale();
+            decision.previews().retain(store);
             if (decision.target() != null) entry = vault.put(path(entry), vault.tag(entry), false, decision.target());
             retire(state, "previousBase", snapshot.note);
             state.set("previousBase", state.remove("base"));

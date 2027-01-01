@@ -83,6 +83,59 @@ class RemarkableMarkupTest {
         assertEquals(book.original(), book(SOURCE).original());
     }
 
+    @Test void pastedEscapedColonHasTheSameNativeFormattingAndKeepsItsOriginalMarkdown() throws Exception {
+        String original = HEADER + "# Avtale\r\n- **Fri telefon\\:** Antatt dekket av arbeidsgiver.";
+        String unescaped = original.replace("\\:", ":");
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        var prior = RemarkableText.read(notebook);
+        var baseline = prior.bind(note, source);
+        assertEquals("Avtale\nFri telefon: Antatt dekket av arbeidsgiver.", visible(notebook));
+        assertEquals(notebook.original(), book(unescaped).original());
+        assertTrue(prior.patch(note, source, baseline, prior).isEmpty());
+        assertTrue(RemarkableTextEdit.propose(notebook, note, source, baseline, unescaped.getBytes(UTF_8),
+                UUID.randomUUID()).isEmpty());
+
+        String updated = original.replace("Fri telefon", "Fri mobil");
+        var tablet = edit(notebook, original, updated);
+        assertArrayEquals(updated.getBytes(UTF_8),
+                RemarkableText.read(tablet).patch(note, source, baseline, prior).orElseThrow());
+        assertArrayEquals(source, RemarkableCopy.prepare(note, source, notebook).open().source());
+    }
+
+    @Test void anOlderLiteralEmphasisSpanDoesNotPreventAnUnrelatedEditOrReadback() throws Exception {
+        String source = "# Avtale\n- **Fri telefon\\:** Antatt dekket.\nArbeidsgiver";
+        // An earlier writer left the inline span literal but used a native heading and bullet.
+        var literalSpan = "- \\*\\*Fri telefon\\\\\\:\\*\\* Antatt dekket.";
+        var oldBook = book(source.replace("- **Fri telefon\\:** Antatt dekket.", literalSpan));
+        var prior = RemarkableText.read(oldBook);
+        var bytes = source.getBytes(UTF_8);
+        var baseline = prior.bind(note, bytes);
+        assertTrue(visible(oldBook).contains("**Fri telefon\\:**"));
+        String edited = source.replace("Arbeidsgiver", "Bedriften");
+        var changed = edit(oldBook, source, edited);
+        assertTrue(visible(changed).contains("**Fri telefon\\:**"));
+        assertArrayEquals(edited.getBytes(UTF_8),
+                RemarkableText.read(changed).patch(note, bytes, baseline, prior).orElseThrow());
+    }
+
+    @Test void reviewCanRecoverNativeFormatChangesAroundAnEscapedColon() throws Exception {
+        String original = HEADER + "# Avtale\r\n- **Fri telefon\\:** Antatt dekket.";
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        var prior = RemarkableText.read(notebook);
+        var baseline = prior.bind(note, source);
+        String revised = original.replace("**Fri telefon\\:**", "*Fri telefon:*");
+        var tablet = RemarkableTextEdit.reviewed(notebook, note, source, baseline, revised.getBytes(UTF_8),
+                UUID.randomUUID(), List.of(), true).orElseThrow();
+        var cloud = RemarkableText.read(tablet);
+        assertArrayEquals(revised.getBytes(UTF_8), cloud.reviewedSource(note, source, baseline, prior));
+        var base = RemarkableCopy.prepare(note, source, notebook).open();
+        var incoming = RemarkableReview.rebase(note, base, source, tablet);
+        assertNotNull(incoming);
+        assertArrayEquals(revised.getBytes(UTF_8), incoming.copy().source());
+    }
+
     @Test void tabletCheckmarksCanMergeWithAnIndependentLocalEditWithoutChangingAnchors() throws Exception {
         var book = book(SOURCE);
         var done = SOURCE.replace("* [ ] Pack", "* [x] Pack").replace("* [X] Visit", "* [ ] Visit");

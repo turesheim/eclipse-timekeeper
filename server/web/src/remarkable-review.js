@@ -49,6 +49,7 @@ export async function renderRemarkableReview(view, entryId) {
   const refresh = button(message('reload_comparison'), () => void view.run(() => load()));
   const form = node('form');
   const choices = node('fieldset');
+  const stopHelp = node('p', message('local_resolution_help'), 'alert alert-warning');
   const submit = node('button', message('resolve'), 'btn btn-primary');
   submit.type = 'submit';
   const draftBox = node('div', undefined, 'mb-3');
@@ -61,9 +62,11 @@ export async function renderRemarkableReview(view, entryId) {
   const restart = button(message('restart_diff'), () => {
     if (!window.confirm(t('ui.discard_unsaved_account_changes'))) return;
     manual = false;
-    for (const hunk of plan.hunks) hunk.choice = current.data.reason === 'LAYOUT' ? null : hunk.suggested;
+    const keepFigures = current.data.reason === 'LAYOUT' && current.data.canUseCloud;
+    for (const hunk of plan.hunks) hunk.choice = keepFigures ? null : hunk.suggested;
     changed = false;
     draft.value = mergedText(plan);
+    rejected = false;
     controls();
     comparison.diff.querySelector('button')?.focus();
   }, 'btn btn-outline-secondary btn-sm');
@@ -73,7 +76,7 @@ export async function renderRemarkableReview(view, entryId) {
   refresh.hidden = true;
   card.append(back, feedback, content, form, refresh);
   let current, busy = false, changed = false, choice = '', done = false;
-  let plan, comparison, manual = false;
+  let plan, comparison, manual = false, rejected = false;
   const valid = () => view.valid() && card.isConnected;
 
   function notice(text, error = false) {
@@ -82,6 +85,11 @@ export async function renderRemarkableReview(view, entryId) {
     feedback.textContent = text;
     feedback.hidden = !text;
     if (text) feedback.focus();
+  }
+
+  function savesLocally() {
+    if (!choice || choice === 'BOTH' || !current) return false;
+    return rejected || (choice === 'LOCAL' ? !current.data.canUseLocal : !current.data.canUseCloud);
   }
 
   function controls() {
@@ -96,15 +104,20 @@ export async function renderRemarkableReview(view, entryId) {
     comparison?.update(manual, busy || !online);
     const incomplete = !manual && plan?.hunks.some(hunk => !hunk.choice);
     submit.disabled = busy || !choice || !online || (choice === 'MERGE' && incomplete);
-    submit.textContent = message(choice === 'BOTH' ? 'save_separate' : 'resolve');
+    const localOnly = savesLocally();
+    submit.textContent = message(choice === 'BOTH' ? 'save_separate' : localOnly ? 'resolve_locally' : 'resolve');
+    stopHelp.hidden = !localOnly;
+    if (localOnly) submit.setAttribute('aria-describedby', stopHelp.id);
+    else submit.removeAttribute('aria-describedby');
     if (changed && !done) view.dirty.add(form);
     else view.clean(form);
   }
 
-  const canMerge = data => data.canUseCloud && data.local != null;
+  const canMerge = data => data.cloud != null && data.local != null;
 
   function pick(hunk, value) {
     if (!valid() || busy || manual || !current?.data.online || !view.canWrite || !canMerge(current.data)) return;
+    rejected = false;
     hunk.choice = value;
     draft.value = mergedText(plan);
     changed = true;
@@ -116,8 +129,9 @@ export async function renderRemarkableReview(view, entryId) {
   function decisions(data) {
     choices.replaceChildren(node('legend', message('choose_version'), 'h5'));
     choice = '';
+    rejected = false;
     for (const [value, key] of Object.entries(options)) {
-      const available = value === 'LOCAL' ? data.canUseLocal : value === 'CLOUD' ? data.canUseCloud
+      const available = value === 'LOCAL' ? data.local != null : value === 'CLOUD' ? data.cloud != null && data.local != null
         : value === 'MERGE' ? canMerge(data) : data.online;
       const row = node('label', undefined, 'form-check mb-2');
       const radio = node('input', undefined, 'form-check-input');
@@ -127,13 +141,17 @@ export async function renderRemarkableReview(view, entryId) {
       radio.disabled = !available;
       radio.addEventListener('change', () => {
         choice = value;
+        rejected = false;
         controls();
         if (value === 'MERGE') draft.focus();
       });
-      row.append(radio, node('span', message(key), 'form-check-label'));
+      const labelKey = value === 'LOCAL' && data.canUseLocal ? 'use_local_both'
+        : value === 'CLOUD' && data.canUseCloud ? 'use_cloud_both' : key;
+      row.append(radio, node('span', message(labelKey), 'form-check-label'));
       choices.append(row);
     }
-    choices.append(node('p', message('both_help'), 'hint'));
+    stopHelp.id = 'remarkable-local-resolution-help';
+    choices.append(node('p', message('both_help'), 'hint'), stopHelp);
     if (!changed) draft.value = plan ? mergedText(plan) : data.local ?? '';
     form.hidden = false;
   }
@@ -142,7 +160,7 @@ export async function renderRemarkableReview(view, entryId) {
     current = result;
     const data = result.data;
     card.querySelector('h2').textContent = message('compare_named', {name:data.name});
-    const keepFigures = data.reason === 'LAYOUT' && canMerge(data);
+    const keepFigures = data.reason === 'LAYOUT' && data.canUseCloud;
     const intro = message(keepFigures ? 'review_keep_graphics' : data.reason === 'LAYOUT' ? 'review_layout' :
       data.reason === 'OVERLAP' ? 'review_overlap' : 'review_structure');
     const columns = node('div', undefined, 'remarkable-sources');
@@ -151,10 +169,10 @@ export async function renderRemarkableReview(view, entryId) {
     if (!pageOnly) {
       // Reloading a different comparison never replays a choice or overwrites the previous draft.
       manual = changed;
-      plan = data.reason === 'LAYOUT' && !keepFigures ? null : mergePlan(data);
+      plan = mergePlan(data);
       // A one-sided local change can be the very edit that invalidated the annotated drawing.
       if (keepFigures && plan) for (const hunk of plan.hunks) hunk.choice = null;
-      comparison = plan?.hunks.length ? reviewDiff(plan, view.canWrite && canMerge(data) ? pick : null) : null;
+      comparison = plan?.hunks.length ? reviewDiff(plan, view.canWrite && data.online && canMerge(data) ? pick : null) : null;
     }
     if (comparison) {
       const complete = node('details', undefined, 'my-3');
@@ -295,6 +313,7 @@ export async function renderRemarkableReview(view, entryId) {
     if (!valid() || busy || !current || !choice || !view.canWrite || submit.disabled) return;
     if (changed && choice !== 'MERGE' && !window.confirm(t('ui.discard_unsaved_account_changes'))) return;
     const body = {choice};
+    if (savesLocally()) body.localOnly = true;
     if (choice === 'MERGE') body.text = draft.value;
     busy = true;
     controls();
@@ -307,7 +326,8 @@ export async function renderRemarkableReview(view, entryId) {
       draft.value = '';
       form.hidden = true;
       content.replaceChildren();
-      notice(result.data.copyName ? message('saved_separate',{name:result.data.copyName}) : message('resolved'));
+      notice(result.data.copyName ? message('saved_separate',{name:result.data.copyName})
+        : message(result.data.stopped ? 'resolved_locally' : 'resolved'));
     } catch (error) {
       if (!valid()) return;
       if (error.status === 401) throw error;
@@ -315,6 +335,7 @@ export async function renderRemarkableReview(view, entryId) {
       const key = [413,507].includes(error.status) ? 'review_quota'
         : error.status !== 422 ? 'decision_error'
         : current?.data.reason === 'LAYOUT' ? 'graphics_merge_rejected' : 'merge_rejected';
+      if (error.status === 422 && error.code === 'REMARKABLE_UNSAFE' && choice !== 'BOTH') rejected = true;
       notice(message(key), true);
     } finally {
       if (valid()) { busy = false; controls(); }
@@ -322,7 +343,7 @@ export async function renderRemarkableReview(view, entryId) {
   }
 
   draft.addEventListener('input', () => {
-    if (manual) return;
+    rejected = false;
     manual = changed = true;
     controls();
   });

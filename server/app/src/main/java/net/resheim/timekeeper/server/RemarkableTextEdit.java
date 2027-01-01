@@ -34,6 +34,7 @@ final class RemarkableTextEdit {
 
     static final int MAX_SOURCE_BYTES = 4 * 1024 * 1024;
     private final List<Edit> edits = new ArrayList<>();
+    private final HashSet<Item> retiredSwitches = new HashSet<>();
     private final Map<Anchor, Integer> styles = new LinkedHashMap<>();
     private SwitchInsertion switchInsertion;
     private int applied;
@@ -97,13 +98,16 @@ final class RemarkableTextEdit {
         try {
             require(operation != null);
             var originalBlocks = previous.forEdit(note, before, createdHere);
-            var updatedBlocks = originalBlocks.isEmpty() ? List.<RemarkableMarkup.Block>of() : RemarkableMarkup.project(body);
+            var reviewedMapping = reviewed ? RemarkableSource.reviewedParagraphs(before, after) : null;
+            var updatedBlocks = originalBlocks.isEmpty() ? List.<RemarkableMarkup.Block>of()
+                    : projectChanges(body, originalBlocks, at, added, reviewedMapping);
             var shown = updatedBlocks.isEmpty() ? after : updatedBlocks.stream().map(RemarkableMarkup.Block::text).toList();
             var anchors = new ArrayList<Anchor>();
             var patch = new RemarkableTextEdit();
             if (reviewed) {
                 if (after.size() == 1 && shown.getFirst().isEmpty()) throw new Conflict(note, "empty reviewed note");
-                patch.review(previous, before, after, originalBlocks, updatedBlocks, shown, changed, operation, anchors);
+                patch.review(previous, before, after, originalBlocks, updatedBlocks, shown, changed, operation, anchors,
+                        reviewedMapping);
             } else {
                 for (int i = 0; i < before.size(); i++) {
                     var prior = before.get(i);
@@ -130,13 +134,14 @@ final class RemarkableTextEdit {
                     var key = anchors.get(i);
                     var prior = priorById.get(key);
                     var block = updatedBlocks.get(i);
-                    if (prior != null && prior.original().equals(block.original())) continue;
+                    if (prior != null && prior.equals(block)) continue;
                     int old = prior == null ? RemarkableMarkup.PLAIN : prior.style();
                     if (old != block.style()) {
                         require(changed.equals(key.page()) && previous.style(key) == old);
                         patch.styles.put(key, block.style());
                     }
                     // Never silently strip or move an inline style. Edits within its existing run preserve the switches.
+                    if (reviewed) continue;
                     var formats = block.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
                     var saved = prior == null ? List.of()
                             : prior.spans().stream().map(RemarkableMarkup.Span::format).filter(f -> f != 0).toList();
@@ -153,11 +158,40 @@ final class RemarkableTextEdit {
             // Every surviving newline ID must still start the same paragraph, including repeated and empty lines.
             var reader = RemarkableText.read(result);
             require(reader.bind(note, revised).equals(target));
+            if (reviewed && !updatedBlocks.isEmpty()) {
+                for (int i = 0; i < updatedBlocks.size(); i++) {
+                    var block = updatedBlocks.get(i);
+                    var key = anchors.get(i);
+                    // Verify removal as well as addition. A literal source map alone accepts extra native styling.
+                    if (patch.retiredSwitches.isEmpty() || reviewedMapping[i] < 0
+                            || originalBlocks.get(reviewedMapping[i]).equals(block)) continue;
+                    require(reader.style(key) == block.style() && reader.formatsMatch(key, block.formats()));
+                }
+            }
             if (!reviewed && added < 0) require(reader.patch(note, original, baseline, previous).isPresent());
             return Optional.of(result);
         } catch (BufferUnderflowException | IllegalArgumentException | IOException failure) {
             throw new Conflict(note, "unsupported native text edit");
         }
+    }
+
+    /** Keep a legacy literal span on an untouched line, even when a nearby paragraph is changed. */
+    private static List<RemarkableMarkup.Block> projectChanges(String body, List<RemarkableMarkup.Block> before,
+            int at, int added, int[] reviewedMapping) {
+        var blocks = new ArrayList<>(RemarkableMarkup.project(body));
+        List<RemarkableMarkup.Block> legacy = null;
+        for (int i = 0; i < blocks.size(); i++) {
+            int old = reviewedMapping != null ? reviewedMapping[i]
+                    : added > 0 && i >= at ? (i < at + added ? -1 : i - added)
+                    : added < 0 && i >= at ? i - added : i;
+            if (old < 0) continue;
+            var prior = before.get(old);
+            var next = blocks.get(i);
+            if (!prior.original().equals(next.original()) || prior.equals(next)) continue;
+            if (legacy == null) legacy = RemarkableMarkup.legacy(body);
+            if (prior.equals(legacy.get(i))) blocks.set(i, prior);
+        }
+        return blocks;
     }
 
     /** Only for an exact, original single-run export. Keep every LF and its stable native paragraph identity. */
@@ -237,21 +271,25 @@ final class RemarkableTextEdit {
 
     private void review(RemarkableText previous, List<Line> before, List<String> after,
             List<RemarkableMarkup.Block> original, List<RemarkableMarkup.Block> updated, List<String> shown,
-            UUID page, UUID operation, List<Anchor> anchors) throws IOException {
-        int[] source = RemarkableSource.reviewedParagraphs(before, after);
+            UUID page, UUID operation, List<Anchor> anchors, int[] source) throws IOException {
         int next = 0;
         for (int i = 0; i < before.size(); i++) {
             var line = before.get(i);
             String visible = original.isEmpty() ? line.text() : original.get(i).text();
             if (next == source.length || source[next] != i) {
-                require(!previous.hasInlineStyle(line.anchor()));
+                retiredSwitches.addAll(previous.switchItems(line.anchor()));
                 remove(visible);
                 continue;
             }
             anchors.add(line.anchor());
-            if (!updated.isEmpty() && !line.text().equals(after.get(next)))
-                editLine(previous, line.anchor(), original.get(i), updated.get(next));
-            else line(visible, shown.get(next));
+            if (!updated.isEmpty() && !original.get(i).equals(updated.get(next))) {
+                var block = updated.get(next);
+                if (previous.formatsMatch(line.anchor(), block.formats())) line(visible, block.text());
+                else {
+                    retiredSwitches.addAll(previous.switchItems(line.anchor()));
+                    replaceFormattedLine(visible, block);
+                }
+            } else line(visible, shown.get(next));
             int start = ++next;
             while (next < source.length && source[next] < 0) next++;
             if (next > start) insert(shown, updated, start, next - start, false, page, operation, anchors);
@@ -301,19 +339,26 @@ final class RemarkableTextEdit {
 
     /** Keep the existing glyph IDs when a save only adds emphasis. No prior switches may be present. */
     private void formattedLine(String old, RemarkableMarkup.Block block) {
-        line(old, old);
-        int count = old.codePointCount(0, old.length());
         if (!old.equals(block.text())) {
-            add(new Edit(length - count, length, block.text(), block.formats()));
-            delta += block.text().codePointCount(0, block.text().length()) - count;
+            replaceFormattedLine(old, block);
             return;
         }
+        line(old, old);
+        int count = old.codePointCount(0, old.length());
         int from = 0, position = length - count;
         for (var mark : block.formats()) {
             position += old.codePointCount(from, mark.offset());
             add(new Edit(position, position, "", List.of(new RemarkableMarkup.Format(0, mark.code()))));
             from = mark.offset();
         }
+    }
+
+    private void replaceFormattedLine(String old, RemarkableMarkup.Block block) {
+        line(old, old);
+        int count = old.codePointCount(0, old.length());
+        if (count != 0 || !block.text().isEmpty() || !block.formats().isEmpty())
+            add(new Edit(length - count, length, block.text(), block.formats()));
+        delta += block.text().codePointCount(0, block.text().length()) - count;
     }
 
     private void insert(List<String> shown, List<RemarkableMarkup.Block> blocks, int at, int count, boolean fillLast,
@@ -416,9 +461,12 @@ final class RemarkableTextEdit {
         int n = count(input), remaining = 1_048_576;
         require(n <= 65_536);
         var records = new LinkedHashMap<Run<String>, byte[]>();
+        var tombstones = new HashSet<Item>();
         for (int i = 0; i < n; i++) {
             var raw = nested(input, 0x0c);
-            var run = RemarkableText.readRun(raw.duplicate().order(LITTLE_ENDIAN), remaining);
+            var parsed = RemarkableText.parseRun(raw.duplicate().order(LITTLE_ENDIAN), remaining);
+            var run = parsed.run();
+            if (parsed.deleted()) tombstones.add(run.first);
             remaining -= Math.toIntExact(run.last.counter() - run.first.counter() + 1);
             records.put(run, bytes(raw));
         }
@@ -428,7 +476,12 @@ final class RemarkableTextEdit {
         var runs = order(new ArrayList<>(records.keySet()));
         for (int index = 0; index < runs.size(); index++) {
             var run = runs.get(index);
-            var parts = split(run, offset);
+            if (retiredSwitches.contains(run.first)) {
+                require(run.value.isEmpty() && run.first.equals(run.last));
+                changed.put(run, new Bytes().block(0x0c, new Piece(run.first, "", 1).encoded(run.left, run.right)));
+                continue;
+            }
+            var parts = split(run, offset, tombstones.contains(run.first));
             if (!parts.isEmpty()) {
                 Item before = index == 0 ? END : runs.get(index - 1).last;
                 Item after = index == runs.size() - 1 ? END : runs.get(index + 1).first;
@@ -498,10 +551,11 @@ final class RemarkableTextEdit {
         return output;
     }
 
-    private List<Piece> split(Run<String> run, int offset) throws IOException {
+    private List<Piece> split(Run<String> run, int offset, boolean deleted) throws IOException {
         if (applied == edits.size()) return List.of();
         if (run.value.isEmpty()) {
-            require(edits.get(applied).start >= offset); // Do not span formatting or deletion records.
+            // A reviewed style replacement can span prior tombstones. Their IDs remain in order.
+            if (!deleted || retiredSwitches.isEmpty()) require(edits.get(applied).start >= offset);
             return List.of();
         }
         int size = run.value.codePointCount(0, run.value.length()), end = offset + size;

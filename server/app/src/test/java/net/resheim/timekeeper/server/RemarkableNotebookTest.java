@@ -147,8 +147,11 @@ class RemarkableNotebookTest {
         for (var member : original.memberNames()) files.put(member, RemarkableReview.bytes(original.member(member)));
         var scene = new ByteArrayOutputStream();
         scene.writeBytes(files.get(name));
-        // The longer left ID adds one byte to this independently generated stroke.
-        scene.writeBytes(HexFormat.of().parseHex("63" + STROKE.substring(2).replaceFirst("3f0000", "3f01d904")));
+        var placed = original.pages().stream().filter(p -> page.equals(p.id())).findFirst().orElseThrow();
+        // On a picture page the stroke follows the placement. On a text page it is the first layer item.
+        String stroke = placed.placements().isEmpty() ? STROKE
+                : "63" + STROKE.substring(2).replaceFirst("3f0000", "3f01d904");
+        scene.writeBytes(HexFormat.of().parseHex(stroke));
         files.put(name, scene.toByteArray());
         return RemarkableNotebook.assemble(files);
     }
