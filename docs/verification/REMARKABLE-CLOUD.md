@@ -1,4 +1,4 @@
-# reMarkable cloud verification on 21–31 December 2026
+# reMarkable cloud verification from 21 December 2026 to 1 January 2027
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -12,6 +12,7 @@ verified for production use.
 | [Paper Pro exports](#native-records-on-24-december-2026) and [offline edits](#offline-mixed-edits-on-24-december-2026) | The reader and writer preserved the observed picture and ink records. | Live delivery and reflow after synchronization. |
 | [Scrolling text](#long-scrolling-text-on-30-december-2026) and [mixed sample](#mixed-device-sample-on-30-december-2026) | A tester reopened the edited samples on a Paper Pro. | Duplicate figures and their annotation positions across devices. |
 | [Private Linux rig](#native-linux-rig-and-duplicate-figures-on-3031-december-2026), [recovery](#desktop-merge-and-recovery-on-31-december-2026) and [linked pictures](#linked-pictures-on-31-december-2026) | Packaged clients, a second writer and disposable cloud state exercised synchronization and recovery. | Offline reconnection through the official service. |
+| [Version choices](#version-choices-on-1-january-2027) | A second client read back both whole-version choices and a subsequent merge. | Physical rendering and delivery to an offline tablet. |
 | [Provider attempt](#provider-attempt) | The test account without a linked tablet could not pair. | Linked account setup, token reuse, revocation, concurrency and subscription requirements. |
 
 ## Isolated service
@@ -747,6 +748,33 @@ peer saw exactly two root updates. The original page IDs, placements,
 scenes, other PNG and unrelated library entries survived. Each run
 checked all 14 exports against its manifest. These tests used
 rmfakecloud v0.0.34 on the native Linux builder.
+
+## Version choices on 1 January 2027
+
+The earlier Desktop rehearsal stopped at **Route** because it still
+expected disabled text choices. With the updated [packaged application
+check](../development/REMARKABLE-RIG.md#exercise-the-packaged-application)
+at `ccd535ff`, Chromium 156.0.8078.4 ran over HTTPS on the Linux
+builder with Java 21 and disposable rmfakecloud v0.0.34 libraries.
+The H2 run included instance restore. The PostgreSQL 18.7 run included
+the replica interruption and restart check. Both verified all 32
+entries in the synthetic export manifest.
+
+In each run the owner resolved three successive conflicts on **Trip log**.
+The peer wrote the heading and paragraph separately in each round.
+Choosing Dagsverk added one publication. Choosing reMarkable added
+none. Combining the reMarkable heading and Dagsverk paragraph added
+one. Desktop read back the saved Markdown including `**Meet\:**` and
+used the previous result as the next common version. The peer saw
+**Meet:** without the backslash, the same tasks, page identities and
+two PNGs. No unrelated entry changed. A later trash and recovery cycle
+preserved all members except metadata.
+
+With a resized local image, Desktop offered an explicit stop for text
+decisions. A stale request to keep both failed after a second image edit.
+The subsequent native copy matched the download. After instance restore
+the moved and missing picture cases also showed the stop warning.
+These observations cover the private service only.
 
 ## Provider attempt
 
