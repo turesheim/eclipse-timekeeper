@@ -372,8 +372,9 @@ including strokes and placements.
    If either version changed during review, your draft remains available
    and you can compare again.
 
-To take a complete version, choose the Dagsverk or reMarkable text
-instead. Open an affected page to check moved or missing images.
+To use one complete version in both apps, choose **Use the Dagsverk
+version in both apps** or **Use the reMarkable version in both apps**,
+then select **Apply decision**. Open an affected page to check moved or missing images.
 Download the original notebooks if the previews are incomplete. A text
 merge cannot safely reposition ink or repair a changed picture.
 If the text decision cannot be synced safely, select the Dagsverk text,
@@ -386,7 +387,7 @@ notebook is unchanged, choose **Use reMarkable** for the table or
 diagram lines. Choose the surrounding text you want to keep, check
 **Merged text**, then select **Apply decision**. This keeps the drawing
 and its ink together and leaves sync on. To discard all local text
-edits, choose **Use the reMarkable text in this note**. If a draft
+edits, choose **Use the reMarkable version in both apps**. If a draft
 changes the annotated graphic, you can correct it and try again.
 You can keep other linked PNGs in the note as long as those files
 are still available and unchanged.
