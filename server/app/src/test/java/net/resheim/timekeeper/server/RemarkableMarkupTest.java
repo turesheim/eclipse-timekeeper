@@ -45,8 +45,14 @@ class RemarkableMarkupTest {
 
     @Test void firstImportNeverHidesTypedMarkersOrInventsASecondCheckbox() throws IOException {
         // The typed '#' in the prose is literal. Adding a heading prefix elsewhere cannot hide it on re-export.
-        var text = RemarkableText.read(book("# Heading\n\n\\# Display this\n\n- [ ] Pack"));
+        var initial = "# Heading\n\n\\# Display this";
+        var notebook = book(initial);
+        var text = RemarkableText.read(edit(notebook, initial, initial + "\n\n- [ ] Pack"));
         assertEquals("Heading\n\n# Display this\n\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
+        var previous = RemarkableText.read(notebook);
+        var raw = previous.importedSource(note).orElseThrow();
+        assertArrayEquals(text.importedSource(note).orElseThrow(),
+                text.patch(note, raw, previous.bind(note, raw), previous).orElseThrow());
         var literal = "- [x] Keep *this* spelling\n".getBytes(UTF_8);
         var original = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, literal);
         assertArrayEquals(literal, RemarkableText.read(original).importedSource(note).orElseThrow());
@@ -317,7 +323,8 @@ class RemarkableMarkupTest {
         var previous = RemarkableText.read(initial);
         var before = original.getBytes(UTF_8);
         var received = text.patch(note, before, previous.bind(note, before), previous).orElseThrow();
-        assertEquals(original + "\n- [ ] Pack the **blue** bag 🎒\n- [ ] Ask *Ada* about **weather**", new String(received, UTF_8));
+        assertEquals(original + "\n- [ ] Pack the **blue** bag 🎒\n- [ ] Ask *Ada* about **weather**",
+                new String(received, UTF_8));
         var source = revised.getBytes(UTF_8);
         var mapped = text.bind(note, source);
         var done = revised.replace("[ ] Ask", "[x] Ask");
@@ -331,10 +338,15 @@ class RemarkableMarkupTest {
         var original = "# Plans\n";
         var revised = original + "* [ ] Visit ==Ålesund== 🐦\n* [x] Take the **boat**\n";
         var book = book(original);
-        var last = RemarkableText.read(book).bind(note, original.getBytes(UTF_8)).spans().getLast().anchor();
+        var previous = RemarkableText.read(book);
+        var before = original.getBytes(UTF_8);
+        var baseline = previous.bind(note, before);
+        var last = baseline.spans().getLast().anchor();
         var updated = edit(book, original, revised);
         assertEquals("Plans\nVisit Ålesund 🐦\nTake the boat\n", visible(updated));
         var text = RemarkableText.read(updated);
+        assertEquals("# Plans\n- [ ] Visit **Ålesund** 🐦\n- [x] Take the **boat**\n",
+                new String(text.patch(note, before, baseline, previous).orElseThrow(), UTF_8));
         var mapped = text.bind(note, revised.getBytes(UTF_8));
         assertEquals(last, mapped.spans().get(1).anchor());
         assertEquals(RemarkableMarkup.OPEN, text.style(last));

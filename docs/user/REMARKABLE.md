@@ -214,6 +214,12 @@ when it can reproduce the same text and styles. An open checkbox becomes
 `- [ ]` and a checked one becomes `- [x]`. Checking it later on the tablet
 updates the linked task. Bold becomes `**bold**` and italic becomes `*italic*`.
 
+The same rules apply when you add a new paragraph on the tablet or
+fill an empty line in a synced note. For example, a new native checkbox
+labelled **Book train** arrives as `- [ ] Book train`. This also works
+when you pick the reMarkable version after a conflict. Existing lines
+keep their original Markdown spelling.
+
 If the formatting is ambiguous, Dagsverk imports the visible typed text
 and retains the original notebook. Keep the Markdown if you export a
 notebook separately. Dagsverk cannot infer whether bold originally used
