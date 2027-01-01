@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -46,6 +47,15 @@ final class RemarkableSource {
     // Persist this with the exact original source and archive in private account state.
     record Baseline(int version, Identity identity, String digest, List<Span> spans) {
         Baseline { spans = List.copyOf(spans); }
+
+        /** Two empty paragraphs may have identical Markdown but different graphics attached. */
+        Set<Anchor> removedSince(Baseline earlier) {
+            if (!identity.equals(earlier.identity)) throw new Conflict(identity, "unrelated source maps");
+            var removed = new HashSet<Anchor>();
+            for (var span : earlier.spans) removed.add(span.anchor());
+            for (var span : spans) removed.remove(span.anchor());
+            return removed;
+        }
     }
 
     static final class Conflict extends RuntimeException {

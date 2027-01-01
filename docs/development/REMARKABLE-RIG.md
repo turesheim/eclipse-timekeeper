@@ -281,6 +281,11 @@ separate paragraph IDs. They contain a table, a Mermaid flowchart,
 a PlantUML sequence and a PNG colour key. Only the flowchart carries
 ink. The reader checks their order, anchors and image bytes after
 reopening. Both offline text proposals must trigger layout review.
+The rig also deletes one of two adjacent blank paragraphs beneath
+the flowchart. Both deletions produce the same Markdown and previews.
+Only the loss of the paragraph holding the picture and arrow should
+trigger review. Moving the group to a different paragraph also needs
+review. These variants stay outside the import kit.
 This construction is confined to the kit. The vertical spacing is
 experimental and needs a tablet check after reflow.
 

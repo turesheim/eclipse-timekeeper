@@ -14,9 +14,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
+
+import net.resheim.timekeeper.server.RemarkablePreview.Panel;
+import net.resheim.timekeeper.server.RemarkableSource.Anchor;
 
 /** Read-only checks against the packaged codec. Do not print paths, identifiers, text or native data. */
 public final class ExportCheck {
@@ -122,8 +126,28 @@ public final class ExportCheck {
         }
     }
 
-    private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after, boolean inkOnly) throws IOException {
+    /** Panel numbers describe the current crops. Match groups by native identity within this page. */
+    private static boolean reportAttachments(int page, List<Panel> before, List<Panel> after, Set<Anchor> removed) {
+        boolean retained = true;
+        for (int index = 0; index < after.size(); index++) {
+            var panel = after.get(index);
+            var old = before.stream().filter(p -> p.group() == panel.group() && p.author().equals(panel.author()))
+                    .findFirst().orElse(null);
+            if (!panel.anchored() && (old == null || !old.anchored())) continue;
+            boolean same = old != null && panel.targets().equals(old.targets());
+            long lost = panel.targets().stream().distinct().filter(removed::contains).count();
+            System.out.printf("Compared panel %d on page %d. Pictures %d. Strokes %d. "
+                    + "Text attachment %s. Removed paragraph targets %d.%n",
+                    index + 1, page, panel.images(), panel.strokes(), lost > 0 ? "lost" : difference(same), lost);
+            retained &= same && lost == 0;
+        }
+        return retained;
+    }
+
+    private static boolean comparePages(RemarkableNotebook before, RemarkableNotebook after, boolean inkOnly,
+            Set<Anchor> removed) throws IOException {
         int changedScenes = 0, changedPanels = 0, panels = 0;
+        boolean retained = true;
         var ink = new Counts();
         var declarations = new Counts();
         var items = new Counts();
@@ -153,8 +177,11 @@ public final class ExportCheck {
             reportPictures(index + 1, oldPictures, newPictures, newScene.authors.entrySet().containsAll(oldScene.authors.entrySet()),
                     sameFiles, sameInk, sameDeletions);
             var original = RemarkablePreview.render(before, page);
+            var current = RemarkablePreview.render(after, page);
             panels += original.size();
-            if (!original.equals(RemarkablePreview.render(after, page))) changedPanels++;
+            if (!original.stream().map(Panel::png).toList().equals(current.stream().map(Panel::png).toList()))
+                changedPanels++;
+            if (!inkOnly) retained &= reportAttachments(index + 1, original, current, removed);
         }
         // Report changed metadata, manifests, new pages and even unreferenced archive members.
         remaining.removeIf(name -> before.memberNames().contains(name) && after.memberNames().contains(name)
@@ -171,7 +198,7 @@ public final class ExportCheck {
         images.report("linked PNG files");
         glyphs.report("glyph records");
         deletions.report("scene tombstone records");
-        return extra == 0 && changedPanels == 0 && changedScenes == 0 && remaining.isEmpty();
+        return retained && extra == 0 && changedPanels == 0 && changedScenes == 0 && remaining.isEmpty();
     }
 
     private static int visibleStrokes(RemarkableNotebook notebook) throws IOException {
@@ -191,7 +218,7 @@ public final class ExportCheck {
             require(before.document().equals(after.document()) && after.pages().size() >= before.pages().size());
             int current = visibleStrokes(after);
             System.out.printf("Step %d. Visible strokes before %d. After %d.%n", index, strokes, current);
-            stable &= comparePages(before, after, true);
+            stable &= comparePages(before, after, true, Set.of());
             strokes = current;
             before = after;
         }
@@ -236,7 +263,7 @@ public final class ExportCheck {
             System.out.printf("Step %d. Original anchors %d. Current anchors %d. Text %s. Repeat read unchanged.%n",
                     index, baseline.spans().size(), rebound.spans().size(), update.isPresent() ? "edited" : "unchanged");
             stage = "page order, native records and previews at step " + index;
-            stable &= comparePages(before, after, false);
+            stable &= comparePages(before, after, false, rebound.removedSince(baseline));
             before = after;
             text = reader;
             baseline = rebound;
@@ -255,7 +282,7 @@ public final class ExportCheck {
             boolean ink = input.path("inkOnly").asBoolean();
             if (!check(input)) {
                 System.err.println(ink ? "REVIEW changes in the ink-only notebook. Keep every original."
-                        : "REVIEW changes outside the mapped text. Keep every original.");
+                        : "REVIEW graphic attachments or changes outside the mapped text. Keep every original.");
                 System.exit(2);
             }
             System.out.println(ink ? "PASS unchanged ink-only notebook. This does not verify tablet editability."

@@ -28,6 +28,8 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import net.resheim.timekeeper.server.RemarkableSource.Anchor;
+
 /** Bounded PNG crops of visible ink and images. Never infer the page coordinates of anchored groups. */
 final class RemarkablePreview implements Visitor {
     private static final Item ROOT = new Item(0, 1);
@@ -36,8 +38,12 @@ final class RemarkablePreview implements Visitor {
         0xbc2532, 0x999999, 0xffdb40, 0x288244, 0x00a5bc, 0xbd298d, 0xffc400
     };
 
-    record Panel(UUID page, UUID author, long group, boolean anchored, int strokes, int images, ByteBuffer png) {
-        Panel { png = png.asReadOnlyBuffer(); }
+    record Panel(UUID page, UUID author, long group, List<Anchor> targets, int strokes, int images, ByteBuffer png) {
+        Panel {
+            targets = List.copyOf(targets);
+            png = png.asReadOnlyBuffer();
+        }
+        boolean anchored() { return !targets.isEmpty(); }
         @Override public ByteBuffer png() { return png.asReadOnlyBuffer(); }
         @Override public String toString() { return "Panel[]"; }
     }
@@ -51,8 +57,8 @@ final class RemarkablePreview implements Visitor {
         final List<Run<Graphic>> items = new ArrayList<>();
         Graphic picture;
         Rectangle2D bounds;
-        boolean declared, visible, anchored;
-        Item parent;
+        boolean declared, visible;
+        Item parent, anchor;
         int strokes, images;
 
         void include(double x, double y) throws IOException {
@@ -103,8 +109,8 @@ final class RemarkablePreview implements Visitor {
             var preview = read(book, figure.page());
             var layer = preview.groups.get(RemarkableNewNotebook.LAYER);
             var root = preview.groups.get(ROOT);
-            require(preview.placements.isEmpty() && layer != null && layer.declared && layer.visible && !layer.anchored
-                    && ROOT.equals(layer.parent) && root != null && root.declared && root.visible && !root.anchored
+            require(preview.placements.isEmpty() && layer != null && layer.declared && layer.visible && layer.anchor == null
+                    && ROOT.equals(layer.parent) && root != null && root.declared && root.visible && root.anchor == null
                     && layer.images == 1 && layer.picture != null);
             for (var group : preview.groups.values()) require(group == layer || group.bounds == null);
             var ordered = order(layer.items);
@@ -146,12 +152,15 @@ final class RemarkablePreview implements Visitor {
                 require(flag == 0 || flag == 1);
                 group.visible = flag == 1;
                 if (body.hasRemaining()) {
-                    // Anchor, type, threshold and origin remain local to this group.
-                    for (int field = 7; field <= 10; field++) {
+                    var anchor = nested(body, 0x7c);
+                    id(anchor, 0x1f); // Last writer, independent of the referenced text item.
+                    group.anchor = id(anchor, 0x2f);
+                    require(!anchor.hasRemaining());
+                    // Leave type, threshold and origin untouched. A target alone gives no page coordinates.
+                    for (int field = 8; field <= 10; field++) {
                         require(count(body) == (field << 4 | 0x0c));
                         take(body, body.getInt());
                     }
-                    group.anchored = true;
                 }
                 require(!body.hasRemaining());
             }
@@ -195,12 +204,18 @@ final class RemarkablePreview implements Visitor {
         for (var entry : groups.entrySet()) {
             var group = entry.getValue();
             Item key = entry.getKey();
-            boolean visible = true, anchored = false;
+            boolean visible = true;
+            var targets = new ArrayList<Anchor>();
             for (int depth = 0; ; depth++) {
                 Group current = groups.get(key);
                 require(depth < 64 && current != null && current.declared);
                 visible &= current.visible;
-                anchored |= current.anchored;
+                if (current.anchor != null && group.bounds != null) {
+                    var target = current.anchor;
+                    UUID author = target.author() == 0 ? SYSTEM_AUTHOR : authors.get(target.author());
+                    require(author != null);
+                    targets.add(new Anchor(page, author, target.counter()));
+                }
                 if (ROOT.equals(key)) break;
                 key = current.parent;
             }
@@ -208,7 +223,7 @@ final class RemarkablePreview implements Visitor {
             key = entry.getKey();
             UUID author = key.author() == 0 ? SYSTEM_AUTHOR : authors.get(key.author());
             require(author != null && panels.size() < 64);
-            panels.add(new Panel(page, author, key.counter(), anchored, group.strokes, group.images,
+            panels.add(new Panel(page, author, key.counter(), targets, group.strokes, group.images,
                     paint(group, order(group.items), Part.ALL)));
         }
         return List.copyOf(panels);

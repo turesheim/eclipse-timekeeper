@@ -116,3 +116,39 @@ def build(scratch, directory):
             if [type(item) for item in node.children.values()] != expected:
                 raise ValueError('Changed grouping of ink or images')
     return path
+
+
+def observation(path, output, *, retarget=False, adjacent=False):
+    """Produce a temporary peer edit. Keep all four crops and the complete stroke unchanged."""
+    with ZipFile(path) as book:
+        page, = (name for name in book.namelist() if name.endswith('.rm'))
+        original = book.read(page)
+        blocks = list(rm.read_blocks(BytesIO(original)))
+        if encode(blocks) != original:
+            raise ValueError('Cannot isolate a change to the guide')
+        text, = (b.value for b in blocks if isinstance(b, rm.RootTextBlock))
+        route = anchors(text)[1]
+        if retarget:
+            group, = (b.group for b in blocks if isinstance(b, rm.TreeNodeBlock)
+                      and b.group.anchor_id and b.group.anchor_id.value == route)
+            group.anchor_id = rm.LwwValue(rm.CrdtId(1, 1100), anchors(text)[2])
+        else:
+            # Delete one of two identical empty paragraphs using its native newline ID.
+            runs = list(text.items.sequence_items())
+            run = runs[-1]
+            start = route.part2 + int(adjacent)
+            offset = start - run.item_id.part2
+            if run.item_id.part1 != route.part1 or offset < 1 or run.value[offset:offset + 2] != '\n\n':
+                raise ValueError('Unexpected paragraphs under the route caption')
+            before, removed, after = (rm.CrdtId(route.part1, start + shift) for shift in (-1, 0, 1))
+            text.items = rm.CrdtSequence([
+                *runs[:-1], replace(run, value=run.value[:offset], right_id=removed),
+                rm.CrdtSequenceItem(removed, before, after, 1, ''),
+                replace(run, item_id=after, left_id=removed, value=run.value[offset + 1:]),
+            ])
+            info, = (b for b in blocks if isinstance(b, rm.PageInfoBlock))
+            info.text_chars_count -= 1
+            info.text_lines_count -= 1
+        with ZipFile(output, 'x') as revised:
+            for name in book.namelist():
+                revised.writestr(name, encode(blocks) if name == page else book.read(name))
