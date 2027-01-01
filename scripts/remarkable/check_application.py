@@ -223,7 +223,7 @@ def exercise():
                 and state['automaticWrites'], 'Expected the seeded library and automatic sync capability')
         return tag
 
-    def worker(stage, device_key=None):
+    def worker(stage, device_key=None, *, decision=None):
         # The independent peer and recovery probes share only the disposable application database.
         if device_key is None and stage not in ('automatic-before', 'automatic-legacy', 'automatic-manual'):
             # Read only the throwaway installation's wrapping key inside this private namespace.
@@ -232,7 +232,8 @@ def exercise():
         if POSTGRES:
             command.extend(['-Duser.home=/tmp', '-Ddagsverk.rig.postgres=true'])
         command.extend(['-cp', '/worker:/worker/*', 'net.resheim.timekeeper.server.DesktopWorkerProbe', stage])
-        result = subprocess.run(command, input=json.dumps(dict(key=device_key, code=code())).encode(), timeout=150)
+        payload = dict(key=device_key, code=code(), decision=decision)
+        result = subprocess.run(command, input=json.dumps(payload).encode(), timeout=150)
         require(result.returncode == 0, 'Desktop worker did not complete')
 
     def automatic_sync():
@@ -263,16 +264,19 @@ def exercise():
             with server():
                 desktop(role='member', automatic='extend')
             worker('automatic-extended')
-            with server():
-                desktop(role='member', automatic='trip-pause')
-            worker('trip-peer')
-            with server():
-                desktop(role='member', automatic='trip-review')
-                # This peer only touches the private provider. Keep the scheduler alive between the
-                # accepted merge and the trash event, including any pass that observed our save.
-                worker('trip-trash')
-                worker('trip-restored')
-                desktop(role='member', automatic='trip-restored')
+            for decision in ('local', 'cloud', 'merge'):
+                with server():
+                    desktop(role='member', automatic='trip-pause', decision=decision)
+                worker('trip-peer', decision=decision)
+                with server():
+                    desktop(role='member', automatic='trip-review', decision=decision)
+                    if decision != 'merge':
+                        worker('trip-chosen', decision=decision)
+                        continue
+                    # Keep the scheduler alive between the accepted merge and the trash event.
+                    worker('trip-trash')
+                    worker('trip-restored')
+                    desktop(role='member', automatic='trip-restored')
             with server():
                 desktop(role='member', automatic='trail')
             worker('trail-sent')
@@ -709,7 +713,7 @@ def main():
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
                                  'route-layout.png', 'route-refreshed.png', 'route-saved.png',
                                  'automatic-prefixed.png', 'automatic-extended.png',
-                                 'trip-review.png', 'trip-restored.png',
+                                 'trip-local.png', 'trip-cloud.png', 'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
                                  'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png',
                                  'diagram-review.png', 'diagram-resolved.png', 'note-now.png', 'automatic-shifted.png'])
