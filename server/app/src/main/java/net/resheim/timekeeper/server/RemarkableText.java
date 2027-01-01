@@ -70,7 +70,7 @@ final class RemarkableText {
         if (literal.isEmpty() || formats.isEmpty() && styles.values().stream().allMatch(s -> s == RemarkableMarkup.PLAIN))
             return literal;
         var source = lines.stream().map(this::importedLine).collect(Collectors.joining("\n"));
-        return replays(source) ? Optional.of(source.getBytes(UTF_8)) : literal;
+        return replays(RemarkableMarkup.project(source)) ? Optional.of(source.getBytes(UTF_8)) : literal;
     }
 
     private String importedLine(Line line) {
@@ -78,8 +78,7 @@ final class RemarkableText {
     }
 
     /** A literal marker, a fenced block or a list continuation can change how adjacent paragraphs parse. */
-    private boolean replays(String source) {
-        var projected = RemarkableMarkup.project(source);
+    private boolean replays(List<RemarkableMarkup.Block> projected) {
         if (projected.size() != lines.size()) return false;
         for (int i = 0; i < lines.size(); i++) {
             var line = lines.get(i);
@@ -91,7 +90,7 @@ final class RemarkableText {
     }
 
     /** A new paragraph or a filled blank has no authored marker. Never reformat an existing Markdown line. */
-    private List<Line> importAdditions(List<Line> prior, List<Line> restored) {
+    private List<Line> importAdditions(Baseline baseline, List<Line> prior, List<Line> restored) {
         if (prior.equals(restored)) return restored;
         var authored = new HashSet<Anchor>();
         for (var old : prior) if (!old.text().isEmpty()) authored.add(old.anchor());
@@ -104,14 +103,14 @@ final class RemarkableText {
             if (candidate == null) candidate = new ArrayList<>(restored);
             candidate.set(i, new Line(line.anchor(), markdown));
         }
-        return candidate != null && replays(candidate.stream().map(Line::text).collect(Collectors.joining("\n")))
+        return candidate != null && replays(baseline.restore(candidate).blocks())
                 ? candidate : restored;
     }
 
     Baseline bind(Identity note, byte[] source) {
         checkDocument(note);
         var baseline = RemarkableSource.bind(note, source, lines.stream().map(Line::anchor).toList());
-        formatting(note, RemarkableSource.project(note, source, baseline));
+        formatting(note, baseline, RemarkableSource.project(note, source, baseline));
         return baseline;
     }
 
@@ -136,21 +135,21 @@ final class RemarkableText {
     }
 
     /** An initially plain Dagsverk note can acquire its first heading, task or emphasis on a later save. */
-    List<RemarkableMarkup.Block> forEdit(Identity note, List<Line> source, boolean createdHere) {
-        var mapped = formatting(note, source);
+    List<RemarkableMarkup.Block> forEdit(Identity note, Baseline baseline, List<Line> source, boolean createdHere) {
+        var mapped = formatting(note, baseline, source);
         if (!mapped.isEmpty() || !createdHere || !formats.isEmpty() || styles.isEmpty()
                 || styles.values().stream().anyMatch(style -> style != RemarkableMarkup.PLAIN))
             return mapped;
-        var blocks = RemarkableMarkup.project(source.stream().map(Line::text).collect(Collectors.joining("\n")));
+        var blocks = baseline.restore(source).blocks();
         // Leave pre-existing literal Markdown in a native edit alone.
         return blocks.stream().allMatch(block -> block.original().equals(block.text())) ? blocks : mapped;
     }
 
     /** Empty means a literal notebook, including older Dagsverk exports and imported native material. */
-    List<RemarkableMarkup.Block> formatting(Identity note, List<Line> source) {
+    List<RemarkableMarkup.Block> formatting(Identity note, Baseline baseline, List<Line> source) {
         if (source.equals(lines)) return List.of();
-        String body = source.stream().map(Line::text).collect(Collectors.joining("\n"));
-        var blocks = new ArrayList<>(RemarkableMarkup.project(body));
+        var body = baseline.restore(source);
+        var blocks = new ArrayList<>(body.blocks());
         List<RemarkableMarkup.Block> legacy = null;
         if (blocks.size() != lines.size()) throw new Conflict(note, "different paragraph count");
         for (int i = 0; i < blocks.size(); i++) {
@@ -158,7 +157,7 @@ final class RemarkableText {
             if (!current.anchor().equals(source.get(i).anchor()))
                 throw new Conflict(note, "different paragraph anchor");
             if (matches(current, blocks.get(i))) continue;
-            if (legacy == null) legacy = RemarkableMarkup.legacy(body);
+            if (legacy == null) legacy = body.legacyBlocks();
             var old = legacy.get(i);
             if (!matches(current, old)) throw new Conflict(note, "native text differs from the proposed common source");
             blocks.set(i, old);
@@ -190,7 +189,7 @@ final class RemarkableText {
     private Optional<byte[]> patch(Identity note, byte[] source, Baseline baseline, RemarkableText previous,
             boolean reviewed) {
         checkDocument(note);
-        if (!reviewed && lines.size() < baseline.spans().size()) {
+        if (!reviewed && lines.size() < baseline.paragraphs().size()) {
             // A single deletion record proves the full extent only for one original run of consecutive IDs.
             if (previous == null || !previous.bind(note, source).equals(baseline))
                 throw new Conflict(note, "missing original text run");
@@ -199,9 +198,9 @@ final class RemarkableText {
                 throw new Conflict(note, "deletion spans native runs");
         }
         var prior = RemarkableSource.project(note, source, baseline);
-        var blocks = previous == null ? matching(note, prior) : previous.formatting(note, prior);
+        var blocks = previous == null ? matching(note, baseline, prior) : previous.formatting(note, baseline, prior);
         if (blocks.isEmpty() && !reviewed)
-            return RemarkableSource.patch(note, source, baseline, importAdditions(prior, lines), tombstones);
+            return RemarkableSource.patch(note, source, baseline, importAdditions(baseline, prior, lines), tombstones);
         var mapped = new HashMap<Anchor, RemarkableMarkup.Block>();
         var deletions = new HashMap<>(tombstones);
         for (int i = 0; i < blocks.size(); i++) {
@@ -218,9 +217,9 @@ final class RemarkableText {
         }
         if (reviewed) {
             try {
-                return Optional.of(reviewedBody(note, source, prior, mapped, false));
+                return Optional.of(reviewedBody(note, source, baseline, prior, mapped, false));
             } catch (Conflict changedFormatting) {
-                return Optional.of(reviewedBody(note, source, prior, mapped, true));
+                return Optional.of(reviewedBody(note, source, baseline, prior, mapped, true));
             }
         }
         var restored = new ArrayList<Line>();
@@ -229,10 +228,10 @@ final class RemarkableText {
             restored.add(block == null ? line : new Line(line.anchor(),
                     block.restore(note, line.text(), style(line.anchor()), nativeFormats(line.anchor()))));
         }
-        return RemarkableSource.patch(note, source, baseline, importAdditions(prior, restored), deletions);
+        return RemarkableSource.patch(note, source, baseline, importAdditions(baseline, prior, restored), deletions);
     }
 
-    private byte[] reviewedBody(Identity note, byte[] source, List<Line> previous,
+    private byte[] reviewedBody(Identity note, byte[] source, Baseline baseline, List<Line> previous,
             Map<Anchor, RemarkableMarkup.Block> originals, boolean allowStyleChanges) {
         var body = new ArrayList<Line>();
         for (var line : lines) {
@@ -249,10 +248,10 @@ final class RemarkableText {
             }
             body.add(new Line(line.anchor(), value));
         }
-        var markdown = importAdditions(previous, body).stream().map(Line::text).collect(Collectors.joining("\n"));
-        byte[] result = RemarkableSource.reviewedBody(note, source, markdown);
+        var markdown = baseline.restore(importAdditions(baseline, previous, body));
+        byte[] result = RemarkableSource.reviewedBody(note, source, markdown.source());
         bind(note, result);
-        var blocks = RemarkableMarkup.project(RemarkableSource.literalBody(note, result));
+        var blocks = markdown.blocks();
         for (int i = 0; i < blocks.size(); i++) {
             var line = lines.get(i);
             var prior = originals.get(line.anchor());
@@ -265,9 +264,9 @@ final class RemarkableText {
         return result;
     }
 
-    private List<RemarkableMarkup.Block> matching(Identity note, List<Line> prior) {
+    private List<RemarkableMarkup.Block> matching(Identity note, Baseline baseline, List<Line> prior) {
         try {
-            return formatting(note, prior);
+            return formatting(note, baseline, prior);
         } catch (Conflict changed) {
             // Without a verified prior scene the input is a literal projection.
             return List.of();

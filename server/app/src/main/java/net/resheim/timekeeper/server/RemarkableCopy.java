@@ -86,7 +86,7 @@ final class RemarkableCopy {
             RemarkableIllustrations.verify(notebook, baseline, body, figures);
         }
         return new Mapping(version(previews, figures), identity, JournalMarkdown.hash(source),
-                inkOnly ? List.of() : baseline.spans(), previews, figures);
+                inkOnly ? List.of() : baseline.paragraphs(), previews, figures);
     }
 
     /** An unresolved comparison has two different inputs. It cannot serve as a common copy. */
@@ -188,7 +188,7 @@ final class RemarkableCopy {
             if (!mapping(identity, source, notebook, saved.previews(), saved.figures()).equals(saved)) throw new IOException();
             var typed = RemarkablePanels.text(source, saved.previews(), saved.spans().isEmpty());
             var baseline = saved.spans().isEmpty() ? null :
-                    new Baseline(1, identity, JournalMarkdown.hash(typed), saved.spans());
+                    RemarkableSource.bind(identity, typed, saved.spans().stream().map(Span::anchor).toList());
             return new Contents(source, notebook, baseline, saved.previews(), saved.figures());
         } finally {
             Files.deleteIfExists(file);

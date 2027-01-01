@@ -64,7 +64,7 @@ class RemarkableMarkupTest {
         var input = "# Øya 🐦\n### Departure\n\n* Pack _food_\n  * Visit ==Bergen==\n"
                 + "* [ ] Read the **map**\n* [X] Ask Ada\n";
         var text = RemarkableText.read(book(input));
-        assertEquals("# Øya 🐦\n## Departure\n\n- Pack *food*\n  - Visit **Bergen**\n"
+        assertEquals("# Øya 🐦\n## Departure\n- Pack *food*\n  - Visit **Bergen**\n"
                 + "- [ ] Read the **map**\n- [x] Ask Ada\n", new String(text.importedSource(note).orElseThrow(), UTF_8));
     }
 
@@ -73,7 +73,7 @@ class RemarkableMarkupTest {
         var initial = "# Heading\n\n\\# Display this";
         var notebook = book(initial);
         var text = RemarkableText.read(edit(notebook, initial, initial + "\n\n- [ ] Pack"));
-        assertEquals("Heading\n\n# Display this\n\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
+        assertEquals("Heading\n# Display this\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
         var previous = RemarkableText.read(notebook);
         var raw = previous.importedSource(note).orElseThrow();
         assertArrayEquals(text.importedSource(note).orElseThrow(),
@@ -88,7 +88,9 @@ class RemarkableMarkupTest {
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
         var before = RemarkableText.read(literal).bind(note, source);
         var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID());
-        assertEquals(visible(book(SOURCE)), visible(upgraded));
+        assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
+                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
+                + "```md\n* [x] sample **literal**\n```\n", visible(upgraded));
         var text = RemarkableText.read(upgraded);
         assertEquals(before, text.bind(note, source));
         assertTrue(text.patch(note, source, before, text).isEmpty());
@@ -101,14 +103,14 @@ class RemarkableMarkupTest {
 
     @Test void nativeParagraphsAndInlineSpansKeepAnExactPrivateSourceMap() throws Exception {
         var book = book(SOURCE);
-        assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
-                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
+        assertEquals("Observations 🐦\nToday\nPack the blue bag\nVisit Bergen with Ada\n"
+                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n"
                 + "```md\n* [x] sample **literal**\n```\n", visible(book));
         var text = RemarkableText.read(book);
         var source = SOURCE.getBytes(UTF_8);
         var baseline = text.bind(note, source);
-        assertEquals(List.of(2, 3, 1, 6, 7, 6, 4, 4, 1, 1, 1, 1, 1),
-                baseline.spans().stream().map(span -> text.style(span.anchor())).toList());
+        assertEquals(List.of(2, 3, 6, 7, 6, 4, 4, 1, 1, 1, 1),
+                baseline.paragraphs().stream().map(span -> text.style(span.anchor())).toList());
         assertTrue(text.patch(note, source, baseline, text).isEmpty());
         assertArrayEquals(source, RemarkableCopy.prepare(note, source, book).open().source());
         assertEquals(book.original(), book(SOURCE).original());

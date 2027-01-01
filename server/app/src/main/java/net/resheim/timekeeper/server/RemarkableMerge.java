@@ -133,8 +133,9 @@ final class RemarkableMerge {
             if (!preservesPages(retained, remote)) return review(Issue.LAYOUT);
             var body = RemarkableSource.literalBody(note, local);
             if (body.chars().filter(ch -> ch == '\n').count() >= 65_536) return review(Issue.UNSUPPORTED);
-            var ours = List.of(body.split("\n", -1));
-            var commonSource = withLocalColonEscapes(note, original, baseline, previous, prior, body, ours);
+            var layout = baseline.revised(original, body, createdHere);
+            var ours = layout.lines();
+            var commonSource = withLocalColonEscapes(note, original, baseline, previous, prior, layout, ours);
             if (commonSource != original) {
                 baseline = previous.bind(note, commonSource);
                 prior = RemarkableSource.project(note, commonSource, baseline);
@@ -183,7 +184,7 @@ final class RemarkableMerge {
                     merged = RemarkableSource.patchAroundInsertion(note, local, combined, localAt, localAdded);
                     // A peer edit must not make a different gap appear to be the local insertion.
                     if (!prior.equals(theirs) && RemarkableSource.localInsertion(note, theirs,
-                            List.of(RemarkableSource.literalBody(note, merged).split("\n", -1))) != localAt)
+                            baseline.revised(original, RemarkableSource.literalBody(note, merged), createdHere).lines()) != localAt)
                         return review(Issue.STRUCTURE);
                 } else {
                     var localMap = RemarkableSource.bind(note, local, prior.stream().map(Line::anchor).toList());
@@ -209,7 +210,7 @@ final class RemarkableMerge {
 
     /** Compare against the local spelling when the native emphasis has not changed. Never rewrite stored source. */
     private static byte[] withLocalColonEscapes(Identity note, byte[] original, Baseline baseline,
-            RemarkableText previous, List<Line> prior, String body, List<String> ours) {
+            RemarkableText previous, List<Line> prior, RemarkableMarkup.Layout layout, List<String> ours) {
         if (ours.size() != prior.size()) return original;
         List<RemarkableMarkup.Block> before = null, after = null;
         List<Line> adjusted = null;
@@ -218,9 +219,9 @@ final class RemarkableMerge {
             var local = ours.get(i);
             if (line.text().equals(local) || !line.text().replace("\\:", ":").equals(local.replace("\\:", ":"))) continue;
             if (before == null) {
-                before = previous.formatting(note, prior);
+                before = previous.formatting(note, baseline, prior);
                 if (before.isEmpty()) return original;
-                after = RemarkableMarkup.project(body);
+                after = layout.blocks();
             }
             var oldBlock = before.get(i);
             var newBlock = after.get(i);

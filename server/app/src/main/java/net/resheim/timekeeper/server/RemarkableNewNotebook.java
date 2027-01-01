@@ -41,7 +41,7 @@ final class RemarkableNewNotebook {
         if (characters == 0 || characters > 1_048_576 || lines > 65_536)
             throw new Conflict(note, "empty or oversized typed projection");
 
-        var blocks = formatted ? RemarkableMarkup.project(literal)
+        var blocks = formatted ? RemarkableMarkup.Layout.of(literal, true).blocks()
                 : Arrays.stream(literal.split("\n", -1)).map(RemarkableMarkup.Block::literal).toList();
         var layout = new RemarkableTypeset(note, blocks);
         String when = Long.toString(createdMillis);

@@ -3,6 +3,7 @@ package net.resheim.timekeeper.server;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -37,6 +38,45 @@ final class RemarkableMarkup {
             + HIGHLIGHT.pattern() + "|\\\\(\\p{Punct})", Pattern.CASE_INSENSITIVE);
 
     private RemarkableMarkup() {}
+
+    /** Only a single empty row between top-level blocks is Markdown spacing. Keep literal and reserved space. */
+    static BitSet separators(String body) {
+        var rows = new BitSet();
+        if (!body.contains("\n\n") || body.length() > 256_000) return rows;
+        var lines = body.split("\n", -1);
+        if (lines.length > 8193) return rows;
+        int last = -1;
+        for (var block = MARKDOWN.parse(body).getFirstChild(); block != null; block = block.getNext()) {
+            var spans = block.getSourceSpans();
+            if (spans.isEmpty()) continue;
+            int first = spans.getFirst().getLineIndex();
+            if (last >= 0 && first == last + 2 && lines[first - 1].isEmpty()
+                    && !lines[last].isBlank() && !lines[first].isBlank())
+                rows.set(first - 1);
+            last = spans.getLast().getLineIndex();
+        }
+        return rows;
+    }
+
+    /** Parse the authored Markdown before removing separators, so neighbouring blocks cannot change each other's style. */
+    record Layout(String source, BitSet separators) {
+        static Layout of(String body, boolean compact) {
+            return new Layout(body, compact ? RemarkableMarkup.separators(body) : new BitSet());
+        }
+
+        List<String> lines() { return visible(Arrays.asList(source.split("\n", -1))); }
+        List<Block> blocks() { return visible(project(source)); }
+        List<Block> legacyBlocks() { return visible(legacy(source)); }
+
+        private <T> List<T> visible(List<T> all) {
+            if (separators.isEmpty()) return all;
+            var result = new ArrayList<T>(all.size() - separators.cardinality());
+            for (int i = 0; i < all.size(); i++) if (!separators.get(i)) result.add(all.get(i));
+            return result;
+        }
+
+        @Override public String toString() { return "Layout[]"; }
+    }
 
     /** Offsets are UTF-16 in these two strings. Only plain ranges have a one-to-one source offset. */
     record Span(int start, int end, int source, int format, boolean escapedColons) {

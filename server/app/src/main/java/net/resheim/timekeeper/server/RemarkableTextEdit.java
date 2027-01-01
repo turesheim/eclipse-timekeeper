@@ -66,7 +66,7 @@ final class RemarkableTextEdit {
             boolean createdHere) throws IOException {
         // A text choice cannot assign paragraphs between pages or authorize reflow on a drawing.
         var page = baseline.spans().getFirst().anchor().page();
-        boolean single = baseline.spans().stream().allMatch(span -> page.equals(span.anchor().page()));
+        boolean single = baseline.paragraphs().stream().allMatch(span -> page.equals(span.anchor().page()));
         return propose(book, note, original, baseline, revised, operation, figures, createdHere, single);
     }
 
@@ -82,7 +82,8 @@ final class RemarkableTextEdit {
         var body = RemarkableSource.literalBody(note, revised);
         if (body.codePointCount(0, body.length()) > 1_048_576 || body.chars().filter(c -> c == '\n').count() >= 65_536)
             throw new Conflict(note, "text edit exceeds the supported size");
-        var after = List.of(body.split("\n", -1));
+        var layout = baseline.revised(original, body, createdHere);
+        var after = layout.lines();
         // The editor supplies bytes, not native anchors. Multiple changed lines can also be a move or
         // a split paired with a join. Do not give a different paragraph another paragraph's annotations.
         int added = after.size() - before.size();
@@ -97,10 +98,10 @@ final class RemarkableTextEdit {
         if (changed == null) return Optional.empty();
         try {
             require(operation != null);
-            var originalBlocks = previous.forEdit(note, before, createdHere);
+            var originalBlocks = previous.forEdit(note, baseline, before, createdHere);
             var reviewedMapping = reviewed ? RemarkableSource.reviewedParagraphs(before, after) : null;
             var updatedBlocks = originalBlocks.isEmpty() ? List.<RemarkableMarkup.Block>of()
-                    : projectChanges(body, originalBlocks, at, added, reviewedMapping);
+                    : projectChanges(layout, originalBlocks, at, added, reviewedMapping);
             var shown = updatedBlocks.isEmpty() ? after : updatedBlocks.stream().map(RemarkableMarkup.Block::text).toList();
             var anchors = new ArrayList<Anchor>();
             var patch = new RemarkableTextEdit();
@@ -176,9 +177,10 @@ final class RemarkableTextEdit {
     }
 
     /** Keep a legacy literal span on an untouched line, even when a nearby paragraph is changed. */
-    private static List<RemarkableMarkup.Block> projectChanges(String body, List<RemarkableMarkup.Block> before,
+    private static List<RemarkableMarkup.Block> projectChanges(RemarkableMarkup.Layout layout,
+            List<RemarkableMarkup.Block> before,
             int at, int added, int[] reviewedMapping) {
-        var blocks = new ArrayList<>(RemarkableMarkup.project(body));
+        var blocks = new ArrayList<>(layout.blocks());
         List<RemarkableMarkup.Block> legacy = null;
         for (int i = 0; i < blocks.size(); i++) {
             int old = reviewedMapping != null ? reviewedMapping[i]
@@ -188,7 +190,7 @@ final class RemarkableTextEdit {
             var prior = before.get(old);
             var next = blocks.get(i);
             if (!prior.original().equals(next.original()) || prior.equals(next)) continue;
-            if (legacy == null) legacy = RemarkableMarkup.legacy(body);
+            if (legacy == null) legacy = layout.legacyBlocks();
             if (prior.equals(legacy.get(i))) blocks.set(i, prior);
         }
         return blocks;
