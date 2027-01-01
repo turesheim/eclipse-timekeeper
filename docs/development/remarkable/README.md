@@ -68,6 +68,18 @@ is still selected, there is only one notebook and the conflict stays
 resolved after reopening. If only a local save is offered, leave the
 decision open and record the layout warning.
 
+## Check which copies sync
+
+Use fresh disposable copies for these independent checks. Save a clean
+copy of the file outside the vault first.
+
+| Try this | Expected result |
+| --- | --- |
+| Select just **Fjordtur**. Leave an unrelated test note in the same folder unselected. | Only **Fjordtur** appears in the tablet library. |
+| Rename the selected note in Dagsverk. | The existing notebook follows the rename. No duplicate appears. |
+| Leave sync enabled and move only the unmodified test notebook to the tablet’s trash. Keep the Dagsverk note. | After the cloud confirms the move, the next sync restores one notebook. Leave the trash intact while testing. |
+| In Dagsverk, choose **Remove from reMarkable**, then edit the note. | Both copies remain. The new edit stays in Dagsverk. |
+
 ## Include two PNGs
 
 Before the first sync, place [banner.png](../../../server/web/tests/fixtures/banner.png)
