@@ -506,6 +506,36 @@ class VaultRemarkableWorkerTest {
         assertEquals(3, f.run().unchanged());
     }
 
+    @Test void choosingTheNotebookAfterConcurrentInsertionsKeepsTheNewLinkedTask() throws Exception {
+        var f = new Fixture(false);
+        f.run();
+        var prior = store.transaction(f.owner, () -> store.service().tasks().stream().findFirst().orElseThrow().id());
+        String original = new String(SOURCE, UTF_8);
+        var expanded = (original + "\r\n- [ ] Book **train**").getBytes(UTF_8);
+        f.tablet(SOURCE, expanded);
+        f.write((original + "\r\nCall first").getBytes(UTF_8));
+        assertEquals(1, f.run().review());
+        f.service.puts.clear();
+        var view = f.observe().page(0, null);
+        assertTrue(view.body().path("canUseCloud").asBoolean());
+        assertTrue(view.body().path("cloud").asText().endsWith("\n- [ ] Book **train**"));
+        f.resolve(view.etag(), "CLOUD", null);
+        assertArrayEquals(expanded, f.read());
+        var task = store.transaction(f.owner, () -> store.service().tasks().stream()
+                .filter(t -> !t.id().equals(prior)).findFirst().orElseThrow().id());
+        var checked = (original + "\r\n- [x] Book **train**").getBytes(UTF_8);
+        f.tablet(expanded, checked);
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        assertArrayEquals(checked, f.read());
+        var tasks = store.transaction(f.owner, () -> store.service().tasks());
+        assertEquals(2, tasks.size());
+        assertEquals(TaskStatus.COMPLETED, tasks.stream().filter(t -> t.id().equals(task))
+                .findFirst().orElseThrow().planning().status());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
     @Test void explicitTextChoicesCanReplaceEmphasisAndKeepSyncOn() throws Exception {
         for (String choice : List.of("LOCAL", "CLOUD", "MERGE")) {
             var f = new Fixture(false);

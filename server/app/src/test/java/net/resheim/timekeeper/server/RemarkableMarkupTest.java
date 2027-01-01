@@ -310,9 +310,14 @@ class RemarkableMarkupTest {
     @Test void insertedStyledTasksKeepSeparateParagraphIdsAfterEmojiAndInlineSwitches() throws Exception {
         var original = "# Plans\nMeet at 10";
         var revised = original + "\n* [ ] Pack the **blue** bag 🎒\n* [ ] Ask _Ada_ about ==weather==";
-        var added = edit(book(original), original, revised);
+        var initial = book(original);
+        var added = edit(initial, original, revised);
         assertEquals("Plans\nMeet at 10\nPack the blue bag 🎒\nAsk Ada about weather", visible(added));
         var text = RemarkableText.read(added);
+        var previous = RemarkableText.read(initial);
+        var before = original.getBytes(UTF_8);
+        var received = text.patch(note, before, previous.bind(note, before), previous).orElseThrow();
+        assertEquals(original + "\n- [ ] Pack the **blue** bag 🎒\n- [ ] Ask *Ada* about **weather**", new String(received, UTF_8));
         var source = revised.getBytes(UTF_8);
         var mapped = text.bind(note, source);
         var done = revised.replace("[ ] Ask", "[x] Ask");
