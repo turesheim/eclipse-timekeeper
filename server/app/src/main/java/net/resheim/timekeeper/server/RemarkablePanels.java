@@ -6,15 +6,21 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+
+import net.resheim.timekeeper.server.RemarkableSource.Anchor;
+import net.resheim.timekeeper.server.RemarkableSource.Baseline;
 
 /** Portable, content-addressed vault attachments. The association with a native group is private. */
 final class RemarkablePanels {
-    static final RemarkablePanels EMPTY = new RemarkablePanels(List.of(), Map.of());
+    static final RemarkablePanels EMPTY = new RemarkablePanels(List.of(), Map.of(), Set.of());
     private final List<Link> links;
     private final Map<String, byte[]> images;
+    private final Set<Anchor> targets;
 
     record Link(UUID page, UUID author, long group, boolean anchored, int strokes, int images, String filename) {
         Link {
@@ -23,12 +29,22 @@ final class RemarkablePanels {
         }
     }
 
-    private RemarkablePanels(List<Link> links, Map<String, byte[]> images) {
+    private RemarkablePanels(List<Link> links, Map<String, byte[]> images, Set<Anchor> targets) {
         this.links = List.copyOf(links);
         this.images = Map.copyOf(images);
+        this.targets = Set.copyOf(targets);
     }
 
     List<Link> links() { return links; }
+
+    /** Only a reference to a known, now missing paragraph is evidence. Other text items may also anchor ink. */
+    Set<UUID> detachedPages(Baseline earlier, Baseline current) {
+        if (targets.isEmpty()) return Set.of();
+        var removed = current.removedSince(earlier);
+        var pages = new HashSet<UUID>();
+        for (var target : targets) if (removed.contains(target)) pages.add(target.page());
+        return pages;
+    }
 
     /** Rendering, hashing and image verification stay outside the transaction. Bound the whole notebook as well as each page. */
     static RemarkablePanels render(RemarkableNotebook notebook) throws IOException {
@@ -39,6 +55,7 @@ final class RemarkablePanels {
             throws IOException {
         var links = new ArrayList<Link>();
         var images = new HashMap<String, byte[]>();
+        var targets = new HashSet<Anchor>();
         int pages = 0, remaining = 16_000_000;
         for (var page : notebook.pages()) {
             if (page.strokeRecords() == 0 && page.placements().isEmpty()) continue;
@@ -62,10 +79,11 @@ final class RemarkablePanels {
                 String filename = "remarkable-" + JournalMarkdown.hash(bytes) + ".png";
                 links.add(new Link(panel.page(), panel.author(), panel.group(), panel.anchored(),
                         panel.strokes(), panel.images(), filename));
+                targets.addAll(panel.targets());
                 images.putIfAbsent(filename, bytes);
             }
         }
-        return links.isEmpty() ? EMPTY : new RemarkablePanels(links, images);
+        return links.isEmpty() ? EMPTY : new RemarkablePanels(links, images, targets);
     }
 
     private static byte[] suffix(List<Link> links, boolean inkOnly) {

@@ -57,7 +57,7 @@ final class RemarkableMerge {
                 // A new fence can hide a mapped link and change its display before text readback can check it.
                 if (!RemarkableImages.preservesReferences(note, copy, ours)) return review(Issue.LAYOUT);
                 var result = compare(note, copy.typed(copy.source()), copy.notebook(), copy.baseline(), ours, remote,
-                        operation, copy.figures(), createdHere);
+                        operation, copy.figures(), createdHere, panels);
                 if (result.issue != Issue.NONE) return result;
                 merged = result.localEdit == null ? ours : result.localEdit;
                 change = result.cloudEdit;
@@ -103,12 +103,18 @@ final class RemarkableMerge {
     /** A missing or partial cloud response must never reach this comparison as a deletion. */
     static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation) {
-        return compare(note, original, retained, baseline, local, remote, operation, List.of(), false);
+        if (local == null || remote == null) return review(Issue.DELETE_REVIEW);
+        try {
+            return compare(note, original, retained, baseline, local, remote, operation, List.of(), false,
+                    RemarkablePanels.render(remote));
+        } catch (IOException unsupported) {
+            return review(Issue.LAYOUT);
+        }
     }
 
     private static Result compare(Identity note, byte[] original, RemarkableNotebook retained, Baseline baseline,
             byte[] local, RemarkableNotebook remote, UUID operation, List<RemarkableIllustrations.Figure> figures,
-            boolean createdHere) {
+            boolean createdHere, RemarkablePanels panels) {
         if (local == null || remote == null) return review(Issue.DELETE_REVIEW);
         if (local.length > RemarkableTextEdit.MAX_SOURCE_BYTES || original.length > RemarkableTextEdit.MAX_SOURCE_BYTES)
             return review(Issue.UNSUPPORTED);
@@ -140,6 +146,8 @@ final class RemarkableMerge {
             byte[] merged;
             int localAdded = ours.size() - prior.size();
             int remoteAdded = theirs.size() - prior.size();
+            if (remoteAdded < 0 && !panels.detachedPages(baseline, incomingMap).isEmpty())
+                return review(Issue.LAYOUT);
             if (localAdded < 0 || remoteAdded < 0) {
                 if (localAdded > 0 || remoteAdded > 0) return review(Issue.OVERLAP);
                 merged = mergeDeletion(note, local, prior, ours, theirs);

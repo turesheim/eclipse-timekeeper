@@ -77,6 +77,8 @@ final class RemarkableReview {
             var result = RemarkableSource.reviewedBody(note, base.typed(local), body);
             if (!RemarkableImages.preservesReferences(note, base, result)) return null;
             var baseline = text.bind(note, result);
+            // Restoring a trashed notebook must not silently replace the last known attachment.
+            if (!acceptPreviews && !panels.detachedPages(base.baseline(), baseline).isEmpty()) return null;
             var figures = base.figures();
             if (!figures.isEmpty()) {
                 var refresh = RemarkableIllustrations.refresh(note, base, remote, result, List.of());
@@ -245,6 +247,15 @@ final class RemarkableReview {
                 .put("canUseCloud", online && incoming != null).put("canUseLocal", online && supportedLocal())
                 .put("page", index);
         result.set("originalLayout", page(base.notebook(), index));
+        if (incoming != null) {
+            var detached = incoming.panels.detachedPages(base.baseline(), incoming.copy.baseline());
+            for (int i = 0; !detached.isEmpty() && i < remote.pages().size(); i++) {
+                if (detached.contains(remote.pages().get(i).id())) {
+                    result.put("detachedPage", i);
+                    break;
+                }
+            }
+        }
         graphicChanges(result);
         localLayout(result, index);
         result.set("cloudLayout", page(remote, index));

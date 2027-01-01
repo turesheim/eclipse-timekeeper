@@ -340,6 +340,40 @@ class RemarkableNotebookTest {
         assertNull(inkOnly.cloudEdit());
     }
 
+    @Test void holdsADeletedParagraphStillTargetedByTheParentOfAnInkLayer() throws Exception {
+        // The independent v6 writer attached the parent to the newline before the second "Same" (1:60).
+        var root = "52000000000102021f00012c0a0000001f00002c0200000000013c050000001f00002101"
+                + "7c070000001f01a0062f013c8c01060000001f01a10621029c01090000001f01a2062400000f42ac01090000001f01a306240000eac3";
+        var prior = graphics(root + LAYER + CHILD + STROKE + TEXT, new byte[0]);
+        var original = PLAIN.getBytes(UTF_8);
+        var shorter = PLAIN.replace("A\nSame\n", "A\n").getBytes(UTF_8);
+        var baseline = RemarkableText.read(prior).bind(note, original);
+        var peer = RemarkableTextEdit.propose(prior, note, original, baseline, shorter, UUID.randomUUID()).orElseThrow();
+        var panels = RemarkablePanels.render(prior);
+        var source = panels.append(original);
+        var copy = RemarkableCopy.prepare(note, source, prior, panels).open();
+        var current = RemarkablePanels.render(peer);
+        assertEquals(panels.links(), current.links());
+        var held = RemarkableMerge.compare(note, copy, source, peer, UUID.randomUUID(), current);
+        assertEquals(RemarkableMerge.Issue.LAYOUT, held.issue());
+        assertNull(held.localEdit());
+        assertNull(held.cloudEdit());
+        assertFalse(held.remember());
+        assertNull(RemarkableReview.rebase(note, copy, source, peer));
+
+        var retained = RemarkableCopy.variant(note, source, peer).openVariant();
+        var review = new RemarkableReview(note, copy, retained, source, peer, "\"ink\"", true, null);
+        var data = review.page("Ink", "LAYOUT", false, 0, null).body();
+        assertEquals(0, data.path("detachedPage").asInt(-1));
+        assertFalse(data.path("canUseLocal").asBoolean());
+        assertTrue(data.path("canUseCloud").asBoolean());
+        var choice = review.choose(JsonValues.object().put("choice", "CLOUD"), "\"ink\"");
+        assertTrue(choice.accepted());
+        assertArrayEquals(current.append(shorter), choice.target());
+        assertEquals(peer.original(), choice.next().open().notebook().original());
+        assertEquals(prior.original(), copy.notebook().original());
+    }
+
     @Test void rendersInkAndPlacedPixelsInOneGroupWithoutInventingText() throws Exception {
         var book = graphics(ROOT + LAYER + CHILD + STROKE, TABLE);
         var panels = RemarkablePreview.render(book, A);

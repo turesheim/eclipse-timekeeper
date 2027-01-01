@@ -40266,6 +40266,12 @@
           "originalLayout": {
             "$ref": "#/components/schemas/RemarkablePagePreview"
           },
+          "detachedPage": {
+            "description": "First zero-based notebook page where visible handwriting or a picture still references a paragraph missing since the common copy. Omitted when no such attachment was identified.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4095
+          },
           "graphicChanges": {
             "description": "Changes to mapped graphics since the common copy, in original page order. Includes other pages so the user can locate a change even when crops look identical. Omitted if none were identified.",
             "type": "array",
