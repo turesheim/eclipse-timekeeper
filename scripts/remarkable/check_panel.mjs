@@ -637,6 +637,8 @@ async function applyComparison(page,image,{first,second,text,whole}) {
   } else {
     await expect(apply).toBeDisabled();
     await review.getByRole('radio',{name:'Use the '+whole+' version in both apps',exact:true}).check();
+    await expect(review).toContainText('entire '+whole+' version');
+    await expect(changes.getByRole('button')).toHaveCount(0);
     await expect(changes.locator('[aria-pressed=true]')).toHaveCount(0);
     await expect(review.getByLabel('Merged text')).toBeHidden();
   }
