@@ -364,8 +364,9 @@ including strokes and placements.
    note. The comparison uses the same view as **Note revisions**.
    Lines with − come from Dagsverk and lines with + come from reMarkable.
    Expand **Last common version** to see what both copies started with.
-2. A change made on just one side is preselected. Where both sides
-   changed, choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
+2. For text conflicts, Dagsverk preselects changes made on just one side.
+   A layout review can leave these changes open for you to check.
+   Choose **Use Dagsverk**, **Use reMarkable** or **Include both**.
    Including both puts the Dagsverk lines first in the same note. Choosing
    a side with no lines removes that passage.
 3. Check **Merged text**. You can also choose **Merge the text myself**

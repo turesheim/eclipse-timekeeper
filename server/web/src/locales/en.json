@@ -1572,7 +1572,7 @@
   "remarkable.diff_label": "Comparison for change {{number}}",
   "remarkable.readonly_diff": "Compare the changes in Dagsverk and on reMarkable.",
   "remarkable.whole_diff": "You selected the entire {{app}} version. Choose “Merge the text myself” to pick individual lines.",
-  "remarkable.pending_diff": "Choose a complete version below or merge individual changes. Changes on one side are preselected. {{pending}} left to review.",
+  "remarkable.pending_diff": "Choose a complete version below or merge individual changes. {{pending}} left to review.",
   "remarkable.ready_diff": "Review the merged text before applying it.",
   "remarkable.manual_diff": "You’re editing the merged text directly. Start over to choose lines again.",
   "remarkable.restart_diff": "Start over with line choices",

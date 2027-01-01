@@ -300,12 +300,14 @@ def exercise():
                 with server():
                     receive_guide()
                 worker('inline-received')
-                if Path('/desktop-fixture/inline-detached.rmdoc').is_file():
-                    worker('inline-detach')
-                    with server():
-                        desktop(role='member', inline='detached')
-                    worker('inline-accepted')
+            detached = Path('/desktop-fixture/inline-detached.rmdoc').is_file()
+            if detached:
+                worker('inline-detach')
             with server():
+                if detached:
+                    # A decision wakes the scheduler. Keep its server alive through the following sync.
+                    desktop(role='member', inline='detached')
+                    worker('inline-accepted')
                 desktop(role='member', automatic='diagrams-resolve')
                 request_one_note()
                 worker('diagrams-resolved')

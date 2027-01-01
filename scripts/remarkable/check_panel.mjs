@@ -903,12 +903,18 @@ async function checkDiagramInk(page,api,headers,poll,converged) {
   console.log('PASS Desktop showed ink on the right copies and held the earlier annotated sequence for review');
 }
 
-async function checkGuideReview(page,api,headers,id,expected) {
-  stage = 'hold the deleted paragraph and keep the earlier diagram review';
+async function waitForGuideSync(api,headers,review) {
   const counts = async () => (await resource(api,headers,'/api/v1/remarkable/sync')).value;
   const poll = {timeout:120000,intervals:[500,1000,2000]};
+  await expect.poll(counts,poll).toMatchObject({
+    phase:'ATTENTION',automaticWrites:true,canRequest:true,queued:0,blocked:0,review
+  });
+}
+
+async function checkGuideReview(page,api,headers,id,expected) {
+  stage = 'hold the deleted paragraph and keep the earlier diagram review';
   const content = async () => (await api.get('/api/v1/notes/entries/'+id+'/content',{headers})).text();
-  await expect.poll(counts,poll).toMatchObject({automaticWrites:true,review:2,queued:0,blocked:0});
+  await waitForGuideSync(api,headers,2);
   expect(await content()).toBe(expected);
   const {value} = await resource(api,headers,'/api/v1/remarkable/reviews/'+id);
   expect(value).toMatchObject({reason:'LAYOUT',detachedPage:0,canUseCloud:true,canUseLocal:false});
@@ -939,7 +945,7 @@ async function checkGuideReview(page,api,headers,id,expected) {
   await page.screenshot({path:'/evidence/inline-review.png'});
   await apply.press('Enter');
   await expect(review.getByRole('status')).toContainText('Decision saved',{timeout:30000});
-  await expect.poll(counts,poll).toMatchObject({automaticWrites:true,review:1,queued:0,blocked:0});
+  await waitForGuideSync(api,headers,1);
   expect(await content()).toBe(accepted);
   console.log('PASS Desktop retained the guide, identified the lost attachment and accepted the notebook with sync on');
 }
@@ -967,9 +973,6 @@ async function checkGuide(page,api,headers) {
     expect(asset.ok()).toBe(true);
     expect('remarkable-'+createHash('sha256').update(await asset.body()).digest('hex')+'.png').toBe(name);
   }
-  const {value} = await resource(api,headers,'/api/v1/remarkable/sync');
-  expect(value).toMatchObject({automaticWrites:true,review:1,queued:0,blocked:0});
-
   stage = 'reopen the received text and all four owned pictures';
   await page.reload();
   await page.locator('#workspace').waitFor();
@@ -1003,6 +1006,7 @@ async function checkGuide(page,api,headers) {
   await page.screenshot({path:'/evidence/inline-panels.png'});
   await page.setViewportSize({width:1440,height:1000});
   await page.screenshot({path:'/evidence/inline-text.png'});
+  await waitForGuideSync(api,headers,1);
   console.log('PASS Desktop received the entire guide and four distinct owned previews with the earlier review intact');
 }
 

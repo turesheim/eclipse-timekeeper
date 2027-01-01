@@ -1115,6 +1115,8 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
         copyName:decision.choice === 'BOTH' ? 'Workshop (reMarkable).rmdoc' : null});
     }
     const index = Number(url.searchParams.get('page'));
+    const attached = versions?.detachedPage == null ? null
+      : {...panels,panels:index === versions.detachedPage ? [panel] : []};
     return reply({name:layout ? 'Plan.md' : 'Workshop.md',reason:layout ? 'LAYOUT' : 'OVERLAP',
       common:'# Workshop\nMeet at 10:00\n- [ ] Bring plans',
       local:'# Workshop\nMeet at 11:00\n- [ ] Bring plans',
@@ -1124,9 +1126,9 @@ async function reviewFixture(page, {failure,layout = false,offline = false,graph
       online:!offline,updated:version > 1,page:index,
       graphicChanges:changes && [{page:1,kind:version === 1 ? changes : 'MISSING'}],
       localLayout:graphic && index === 1 ? {...panels,unavailable:version > 1,panels:version > 1 ? [] : [panel]} : undefined,
-      originalLayout:changes && index ? {...panels,panels:[panel]} : panels,
-      cloudLayout:changes ? {...panels,panels:index && version === 1 ? [panel] : []}
-        : layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels});
+      originalLayout:attached ?? (changes && index ? {...panels,panels:[panel]} : panels),
+      cloudLayout:attached ?? (changes ? {...panels,panels:index && version === 1 ? [panel] : []}
+        : layout ? {...panels,panels:index ? [] : [panel],unavailable:index === 1} : panels)});
   });
   const account = await open(page);
   await account.locator('a[href="#account/remarkable/review/' + first.entryId + '"]').click();
@@ -1304,10 +1306,14 @@ test('follow a deleted paragraph to the affected page and accept the notebook on
   const {card,calls} = await reviewFixture(page,{layout:true,unchangedGraphics:true,
     versions:{common,local:common,cloud:common.replace('Rute\n\n','Rute\n'),detachedPage:1}});
   await expect(card).toContainText('På side 2 er håndskrift eller et bilde knyttet til et slettet avsnitt');
+  await expect(card).not.toContainText('forhåndsvalgt');
+  await expect(card.locator('.remarkable-diff [aria-pressed=true]')).toHaveCount(0);
   await expect(card.getByRole('button',{name:'Bruk valget'})).toBeDisabled();
+  await card.evaluate(element=>element.scrollIntoView({block:'start',behavior:'instant'}));
   await captureScreenshot(page,{path:'test-results/remarkable-detached.png',fullPage:true});
   await card.getByRole('button',{name:'Side 2 av 2'}).press('Enter');
   await expect(card.getByRole('heading',{name:'Side 2 av 2'})).toBeFocused();
+  await expect(card.locator('.remarkable-layout img')).toHaveCount(2);
   await card.getByRole('radio',{name:'Bruk reMarkable-versjonen i begge appene'}).check();
   await card.getByRole('button',{name:'Bruk valget'}).press('Enter');
   await expect(card.getByRole('status')).toContainText('Valget er lagret');
