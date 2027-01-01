@@ -138,7 +138,7 @@ public final class ExportCheck {
             long lost = panel.targets().stream().distinct().filter(removed::contains).count();
             System.out.printf("Compared panel %d on page %d. Pictures %d. Strokes %d. "
                     + "Text attachment %s. Removed paragraph targets %d.%n",
-                    index + 1, page, panel.images(), panel.strokes(), difference(same), lost);
+                    index + 1, page, panel.images(), panel.strokes(), lost > 0 ? "lost" : difference(same), lost);
             retained &= same && lost == 0;
         }
         return retained;

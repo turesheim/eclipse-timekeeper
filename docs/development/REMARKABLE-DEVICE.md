@@ -67,6 +67,24 @@ notebook. Dagsverk does not use this experimental layout when sending a note.
    and check the text, checkbox and four pictures. Keep a separate
    export at each stage for comparison.
 
+Compare the fresh baseline with the export after inserting lines.
+Use the original typed Markdown only if the baseline matches it.
+
+```sh
+observed=/path/to/fjord-observations
+python3.13 -B scripts/remarkable/check_exports.py --distribution "$dist" \
+  --source "$kit/inline.md" "$observed/baseline.rmdoc" "$observed/inserted.rmdoc"
+```
+
+The panel numbers follow the current previews on each page. In the
+unmodified sample, panel 2 contains one picture and one pen stroke.
+The checker follows each visible group's native identity and the
+text references of its parent groups. **Text attachment changed**
+means the references differ or the group is new. **Text attachment
+lost** means a reference still points to a paragraph that disappeared
+since the previous export. Both need review even with identical crops.
+An unchanged reference alone cannot show where the tablet drew the group.
+
 ## Distinguish duplicate diagrams
 
 Use a fresh copy of the Coast route sample for each device. Draw an

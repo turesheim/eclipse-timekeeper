@@ -427,6 +427,7 @@ def check_inline_anchors(classes, inline, scratch):
             route = number == 2
             if (not line.startswith(f'Compared panel {number} on page 1. Pictures 1. Strokes {int(route)}.')
                     or ('Text attachment changed.' in line) != (route and retarget)
+                    or ('Text attachment lost.' in line) != (route and case == 'detached')
                     or ('Removed paragraph targets 1.' in line) != (route and case == 'detached')):
                 raise ValueError(f'Incorrect inline association for {case}')
     print('PASS distinguished a lost route anchor, an adjacent blank line and a retargeted picture with identical crops')
