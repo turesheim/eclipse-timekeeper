@@ -479,21 +479,23 @@ The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
 
-The browser then resolves three successive conflicts on **Trip log**.
-For each one it pauses **Synchronization** while two editors change
-the same heading and paragraph. After restart the browser resumes sync
-and compares both edits with the last accepted text.
+The browser then runs four rounds of concurrent edits on **Trip log**.
+It pauses **Synchronization** before each round. After restart the browser
+resumes sync. Three rounds need a decision. In the other round, removing a
+backslash in Dagsverk must let the peer's new heading and time through
+automatically.
 
 | Decision in Desktop | What the other client must see | Extra Dagsverk uploads |
 | --- | --- | --- |
 | **Use the Dagsverk version in both apps** | The Lake survey heading and the new bold **Meet:** label | 1 |
 | **Use the reMarkable version in both apps** | The Fieldwork heading and the peer's updated packing list | 0 |
+| No review after changing `**Meet\:**` to `**Meet:**` | Coast survey and **Meet:** Dusk. | 0 |
 | Choose the peer's heading and the Dagsverk paragraph | Hill survey and the reminder to take the key | 1 |
 
 The two saves by the peer are counted separately in each round. The
-browser checks the exact Markdown, including `**Meet\:**`. The peer
+browser checks the exact Markdown, including the local spelling of the colon. The peer
 checks the visible colon, native emphasis, task states, page identities
-and both PNGs. The next comparison must start from the preceding decision.
+and both PNGs. The next comparison must start from the preceding result.
 
 The peer then moves that notebook to the trash while the server stays
 up. A successful pass can finish just before deletion, so the peer
@@ -872,6 +874,8 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
 | Desktop whole-version decisions | 1440 × 1600 px | `trip-local.png`, `trip-cloud.png` |
+| Desktop automatic sync after removing a colon escape | 1440 × 1250 px | `trip-spelling.png` |
+| Desktop formatted note with the peer's new time | 1440 × 1000 px | `trip-meeting.png` |
 | Desktop paragraph choices and merged draft | 1440 × 1600 px | `trip-review.png` |
 | Desktop note after cloud recovery | 1440 × 1000 px | `trip-restored.png` |
 | Desktop after the peer checks a task on the long page | 1440 × 1000 px | `trail-start.png`, `trail-middle.png`, `trail-finish.png` |

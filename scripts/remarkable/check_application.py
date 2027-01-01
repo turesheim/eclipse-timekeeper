@@ -264,7 +264,7 @@ def exercise():
             with server():
                 desktop(role='member', automatic='extend')
             worker('automatic-extended')
-            for decision in ('local', 'cloud', 'merge'):
+            for decision in ('local', 'cloud', 'spelling', 'merge'):
                 with server():
                     desktop(role='member', automatic='trip-pause', decision=decision)
                 worker('trip-peer', decision=decision)
@@ -713,7 +713,8 @@ def main():
                                  'tasks-markdown.png', 'tasks-reopened.png', 'journal-week.png', 'peer-append.png',
                                  'route-layout.png', 'route-refreshed.png', 'route-saved.png',
                                  'automatic-prefixed.png', 'automatic-extended.png',
-                                 'trip-local.png', 'trip-cloud.png', 'trip-review.png', 'trip-restored.png',
+                                 'trip-local.png', 'trip-cloud.png', 'trip-spelling.png', 'trip-meeting.png',
+                                 'trip-review.png', 'trip-restored.png',
                                  'trail-start.png', 'trail-middle.png', 'trail-finish.png',
                                  'diagram-flow.png', 'diagram-sequence.png', 'diagram-held.png', 'diagram-restored.png',
                                  'diagram-review.png', 'diagram-resolved.png', 'note-now.png', 'automatic-shifted.png'])

@@ -149,17 +149,20 @@ public final class DesktopWorkerProbe {
     private static final String TRIP_UPDATED = TRIP_RETURNED.replace("Take the map.", "Take the **compass** and the map.");
     private static final String TRIP_PREFIXED = TRIP_UPDATED.replace("**compass**", "**brass compass**");
     private static final String TRIP_EXTENDED = TRIP_PREFIXED.replace("compass**", "compass case**");
-    // Three successive conflicts on the same notebook. Each decision becomes the next common version.
-    private record TripConflict(String common, String local, String peer, String result) {}
+    // Each round must start with the result of the preceding sync or decision.
+    private record TripEdits(String common, String local, String peer, String result) {}
     private static final String TRIP_MEETING = TRIP_EXTENDED.replace("the map.", "the map. **Meet\\:** Noon.");
     private static final String TRIP_LAKE = TRIP_MEETING.replace("Fieldwork", "Lake survey").replace("the map.", "the pass.");
     private static final String TRIP_BAY = TRIP_EXTENDED.replace("Fieldwork", "Bay survey").replace("the map.", "the bag.");
-    private static final String TRIP_HILL = TRIP_MEETING.replace("Fieldwork", "Hill survey");
+    private static final String TRIP_DUSK = TRIP_MEETING.replace("Fieldwork", "Coast survey").replace("Noon.", "Dusk.");
+    private static final String TRIP_CLEAN = TRIP_DUSK.replace("\\:", ":");
+    private static final String TRIP_HILL = TRIP_CLEAN.replace("Coast survey", "Hill survey");
     private static final String TRIP_SHARED = TRIP_HILL.replace("the map.", "the key.");
-    private static final Map<String, TripConflict> TRIP_CONFLICTS = Map.of(
-            "local", new TripConflict(TRIP_EXTENDED, TRIP_LAKE, TRIP_BAY, TRIP_LAKE),
-            "cloud", new TripConflict(TRIP_LAKE, TRIP_BAY, TRIP_MEETING, TRIP_MEETING),
-            "merge", new TripConflict(TRIP_MEETING, TRIP_LAKE.replace("the pass.", "the key."),
+    private static final Map<String, TripEdits> TRIP_EDITS = Map.of(
+            "local", new TripEdits(TRIP_EXTENDED, TRIP_LAKE, TRIP_BAY, TRIP_LAKE),
+            "cloud", new TripEdits(TRIP_LAKE, TRIP_BAY, TRIP_MEETING, TRIP_MEETING),
+            "spelling", new TripEdits(TRIP_MEETING, TRIP_MEETING.replace("\\:", ":"), TRIP_DUSK, TRIP_CLEAN),
+            "merge", new TripEdits(TRIP_CLEAN, TRIP_CLEAN.replace("Coast survey", "Lake survey").replace("the map.", "the key."),
                     TRIP_HILL.replace("the map.", "the lamp."), TRIP_SHARED));
     private static final String TRIP_SHIFTED = TRIP_SHARED.replace("Take the", "At dawn.\nTake the");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
@@ -304,7 +307,7 @@ public final class DesktopWorkerProbe {
         var notes = JsonValues.object().put("original", TRIP).put("returned", TRIP_RETURNED).put("updated", TRIP_UPDATED)
                 .put("prefixed", TRIP_PREFIXED).put("extended", TRIP_EXTENDED)
                 .put("shared", TRIP_SHARED).put("shifted", TRIP_SHIFTED);
-        notes.set("conflicts", JsonValues.MAPPER.valueToTree(TRIP_CONFLICTS));
+        notes.set("edits", JsonValues.MAPPER.valueToTree(TRIP_EDITS));
         Files.write(Path.of("/tmp/trip.json"), JsonValues.MAPPER.writeValueAsBytes(notes));
         String table = "| Day | Distance | Temperature |\n| --- | ---: | ---: |\n"
                 + "| Monday | 8 km | 12 °C |\n| Tuesday | 5 km | 9 °C |\n";
@@ -459,7 +462,7 @@ public final class DesktopWorkerProbe {
     /** Each round has two peer saves. Adopting the peer copy must not publish it again. */
     private static void reviewTrip(RemarkableCloud peer, RemarkableLibrary cloud, CloudProbe.Writer writer,
             String stage, String decision) throws Exception {
-        var conflict = TRIP_CONFLICTS.get(decision);
+        var edits = TRIP_EDITS.get(decision);
         var before = JsonValues.MAPPER.readTree(TRIP_LIBRARY.toFile());
         var entries = before.path("entries");
         String ids = Files.readString(Path.of("/tmp/automatic-notebook"));
@@ -479,7 +482,12 @@ public final class DesktopWorkerProbe {
             }
         }
         long writes = cloud.root().generation() - start;
-        int expected = editing ? 0 : restoring ? 5 : decision.equals("cloud") ? 2 : 3;
+        int publications = switch (decision) {
+            case "cloud", "spelling" -> 0;
+            case "local", "merge" -> 1;
+            default -> throw new IllegalArgumentException("Unexpected Trip log round");
+        };
+        int expected = editing ? 0 : restoring ? 5 : 2 + publications;
         check(entries.size() == cloud.entries().size() && writes == expected,
                 "Unexpected publication count during " + stage + ": " + writes);
         for (var item : cloud.entries().values()) {
@@ -490,20 +498,20 @@ public final class DesktopWorkerProbe {
         check(!metadata.deleted() && metadata.parent().equals(parts[1]) && parts[1].equals(before.path("folder").asText()),
                 "Trip log did not return to its original folder");
         var book = cloud.download(doc, metadata.revision());
-        check(parts[3].equals(checkTrip(book, identity, editing ? conflict.common() : conflict.result())),
+        check(parts[3].equals(checkTrip(book, identity, editing ? edits.common() : edits.result())),
                 "Trip log changed page or picture identities");
         if (editing) {
-            String heading = conflict.peer().lines().findFirst().orElseThrow()
-                    + conflict.common().substring(conflict.common().indexOf('\n'));
-            WorkerProbe.peerEdit(peer, identity, conflict.common(), heading);
-            WorkerProbe.peerEdit(peer, identity, heading, conflict.peer());
+            String heading = edits.peer().lines().findFirst().orElseThrow()
+                    + edits.common().substring(edits.common().indexOf('\n'));
+            WorkerProbe.peerEdit(peer, identity, edits.common(), heading);
+            WorkerProbe.peerEdit(peer, identity, heading, edits.peer());
             System.out.println("PASS peer edited both paragraphs while the saved selection was paused");
             return;
         }
         if (stage.equals("trip-chosen")) {
             rememberLibrary(cloud, parts[1], TRIP_LIBRARY);
-            System.out.println("PASS peer verified the complete " + decision + " version, both pictures and "
-                    + (writes - 2) + " Dagsverk publications");
+            System.out.println("PASS peer verified both pictures and the " + decision
+                    + " result with Dagsverk uploads = " + publications);
             return;
         }
         var saved = Path.of("/tmp/trip-members.json");
