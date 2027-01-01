@@ -501,6 +501,43 @@ class VaultRemarkableWorkerTest {
         assertEquals(3, f.run().unchanged());
     }
 
+    @Test void explicitTextChoicesCanReplaceEmphasisAndKeepSyncOn() throws Exception {
+        for (String choice : List.of("LOCAL", "CLOUD", "MERGE")) {
+            var f = new Fixture(false);
+            String header = "\ufeff---\r\nprivate: yes\r\n---\r\n";
+            String original = header + "# Avtale\r\n- **Fri telefon\\:** Antatt dekket.\r\nKontor";
+            String tablet = original.replace("Antatt dekket", "Dekket");
+            String local = original.replace("**Fri telefon\\:** Antatt dekket", "Fri telefon: Delvis dekket");
+            String merged = "# Avtale\n- *Fri telefon\\:* Avtalt med arbeidsgiver.\nKontor";
+            f.write(original.getBytes(UTF_8));
+            assertEquals(3, f.run().accepted());
+            var before = f.accepted(f.note);
+            f.tablet(original.getBytes(UTF_8), tablet.getBytes(UTF_8));
+            f.write(local.getBytes(UTF_8));
+            assertEquals(1, f.run().review());
+            f.service.puts.clear();
+            var view = f.observe().page(0, null);
+            assertTrue(view.body().path("canUseLocal").asBoolean(), choice);
+            assertTrue(view.body().path("canUseCloud").asBoolean());
+            f.resolve(view.etag(), choice, "MERGE".equals(choice) ? merged : null);
+            String expected = switch (choice) {
+                case "LOCAL" -> local;
+                case "CLOUD" -> tablet;
+                default -> header + merged.replace("\n", "\r\n");
+            };
+            assertArrayEquals(expected.getBytes(UTF_8), f.read());
+            assertTrue(f.service.puts.isEmpty());
+            if ("CLOUD".equals(choice)) assertEquals(3, f.run().unchanged());
+            else assertEquals(1, f.run().accepted());
+            var accepted = f.accepted(f.note);
+            assertArrayEquals(expected.getBytes(UTF_8), accepted.source());
+            assertEquals(before.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList(),
+                    accepted.baseline().spans().stream().map(RemarkableSource.Span::anchor).toList());
+            assertEquals(3, f.run().unchanged());
+            assertEquals("CLOUD".equals(choice) ? 0 : 1, java.util.Collections.frequency(f.service.puts, "root"));
+        }
+    }
+
     @Test void aLaterEditCannotReuseApprovalForAReviewedMultiParagraphWrite() throws Exception {
         for (boolean peer : List.of(false, true)) {
             var f = overlap();
