@@ -349,6 +349,13 @@ take their own scalar IDs, including the reset after each span. Highlighted
 words use bold. HTTP links show their address. Local picture links become
 captions on the text page.
 
+When a local line differs only in colon escapes inside mapped bold or
+italic text, the merge uses that spelling for the common line before
+applying tablet edits. It checks the saved source and anchors first,
+then binds the temporary spelling to the same native text. Literal
+escapes in code, links and older notebooks stay significant. The saved
+source changes only when sync accepts the result.
+
 Long notes keep all their text on one scrolling page. Each new run of
 characters or formatting switch follows the last scalar already written
 and has an open right boundary. A later insertion references the two

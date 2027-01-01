@@ -658,7 +658,7 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
   const last = '/tmp/trip-last-success';
   const path = '/api/v1/notes/entries/'+id+'/content';
   const read = async () => (await api.get(path,{headers})).text();
-  const conflict = trip.conflicts[data.decision];
+  const edits = trip.edits[data.decision];
   if (data.automatic === 'trip-pause') {
     stage = 'pause the saved selection before two independent edits';
     await expect(toggle).toBeChecked();
@@ -666,16 +666,42 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await expect(progress).toContainText('Sync paused');
     await expect(toggle).not.toBeChecked();
     const source = await api.get(path,{headers});
-    expect(await source.text()).toBe(conflict.common);
+    expect(await source.text()).toBe(edits.common);
     await replace(api,{...headers,'Content-Type':'application/octet-stream'},path,source.headers().etag,
-      Buffer.from(conflict.local));
-    expect(await read()).toBe(conflict.local);
+      Buffer.from(edits.local));
+    expect(await read()).toBe(edits.local);
     expect((await status()).phase).toBe('PAUSED');
   } else if (data.automatic === 'trip-review') {
     stage = 'resume the saved selection after both edits';
     await expect(progress).toContainText('Sync paused');
     await expect(toggle).not.toBeChecked();
     await toggle.press('Space');
+    if (data.decision === 'spelling') {
+      stage = 'receive the peer edit while removing the escaped colon in Dagsverk';
+      await expect.poll(read,poll).toBe(edits.result);
+      await converged();
+      await progress.getByRole('button',{name:'Refresh status'}).click();
+      await expect(progress).toContainText('Up to date in the cloud');
+      await expect(toggle).toBeChecked();
+      await expect(card.locator('.remarkable-problem')).toHaveCount(0);
+      await page.mouse.move(1,1);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.setViewportSize({width:1440,height:1250});
+      await page.screenshot({path:'/evidence/trip-spelling.png'});
+      await page.setViewportSize({width:1440,height:1000});
+      await page.locator('[data-tab=notes]').click();
+      await page.locator('#notes-navigation').getByRole('button',{name:/Trip log\.md$/}).click();
+      const note = page.locator('#notes-formatted');
+      await expect(note).toContainText('Coast survey');
+      await expect(note).toContainText('Meet: Dusk.');
+      await expect(note.locator('strong').filter({hasText:/^Meet:$/})).toBeVisible();
+      await waitForTripPictures(note);
+      await page.mouse.move(1,1);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.screenshot({path:'/evidence/trip-meeting.png'});
+      console.log('PASS Desktop received the peer time and kept the local colon spelling without review');
+      return;
+    }
     await expect.poll(async()=> (await status()).phase,poll).toBe('ATTENTION');
     await progress.getByRole('button',{name:'Refresh status'}).click();
     stage = 'open the two overlapping paragraphs';
@@ -684,10 +710,10 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await progress.getByRole('link',{name:'Compare versions of Trip log'}).click();
     await expect(page.locator('.remarkable-review .remarkable-text')).toHaveCount(3);
     expect(await page.locator('.remarkable-review .remarkable-text').allTextContents()).toEqual(
-      [conflict.common,conflict.local,conflict.peer]);
+      [edits.common,edits.local,edits.peer]);
     if (data.decision === 'merge') {
       stage = 'combine the peer heading and local paragraph';
-      await applyComparison(page,'trip-review',{first:'Use reMarkable',second:'Use Dagsverk',text:conflict.result});
+      await applyComparison(page,'trip-review',{first:'Use reMarkable',second:'Use Dagsverk',text:edits.result});
     } else {
       const name = data.decision === 'local' ? 'Dagsverk' : 'reMarkable';
       stage = 'choose the complete ' + name + ' version for both apps';
@@ -695,7 +721,7 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     }
     await converged();
     stage = 'read the accepted ' + data.decision + ' version';
-    expect(await read()).toBe(conflict.result);
+    expect(await read()).toBe(edits.result);
     if (data.decision === 'merge') writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
     console.log('PASS Desktop saved the exact ' + data.decision + ' version and kept automatic sync enabled');
   } else {

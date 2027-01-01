@@ -214,7 +214,11 @@ final class RemarkableMerge {
                 if (before.isEmpty()) return original;
                 after = RemarkableMarkup.project(body);
             }
-            if (!before.get(i).withoutColonEscapes().equals(after.get(i).withoutColonEscapes())) continue;
+            var oldBlock = before.get(i);
+            var newBlock = after.get(i);
+            if (!oldBlock.text().equals(newBlock.text()) || oldBlock.style() != newBlock.style()
+                    || !oldBlock.formats().equals(newBlock.formats())
+                    || !oldBlock.withoutColonEscapes().equals(newBlock.withoutColonEscapes())) continue;
             if (adjusted == null) adjusted = new ArrayList<>(prior);
             adjusted.set(i, new Line(line.anchor(), local));
         }

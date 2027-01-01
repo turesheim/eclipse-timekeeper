@@ -173,6 +173,7 @@ highlights and bold text alike.
 | Markdown in Dagsverk | What appears on reMarkable |
 | --- | --- |
 | `**blue**` or `__blue__` | **blue** |
+| `**Meet\:**` or `**Meet:**` | **Meet:** with the colon in bold |
 | `*Ada*` or `_Ada_` | *Ada* |
 | `==weather==` | **weather** in bold, without a coloured background |
 | `` `print()` `` | Ordinary text, without backticks or a special code font |
@@ -193,6 +194,11 @@ Dagsverk uses the original note to put the edit back inside the right
 markers. For example, extending **blue** to **light blue** in a highlight
 gives `==light blue==`. Unchanged lines, list markers, line endings and
 frontmatter are preserved.
+
+If you change only the backslash before a colon in bold or italic text,
+Dagsverk keeps your spelling. For example, change `**Meet\:** Noon` to
+`**Meet:** Noon` while someone edits the time to Dusk on the tablet.
+Both apps will show **Meet:** Dusk. A backslash in code stays literal.
 
 You can add a first heading, task or emphasis to a plain note you
 started in Dagsverk. You can also append formatted tasks. Changing
