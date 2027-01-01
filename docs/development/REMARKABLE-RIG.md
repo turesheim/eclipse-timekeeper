@@ -479,19 +479,30 @@ The browser never requests **Sync now**. The test checks the
 local ID, the remote folder and document IDs, the unchanged control
 note, the cloud generation and all unrelated entries.
 
-After the **Trip log** check the browser pauses the selection with the
-**Synchronization** switch. Two editors change the same heading and
-paragraph. After restart, the browser resumes sync and chooses the peer's
-heading and the Dagsverk paragraph. The test compares all three inputs,
-the draft, the saved Markdown and the text read back by the peer.
+The browser then resolves three successive conflicts on **Trip log**.
+For each one it pauses **Synchronization** while two editors change
+the same heading and paragraph. After restart the browser resumes sync
+and compares both edits with the last accepted text.
+
+| Decision in Desktop | What the other client must see | Extra Dagsverk uploads |
+| --- | --- | --- |
+| **Use the Dagsverk version in both apps** | The Lake survey heading and the new bold **Meet:** label | 1 |
+| **Use the reMarkable version in both apps** | The Fieldwork heading and the peer's updated packing list | 0 |
+| Choose the peer's heading and the Dagsverk paragraph | Hill survey and the reminder to take the key | 1 |
+
+The two saves by the peer are counted separately in each round. The
+browser checks the exact Markdown, including `**Meet\:**`. The peer
+checks the visible colon, native emphasis, task states, page identities
+and both PNGs. The next comparison must start from the preceding decision.
 
 The peer then moves that notebook to the trash while the server stays
 up. A successful pass can finish just before deletion, so the peer
 waits for the next provider generation and checks the original notebook
 in its original folder. The browser then checks for a new successful
 automatic pass with no restart or manual request. Every file except the metadata must
-match the accepted merge. The library generation must account for two
-peer edits, one merge, the move to the trash and one restoration.
+match the accepted merge. From the start of the last round the library
+generation must account for two peer edits, one merge, the move to the
+trash and one restoration.
 
 Next the user selects **North trail.md**. A peer reads all 13 sections
 from a single native page and checks one task in the middle. Desktop
@@ -845,9 +856,12 @@ two worker passes leave the conflict open without publishing anything.
 Open the affected page from the first page of the comparison. The
 original and moved images have identical preview pixels. Desktop must
 explain the position change, then the missing image after the next
-restart. Only keeping both versions is available. These are synthetic
-edits to the test service. Check actual image behavior separately on
-the tablet as described in [the device guide](REMARKABLE-DEVICE.md).
+restart. For either text choice or a merge, Desktop must explain that
+saving the text stops sync for this note and leaves the notebook alone.
+Choosing **Keep both** offers a separate native file instead. The rig
+leaves the moved and missing image comparisons unresolved. Check actual
+image behavior separately on the tablet as described in
+[the device guide](REMARKABLE-DEVICE.md).
 
 ### Desktop evidence
 
@@ -857,6 +871,7 @@ The full Desktop rehearsal writes these synthetic screenshots.
 | --- | --- | --- |
 | Desktop after provider restart | 1440 × 1000 px | `device-rejected.png`, `device-renewed.png` |
 | Desktop before and after the peer edit and the next save | 1440 × 1000 px | `automatic-original.png`, `automatic-returned.png`, `automatic-updated.png` |
+| Desktop whole-version decisions | 1440 × 1600 px | `trip-local.png`, `trip-cloud.png` |
 | Desktop paragraph choices and merged draft | 1440 × 1600 px | `trip-review.png` |
 | Desktop note after cloud recovery | 1440 × 1000 px | `trip-restored.png` |
 | Desktop after the peer checks a task on the long page | 1440 × 1000 px | `trail-start.png`, `trail-middle.png`, `trail-finish.png` |
