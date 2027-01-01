@@ -103,6 +103,51 @@ class RemarkableMarkupTest {
         assertArrayEquals(source, RemarkableCopy.prepare(note, source, notebook).open().source());
     }
 
+    @Test void changingOnlyColonEscapesKeepsTheTabletEditAndLocalSpelling() throws Exception {
+        for (boolean adding : List.of(false, true)) {
+            String escaped = HEADER + "# Trip\r\n-\u00a0**Meet\\:**\u00a0Before lunch.\r\n- *Place\\:* Lake";
+            String plain = escaped.replace("\\:", ":");
+            String original = adding ? plain : escaped;
+            String local = (adding ? escaped : plain).replace("private: local", "private: changed");
+            var notebook = book(original);
+            byte[] before = original.getBytes(UTF_8);
+            var baseline = RemarkableText.read(notebook).bind(note, before);
+            var tablet = edit(notebook, original, original.replace("Before", "After"));
+            var result = RemarkableMerge.compare(note, before, notebook, baseline,
+                    local.getBytes(UTF_8), tablet, UUID.randomUUID());
+            assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+            assertArrayEquals(local.replace("Before", "After").getBytes(UTF_8), result.localEdit());
+            assertNull(result.cloudEdit());
+            assertTrue(result.remember());
+            var next = RemarkableText.read(tablet).bind(note, result.localEdit());
+            var repeated = RemarkableMerge.compare(note, result.localEdit(), tablet, next,
+                    result.localEdit(), tablet, UUID.randomUUID());
+            assertEquals(RemarkableMerge.Issue.NONE, repeated.issue());
+            assertFalse(repeated.remember());
+        }
+    }
+
+    @Test void cleaningSeveralEscapesAndEditingOneHeadingNeedsOnlyOneNativeEdit() throws Exception {
+        String original = "# Trip\n- **Time\\:** Noon\n- **Place\\:** Island";
+        var notebook = book(original);
+        byte[] before = original.getBytes(UTF_8);
+        var baseline = RemarkableText.read(notebook).bind(note, before);
+        String local = original.replace("\\:", ":");
+        var cleaned = RemarkableMerge.compare(note, before, notebook, baseline, local.getBytes(UTF_8),
+                notebook, UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.NONE, cleaned.issue());
+        assertTrue(cleaned.remember());
+        assertNull(cleaned.localEdit());
+        assertNull(cleaned.cloudEdit());
+        String updated = local.replace("Trip", "Walk");
+        var result = RemarkableMerge.compare(note, before, notebook, baseline, updated.getBytes(UTF_8),
+                notebook, UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertNull(result.localEdit());
+        assertEquals("Walk\nTime: Noon\nPlace: Island", visible(result.cloudEdit()));
+        RemarkableText.read(result.cloudEdit()).bind(note, updated.getBytes(UTF_8));
+    }
+
     @Test void anOlderLiteralEmphasisSpanDoesNotPreventAnUnrelatedEditOrReadback() throws Exception {
         String source = "# Avtale\n- **Fri telefon\\:** Antatt dekket.\nArbeidsgiver";
         // An earlier writer left the inline span literal but used a native heading and bullet.
