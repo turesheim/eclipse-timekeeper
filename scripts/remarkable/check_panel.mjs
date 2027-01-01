@@ -168,7 +168,7 @@ async function exercise() {
       stage = 'read all three versions of ' + name;
       await expect(review.locator('.remarkable-text')).toHaveCount(3);
       expect(await review.locator('.remarkable-text').allTextContents()).toEqual(versions);
-      for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+      for (const label of ['Use the Dagsverk version in both apps','Use the reMarkable version in both apps','Merge the text myself']) {
         stage = 'offer ' + label + ' for ' + name;
         await expect(review.getByRole('radio',{name:label})).toBeEnabled();
       }
@@ -623,16 +623,23 @@ async function automaticSync(page,api,headers,card) {
   }
 }
 
-async function applyComparison(page,first,second,text,image) {
+async function applyComparison(page,image,{first,second,text,whole}) {
   const review = page.locator('.remarkable-review');
   const changes = review.getByRole('group',{name:/^Change /});
   await expect(changes).toHaveCount(2);
   await expect(changes.locator('[aria-pressed=true]')).toHaveCount(0);
-  const apply = review.getByRole('button',{name:'Apply decision'});
-  await changes.first().getByRole('button',{name:first,exact:true}).press('Space');
-  await expect(apply).toBeDisabled();
-  await changes.last().getByRole('button',{name:second,exact:true}).press('Enter');
-  await expect(review.getByLabel('Merged text')).toHaveValue(text);
+  const apply = review.getByRole('button',{name:'Apply decision',exact:true});
+  if (!whole) {
+    await changes.first().getByRole('button',{name:first,exact:true}).press('Space');
+    await expect(apply).toBeDisabled();
+    await changes.last().getByRole('button',{name:second,exact:true}).press('Enter');
+    await expect(review.getByLabel('Merged text')).toHaveValue(text);
+  } else {
+    await expect(apply).toBeDisabled();
+    await review.getByRole('radio',{name:'Use the '+whole+' version in both apps',exact:true}).check();
+    await expect(changes.locator('[aria-pressed=true]')).toHaveCount(0);
+    await expect(review.getByLabel('Merged text')).toBeHidden();
+  }
   await expect(apply).toBeEnabled();
   await review.evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
   await expect(changes.first()).toBeInViewport();
@@ -651,6 +658,7 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
   const last = '/tmp/trip-last-success';
   const path = '/api/v1/notes/entries/'+id+'/content';
   const read = async () => (await api.get(path,{headers})).text();
+  const conflict = trip.conflicts[data.decision];
   if (data.automatic === 'trip-pause') {
     stage = 'pause the saved selection before two independent edits';
     await expect(toggle).toBeChecked();
@@ -658,10 +666,10 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await expect(progress).toContainText('Sync paused');
     await expect(toggle).not.toBeChecked();
     const source = await api.get(path,{headers});
-    expect(await source.text()).toBe(trip.extended);
+    expect(await source.text()).toBe(conflict.common);
     await replace(api,{...headers,'Content-Type':'application/octet-stream'},path,source.headers().etag,
-      Buffer.from(trip.local));
-    expect(await read()).toBe(trip.local);
+      Buffer.from(conflict.local));
+    expect(await read()).toBe(conflict.local);
     expect((await status()).phase).toBe('PAUSED');
   } else if (data.automatic === 'trip-review') {
     stage = 'resume the saved selection after both edits';
@@ -675,14 +683,21 @@ async function reviewTrip(page,api,headers,card,trip,id,poll,converged) {
     await page.setViewportSize({width:1440,height:1600});
     await progress.getByRole('link',{name:'Compare versions of Trip log'}).click();
     await expect(page.locator('.remarkable-review .remarkable-text')).toHaveCount(3);
-    expect(await page.locator('.remarkable-review .remarkable-text').allTextContents()).toEqual([trip.extended,trip.local,trip.peer]);
-    stage = 'combine the peer heading and local paragraph';
-    await applyComparison(page,'Use reMarkable','Use Dagsverk',trip.shared,'trip-review');
+    expect(await page.locator('.remarkable-review .remarkable-text').allTextContents()).toEqual(
+      [conflict.common,conflict.local,conflict.peer]);
+    if (data.decision === 'merge') {
+      stage = 'combine the peer heading and local paragraph';
+      await applyComparison(page,'trip-review',{first:'Use reMarkable',second:'Use Dagsverk',text:conflict.result});
+    } else {
+      const name = data.decision === 'local' ? 'Dagsverk' : 'reMarkable';
+      stage = 'choose the complete ' + name + ' version for both apps';
+      await applyComparison(page,'trip-'+data.decision,{whole:name});
+    }
     await converged();
-    stage = 'read the accepted merge before the trash test';
-    expect(await read()).toBe(trip.shared);
-    writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
-    console.log('PASS Desktop merged a peer heading with local prose and kept automatic sync enabled');
+    stage = 'read the accepted ' + data.decision + ' version';
+    expect(await read()).toBe(conflict.result);
+    if (data.decision === 'merge') writeFileSync(last,(await status()).lastSuccess,{flag:'wx',mode:0o600});
+    console.log('PASS Desktop saved the exact ' + data.decision + ' version and kept automatic sync enabled');
   } else {
     const previousSuccess = readFileSync(last,'utf8');
     const wait = 'wait for a fresh automatic pass after the peer trashed the notebook';
@@ -801,7 +816,7 @@ async function checkDiagramInk(page,api,headers,poll,converged) {
     await page.getByRole('link',{name:'Compare versions of Coast route'}).click();
     const shared = prose(original);
     const body = shared.slice(shared.indexOf('# Coast route')).replaceAll('\r\n','\n');
-    await applyComparison(page,'Use Dagsverk','Use reMarkable',body,'diagram-review');
+    await applyComparison(page,'diagram-review',{first:'Use Dagsverk',second:'Use reMarkable',text:body});
     await converged();
     expect((await (await api.get(content,{headers})).body()).equals(Buffer.from(shared))).toBe(true);
     stage = 'reopen the synchronized annotations on the same two occurrences';
@@ -1221,6 +1236,21 @@ async function pinnedNote(page,card,moved) {
   }
 }
 
+async function checkLayoutChoices(review) {
+  stage = 'verify that unsafe text decisions explicitly stop synchronization';
+  await expect(review.getByRole('radio',{checked:true})).toHaveCount(0);
+  await expect(review.getByRole('button',{name:'Apply decision'})).toBeDisabled();
+  await expect(review.getByRole('radio',{name:/in both apps/})).toHaveCount(0);
+  for (const label of ['Keep the Dagsverk text','Use the reMarkable text in this note','Merge the text myself']) {
+    await review.getByRole('radio',{name:label,exact:true}).check();
+    await expect(review.getByRole('button',{name:'Save text and stop syncing this note'})).toBeEnabled();
+    await expect(review.getByText(/The reMarkable notebook stays as it is/)).toBeVisible();
+  }
+  await review.getByRole('radio',{name:'Keep both and stop syncing this note'}).check();
+  await expect(review.getByRole('button',{name:'Save a separate copy'})).toBeEnabled();
+  await expect(review.getByText(/The reMarkable notebook stays as it is/)).toBeHidden();
+}
+
 async function compareRoute(page,issues,removed) {
   stage = 'inspect a changed placement on the restored Route page';
   const message = removed ? 'The image is missing from this page' : 'The image position, size or crop has changed';
@@ -1236,8 +1266,8 @@ async function compareRoute(page,issues,removed) {
   await expect(images).toHaveCount(removed ? 2 : 3);
   await images.evaluateAll(items=>Promise.all(items.map(item=>item.decode())));
   if (!removed) expect(await images.first().getAttribute('src')).toBe(await images.last().getAttribute('src'));
-  await expect(review.getByRole('radio',{name:'Keep both and stop syncing this note'})).toBeEnabled();
-  await expect(review.getByRole('radio').and(review.locator(':enabled'))).toHaveCount(1);
+  await checkLayoutChoices(review);
+  await title.focus();
   const name = removed ? 'missing' : 'moved';
   await page.mouse.move(1,1);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -1259,8 +1289,7 @@ async function resolveLayout(page,api,headers) {
   const review = page.locator('.remarkable-review');
   const keep = review.getByRole('radio',{name:'Keep both and stop syncing this note'});
   const save = review.getByRole('button',{name:'Save a separate copy'});
-  await expect(review.getByRole('radio',{name:'Keep the Dagsverk text'})).toBeDisabled();
-  await expect(review.getByRole('radio',{name:'Use the reMarkable text in this note'})).toBeDisabled();
+  await checkLayoutChoices(review);
   await review.getByRole('button',{name:'Next page'}).press('Enter');
   await expect(review.locator('.remarkable-text')).toHaveCount(3);
   expect(await review.locator('.remarkable-text').allTextContents()).toEqual([routeSource,routeSource,routeSource]);
@@ -1270,7 +1299,7 @@ async function resolveLayout(page,api,headers) {
   const local = review.getByRole('img',{name:'Graphic from the current note for page 2'});
   const before = await local.getAttribute('src');
   expect(before).not.toBe(await panels.first().getAttribute('src'));
-  await keep.press('Space');
+  await expect(keep).toBeChecked();
   await expect(save).toBeEnabled();
   await page.screenshot({path:'/evidence/route-layout.png',fullPage:true});
 

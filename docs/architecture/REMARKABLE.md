@@ -1027,24 +1027,27 @@ Mapped pictures must still be attached to their original source and
 the preview references must match. Changes requiring reflow on ink
 or movement of a graphic remain blocked.
 
-For a layout conflict on a Dagsverk-created notebook, a text decision
-is available when the live native members exactly match both the
-retained copy and the common baseline. This path requires a clean text
-page followed by figure pages with at least one annotated table or
-diagram. Any accompanying PNG links must resolve to the same selected
-dependencies with the same hashes. The comparison leaves every change for
-the owner to choose, since a one-sided edit may affect the drawing.
-Reconstructing the source and checking the proposed body must preserve
-the mapped figures and their ink. A later tablet edit invalidates the
-comparison, even if all visible text is identical.
+Adopting the current notebook can succeed even when writing new text
+would move ink on a page. The server must be able to reconstruct the
+source against the observed notebook, preserve existing page identities
+in order and bind the result to the native text. A layout conflict with
+mapped figures also requires the original figure scenes and unchanged
+linked PNGs. The comparison leaves every change for the owner to choose,
+since even a one-sided edit may affect the drawing. A local version or
+merged draft must pass a separate check that the proposed write leaves
+the mapped figures and their ink intact. A later tablet edit invalidates
+the comparison, even if all visible text is identical.
 
 The worker can use this explicit edit only for the reviewed local
 entry tag, cloud revision, native members and unchanged attachments.
 Any later edit goes through the normal three-way comparison. Accepting
 a new base or retaining a new conflict clears the previous approval.
-Keeping both adds the native notebook as a separate
-`.rmdoc` next to the original note and excludes the note from sync.
-The original Markdown and cloud notebook stay unchanged.
+If the owner explicitly chooses to stop syncing this note, a text
+decision can instead save the chosen body locally. The server keeps
+the pre-decision Markdown and current native notebook together in
+private recovery storage. Keeping both adds the native notebook as a
+separate `.rmdoc` next to the unchanged note. Both options exclude only
+this note and leave the cloud notebook in place.
 
 In addition to the active baseline and any unresolved comparison, the
 server keeps the most recently resolved variant and prior common copy

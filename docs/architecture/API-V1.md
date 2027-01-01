@@ -1456,12 +1456,22 @@ access and the current comparison. `LOCAL` and `CLOUD` select a complete
 text version. For `MERGE`, send the complete reviewed Markdown body
 in `text`, using LF separators. Omit private frontmatter and generated
 preview references. The server reconstructs these from the note.
-When `canUseCloud` is true a `LAYOUT` comparison can also accept
-`CLOUD` or a reviewed `MERGE` preserving the annotated graphics.
-Check `canUseLocal` separately. An unsafe draft returns 422 and
-leaves the comparison open.
-Only `BOTH` creates a separate native file and stops sync for the note.
-A 422 leaves the comparison intact. A 412 requires a fresh comparison.
+
+For a decision that keeps the note selected, check `canUseLocal` for
+`LOCAL` and `canUseCloud` for `CLOUD` or `MERGE`. A merge must also
+pass the layout checks for the actual draft. A 422 leaves the comparison
+intact. A 412 requires a fresh comparison.
+
+To save the text in Dagsverk and exclude just this note from sync,
+send `localOnly: true` with `LOCAL`, `CLOUD` or `MERGE` after the owner
+explicitly chooses to stop. This still requires a current online
+comparison. The response includes `stopped: true` and `copyName: null`.
+The current notebook stays in place. Never retry a failed decision
+with this flag automatically.
+
+`BOTH` keeps the Markdown, saves a separate native file beside the note,
+and stops sync for it. The response gives the filename in `copyName`.
+Omit `localOnly` and `text` for this choice.
 See the [resolution rules](REMARKABLE.md#comparing-a-held-notebook).
 
 ## Notes collection API (schema 10)
