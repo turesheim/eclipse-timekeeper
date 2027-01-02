@@ -249,6 +249,14 @@ class RemarkableMarkupTest {
         assertTrue(visible(changed).contains("**Fri telefon\\:**"));
         assertArrayEquals(edited.getBytes(UTF_8),
                 RemarkableText.read(changed).patch(note, bytes, baseline, prior).orElseThrow());
+
+        var refreshed = RemarkableTextEdit.typeset(note, changed, edited.getBytes(UTF_8), UUID.randomUUID(), true);
+        var current = RemarkableText.read(refreshed);
+        assertEquals("Avtale\nFri telefon: Antatt dekket.\nBedriften", visible(refreshed));
+        assertTrue(current.hasInlineStyle(baseline.paragraphs().get(1).anchor()));
+        assertEquals(baseline.paragraphs().stream().map(RemarkableSource.Span::anchor).toList(),
+                current.bind(note, edited.getBytes(UTF_8)).paragraphs().stream().map(RemarkableSource.Span::anchor).toList());
+        assertSame(refreshed, RemarkableTextEdit.typeset(note, refreshed, edited.getBytes(UTF_8), UUID.randomUUID(), true));
     }
 
     @Test void reviewCanRecoverNativeFormatChangesAroundAnEscapedColon() throws Exception {

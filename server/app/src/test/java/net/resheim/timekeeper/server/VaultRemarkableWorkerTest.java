@@ -2319,6 +2319,50 @@ class VaultRemarkableWorkerTest {
         assertTrue(f.service.puts.isEmpty());
     }
 
+    @Test void aFormattingChangeCannotReflowTheTextBeneathAPenStroke() throws Exception {
+        var f = new Fixture(false);
+        var source = "# Hike\n\nMeeting point".getBytes(UTF_8);
+        var old = previousExport(f, source, false, true);
+        var library = f.library();
+        var remote = old.notebook().document();
+        var page = old.notebook().pages().getFirst().id();
+        var annotated = RemarkableNotebookTest.annotate(old.notebook(), page);
+        var target = new Target(f.owner, f.current().account(), f.note, remote, UUID.randomUUID(),
+                library.root(), library.metadata(remote).revision());
+        notebook(library, target, annotated).orElseThrow().send(f.independent(target));
+        f.service.puts.clear();
+        assertEquals(1, f.run().accepted());
+        var withPreview = f.read();
+        assertEquals(1, f.run().accepted());
+        assertEquals(3, f.run().unchanged());
+        assertTrue(RemarkableMerge.sameMembers(annotated, f.accepted(f.note).notebook()));
+        assertArrayEquals(withPreview, f.read());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void stalePresentationSurvivesASimultaneousLocalEditAndAConflictDecision() throws Exception {
+        var f = new Fixture(false);
+        var source = "# Tide\n\nArrival at noon.".getBytes(UTF_8);
+        var tablet = "# Tide\n\nArrival at dawn.".getBytes(UTF_8);
+        var local = "# Tide\n\nArrival at dusk.".getBytes(UTF_8);
+        previousExport(f, source, false, true);
+        f.tablet(source, tablet);
+        f.write(local);
+        f.service.puts.clear();
+        assertEquals(1, f.run().review());
+        assertEquals(1, f.run().review());
+        assertTrue(f.service.puts.isEmpty());
+        assertArrayEquals(local, f.read());
+        f.resolve(f.observe().page(0, null).etag(), "LOCAL", null);
+        assertEquals(1, f.run().accepted());
+        assertEquals(1, f.progress().body().path("queued").asInt());
+        assertEquals(1, f.run().accepted());
+        var saved = f.accepted(f.note);
+        assertEquals(2, saved.baseline().paragraphs().size());
+        assertArrayEquals(local, saved.source());
+        assertEquals(3, f.run().unchanged());
+    }
+
     @Test void upgradesTheFirstExportInPlaceIncludingAnInlinePictureWithoutReplacingAnExistingPage() throws Exception {
         var f = new Fixture(false);
         var first = f.picture("Studio/Map.png");
