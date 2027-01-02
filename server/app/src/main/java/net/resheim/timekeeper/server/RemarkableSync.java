@@ -234,7 +234,13 @@ final class RemarkableSync {
         }
 
         private Action publish(Lease lease, RemarkablePublication proposal, RemarkableCopy copy, Location location) {
-            work.publish(lease, proposal, copy, location, lease.folder() && lease.revision() != null ? moves() : null);
+            return publish(lease, proposal, copy, location, false);
+        }
+
+        private Action publish(Lease lease, RemarkablePublication proposal, RemarkableCopy copy, Location location,
+                boolean reformatted) {
+            work.publish(lease, proposal, copy, location, lease.folder() && lease.revision() != null ? moves() : null,
+                    reformatted);
             dispatched = true;
             refresh(proposal.receipt().rootHash());
             return reconcile(lease);
@@ -423,7 +429,7 @@ final class RemarkableSync {
                     var candidate = RemarkableCopy.prepare(lease.note(), local, drawing.notebook(),
                             RemarkablePanels.EMPTY, drawing.figures());
                     var ready = work.merged(lease, metadata.revision(), null);
-                    return publish(ready, RemarkablePublication.upgrade(library, upgrade), candidate, route.location());
+                    return publish(ready, RemarkablePublication.upgrade(library, upgrade), candidate, route.location(), true);
                 }
             }
             List<RemarkableImages.Picture> attachments = List.of();
@@ -437,6 +443,12 @@ final class RemarkableSync {
             } catch (IOException unsupported) {
                 return review(lease, "LAYOUT", RemarkableCopy.variant(lease.note(), local, remote));
             }
+            // Reconcile real edits first. A later pass can then refresh the exact, accepted common source.
+            if (known.needsPresentation() && known.originalBase() == null && known.problem() == null
+                    && !lease.dirty() && !known.imageChanged() && metadata.revision().equals(lease.revision())
+                    && route.inbound() == null && route.outbound() == null && Arrays.equals(local, copy.source())
+                    && panels.links().equals(copy.previews()) && RemarkableMerge.sameMembers(copy.notebook(), remote))
+                return refreshPresentation(lease, copy, remote, panels, route.location());
             // A decision only authorizes the two exact versions the owner reviewed.
             boolean reviewed = lease.tag().equals(known.reviewedTag()) && metadata.revision().equals(lease.revision())
                     && !known.imageChanged();
@@ -477,6 +489,23 @@ final class RemarkableSync {
             }
             var candidate = RemarkableCopy.prepare(lease.note(), common, next, panels, figures);
             return publish(ready, proposal, candidate, moved.location());
+        }
+
+        private Action refreshPresentation(Lease lease, RemarkableCopy.Contents copy, RemarkableNotebook remote,
+                RemarkablePanels panels, Location location) throws IOException {
+            var next = copy.inkOnly() ? remote : RemarkableTextEdit.typeset(lease.note(), remote,
+                    copy.typed(copy.source()), lease.token(), true);
+            if (next == remote || RemarkableMerge.touchesGraphics(remote, remote, next)) {
+                // A change in formatting rules alone cannot authorize reflow underneath ink or a placed picture.
+                library.checkCurrent();
+                work.presented(lease);
+                finished = true;
+                return Action.ACCEPTED;
+            }
+            var candidate = RemarkableCopy.prepare(lease.note(), copy.source(), next, panels, copy.figures());
+            var proposal = notebook(library, lease.target(library.root()), next)
+                    .orElseThrow(() -> new Failure(Problem.UNSAFE));
+            return publish(lease, proposal, candidate, location, true);
         }
     }
 }

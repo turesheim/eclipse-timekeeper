@@ -171,7 +171,7 @@ final class RemarkableIncoming {
                 throw ApiFailure.conflict();
             var reference = UUID.randomUUID();
             prepared.copy.put(store, limits, reference, prepared.note);
-            state.put("base", reference.toString()).put("presentationVersion", 1);
+            state.put("base", reference.toString()).put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION);
         }
         row.save(state);
         return true;

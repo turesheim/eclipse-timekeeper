@@ -202,7 +202,8 @@ final class RemarkableReviews {
             decision.next().put(store, limits, id, snapshot.note);
             if (!RemarkableImages.current(store, current.scope, snapshot.note.entry(), decision.next().images())) throw stale();
             if (!decision.next().images().isEmpty()) state.set("images", MAPPER.valueToTree(decision.next().images()));
-            state.put("base", id.toString()).put("revision", view.revision).put("presentationVersion", 1);
+            state.put("base", id.toString()).put("revision", view.revision);
+            if (!state.has("presentationVersion")) state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION);
             if (decision.accepted()) {
                 if (!decision.next().matchesSource(entry)) throw stale();
                 state.put("acceptedTag", etag(entry)).put("acceptedAt", store.now().toString());

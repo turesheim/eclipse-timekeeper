@@ -273,7 +273,7 @@ final class RemarkableMerge {
     }
 
     // Text reflow is unproven on pages with annotations. Ink on a different page can be carried forward.
-    private static boolean touchesGraphics(RemarkableNotebook earlier, RemarkableNotebook current, RemarkableNotebook next) {
+    static boolean touchesGraphics(RemarkableNotebook earlier, RemarkableNotebook current, RemarkableNotebook next) {
         for (int i = 0; i < current.pages().size(); i++) {
             var page = current.pages().get(i);
             var scene = current.document() + "/" + page.id() + ".rm";

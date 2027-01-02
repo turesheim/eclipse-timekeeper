@@ -45,6 +45,7 @@ final class RemarkableStatus {
         var validator = object().put("fence", fence).put("vault", scope.snapshot()).put("running", running)
                 .put("waiting", waiting).put("requested", requested)
                 .put("available", scheduler.isPresent()).put("automatic", scope.automaticWrites())
+                .put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION)
                 .put("schedule", state.path("version").asLong());
         var versions = validator.putObject("versions");
         int queued = 0;
@@ -57,7 +58,7 @@ final class RemarkableStatus {
                 if (known != null && known.problem() != null) {
                     issues.add(issue(item, known.problem(), known.conflict() && !known.pending()));
                 } else if (!VaultIndex.ROOT.equals(item.local()) && (known == null || known.pending() || known.imageChanged()
-                        || known.originalBase() != null || !item.tag().equals(known.acceptedTag()))) {
+                        || known.needsPresentation() || !item.tag().equals(known.acceptedTag()))) {
                     queued++;
                 }
             }

@@ -36,10 +36,14 @@ record RemarkableInventory(String owner, String account, String collection, Stri
 
     record Known(UUID remote, long version, String revision, String acceptedTag, boolean pending, Location location, Location sentLocation,
             String problem, String problemTag, String problemRevision, boolean conflict, boolean imageChanged,
-            RemarkableMove.Cursor moveCursor, UUID originalBase, boolean createdHere, String reviewedTag) {
+            RemarkableMove.Cursor moveCursor, UUID originalBase, boolean createdHere, int presentationVersion, String reviewedTag) {
         @Override public String toString() { return "Known[]"; }
+        boolean needsPresentation() {
+            return originalBase != null || createdHere && presentationVersion < RemarkableMarkup.PRESENTATION_VERSION;
+        }
+
         boolean current(Item item, String remoteRevision, Place requested) {
-            return originalBase == null && !pending && !imageChanged && problem == null && revision != null
+            return !needsPresentation() && !pending && !imageChanged && problem == null && revision != null
                     && revision.equals(remoteRevision)
                     && item.tag().equals(acceptedTag) && location != null && requested.equals(location.local());
         }
@@ -90,7 +94,7 @@ record RemarkableInventory(String owner, String account, String collection, Stri
                     row.path("problemRevision").textValue(), row.hasNonNull("variant"), changed,
                     row.hasNonNull("moveCursor") ? MAPPER.convertValue(row.get("moveCursor"), RemarkableMove.Cursor.class) : null,
                     row.hasNonNull("base") && !row.has("presentationVersion") ? uuid(row.get("base")) : null,
-                    row.path("createdHere").asBoolean(), row.path("reviewedTag").textValue()));
+                    row.path("createdHere").asBoolean(), row.path("presentationVersion").asInt(), row.path("reviewedTag").textValue()));
         });
         var items = scope.plan();
         var detached = new HashSet<>(mappings.keySet());

@@ -125,7 +125,7 @@ class RemarkableMarkupTest {
         var source = SOURCE.getBytes(UTF_8);
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
         var before = RemarkableText.read(literal).bind(note, source);
-        var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID());
+        var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID(), false);
         assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
                 + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
                 + "```md\n* [x] sample **literal**\n```\n", visible(upgraded));

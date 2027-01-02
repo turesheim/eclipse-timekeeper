@@ -277,7 +277,7 @@ class VaultRemarkableWorkerTest {
                 var book = RemarkableNewNotebook.create(identity, UUID.randomUUID(), UUID.randomUUID(), parent, name,
                         1000, source);
                 // The tablet owns every paragraph here, including any explicit blank ones.
-                if (formatted) book = RemarkableTextEdit.typeset(identity, book, source, UUID.randomUUID());
+                if (formatted) book = RemarkableTextEdit.typeset(identity, book, source, UUID.randomUUID(), false);
                 notebook(base, target, book).orElseThrow().send(independent(target));
             }
             return id;
@@ -2213,7 +2213,7 @@ class VaultRemarkableWorkerTest {
         var title = plan.items().stream().filter(item -> item.local().equals(f.note)).findFirst().orElseThrow().title();
         var lease = f.claim();
         var plain = RemarkableNewNotebook.create(lease.note(), UUID.randomUUID(), lease.token(), parent, title, 2, markdown);
-        if (formatted) plain = RemarkableTextEdit.typeset(lease.note(), plain, markdown, UUID.randomUUID());
+        if (formatted) plain = RemarkableTextEdit.typeset(lease.note(), plain, markdown, UUID.randomUUID(), false);
         var links = RemarkableImages.references(lease.note(), markdown);
         var attachments = f.work.images(lease, withLastImage ? java.util.List.of(links.getLast()) : java.util.List.of())
                 .orElseThrow();

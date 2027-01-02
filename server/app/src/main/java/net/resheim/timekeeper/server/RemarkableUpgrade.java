@@ -99,7 +99,7 @@ final class RemarkableUpgrade {
         }
         if (pictures.stream().mapToLong(picture -> picture.png().length).sum() > RemarkableImages.MAX_INPUT_BYTES)
             throw new RemarkableIllustrations.InvalidAttachment(new IOException("Too many picture bytes"));
-        var styled = RemarkableTextEdit.typeset(note, plain, source, lease.token());
+        var styled = RemarkableTextEdit.typeset(note, plain, source, lease.token(), true);
         if (styled == plain && missing.isEmpty()) return Optional.empty();
         var next = RemarkableIllustrations.addFigures(note, styled, author, source, pictures, retained.figures());
         require(next.figures().containsAll(retained.figures()));
