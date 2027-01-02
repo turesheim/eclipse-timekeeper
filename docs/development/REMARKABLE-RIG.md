@@ -120,7 +120,7 @@ temporary library when finished.
   HTTPS sign-in, pairing and recovery scenarios in Linux WebKit.
 - With `--evidence`, add [`--instance-restore`](#restore-a-new-instance) to
   test recovery of an encrypted backup in a separate empty database.
-- With `--evidence`, add [`--upgrade-from`](#upgrade-a-manually-synced-note) to
+- With `--evidence`, add [`--upgrade-from`](#upgrade-a-synced-note) to
   check an existing selection and its native notebook across two server versions.
 - Add `--exports /new/directory` to keep the
   [synthetic device samples](REMARKABLE-DEVICE.md) after a successful
@@ -636,18 +636,22 @@ native previews and requires another explicit choice. Keeping both must preserve
 latest local PNG and Markdown and save a separate native file that
 matches the cloud download byte for byte.
 
-### Upgrade a manually synced note
+### Upgrade a synced note
 
 Use two trusted Dagsverk server ZIPs and their adjacent `.zip.sha256` files.
-The older version must support manual selection and publish literal tasks
-and a standalone PNG, while leaving the inline PNG out. The reference
-revision is `368ffba8c0370fb22f47070b0f97240f2933fd25`. Use a separate
-checkout to [package that source](WEB-ACCEPTANCE.md#build-and-package-the-exact-source)
-and build the current server in the regular checkout. Use the same
-database profile for both servers.
+Use the same database profile for both. Pick the earlier server according to
+the upgrade you want to exercise.
+
+| Earlier revision | What the test verifies |
+| --- | --- |
+| `e65e923a04120227292e1efc71e5c888a810f91e` | Automatic sync stays on. The older notebook has native tasks, both pictures and three extra paragraphs. The new server updates it once without a save or manual request. |
+| `368ffba8c0370fb22f47070b0f97240f2933fd25` | Manual sync stays manual. The old writer publishes literal tasks and only the standalone PNG. The new server waits for opt-in before adding the native styles and missing picture. |
+
+Use a separate checkout to [package the previous server](WEB-ACCEPTANCE.md#build-and-package-the-exact-source)
+and build the current server in the regular checkout.
 
 ```sh
-git worktree add --detach ../dagsverk-before 368ffba8c0370fb22f47070b0f97240f2933fd25
+git worktree add --detach ../dagsverk-before e65e923a04120227292e1efc71e5c888a810f91e
 # After building each package, run from the current checkout.
 python3.13 -B scripts/remarkable/provision_rig.py \
   --distribution server/target/distribution/timekeeper-server.zip \
@@ -657,16 +661,15 @@ python3.13 -B scripts/remarkable/provision_rig.py \
 
 Add `--check` for preflight only. The full command runs the normal tests
 first. A separate namespace then starts the older server with an empty
-database. A regular user selects **Trip log.md** and requests one manual
-sync. A peer checks the original cloud copy before the new server opens
-the same database with the same encryption key. The selection must still
-be manual and the cloud unchanged. The user enables **Sync changes
-automatically**. The peer checks the native tasks, both pictures and the
-identities of the original notebook, paragraphs and picture. The test
-then repeats the peer edit, restart and local save without a manual sync.
+database. A regular user selects **Trip log.md**. A peer checks the original
+cloud copy before the new server opens the same database with the same
+encryption key. The peer checks that 10 paragraphs become 7 and the
+surviving paragraph IDs, notebook, existing pictures and their scenes
+stay intact. It then repeats the peer edit, restart and local save
+without a manual sync.
 
 The six Desktop screenshots in `upgrade/` show the original note,
-the older selection, the upgraded selection before and after opt-in,
+the older selection, the upgraded selection on opening and after sync,
 the returned checkmark and the subsequent local edit. All accounts,
 files and changes in this test are synthetic.
 

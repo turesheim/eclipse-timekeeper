@@ -75,7 +75,7 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat the disposable worker scenario on PostgreSQL')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Recover a fresh synthetic Desktop instance')
-    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a manual selection from a previous trusted server ZIP')
+    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a saved selection from a previous trusted server ZIP')
     parser.add_argument('--evidence', type=Path, help='Include the application and its Desktop UI with synthetic evidence')
     parser.add_argument('--inline-fixture', type=Path, help='Include the disposable one-page sample from check_figures')
     parser.add_argument('--inline-edit', type=Path, help='Test a lost picture attachment on the disposable sample')

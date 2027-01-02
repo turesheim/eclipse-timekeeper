@@ -1379,6 +1379,12 @@ automatically. `QUEUED` with `canRequest` true means the selection
 can accept an immediate pass. Automatic selections continue in the background. `UP_TO_DATE` refers to the last
 verified cloud observation. It cannot establish delivery to a tablet.
 
+After an update to the reMarkable formatting rules, `queued` also counts
+selected Dagsverk notes awaiting a formatting check. The worker can update
+the existing notebook even when the note ETag is unchanged. This uses the
+owner's usual automatic or manual sync setting and leaves the selection
+revision unchanged.
+
 In `GET /remarkable/sync`, an issue with reason `ATTACHMENT` and
 `comparison: false` means that a linked local PNG could not be included
 in the first publication. Show the note and a link to review its selection.

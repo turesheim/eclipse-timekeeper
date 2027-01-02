@@ -583,6 +583,16 @@ backups omit these requests. Instance restore also discards any request
 present in the supplied image. The restore generation fences an old
 worker from the recovered account.
 
+Each private `RM_WORK` notebook stores its accepted `presentationVersion`.
+For Dagsverk-created notebooks, an older value queues a check of the
+[Markdown formatting rules](REMARKABLE.md). `sentPresentationVersion`
+belongs to the pending publication receipt and survives a restart. The
+worker records the sent version as accepted only after cloud readback.
+An earlier receipt without this field represents version 1. A missing
+accepted version uses the original export check before allowing any new
+attachment reads. The `RM_SCHEDULE` version for the last completed scan
+lets a rule change wake an idle automatic selection.
+
 ## Server day notes and WebDAV
 
 The canonical HTTP collection `/dav/notes/` addresses the same owner-scoped

@@ -173,10 +173,9 @@ highlights and bold text alike.
 | `- [ ] Pack`, `* [x] Pack` or `+ [X] Pack` | Open or checked task. Tapping the box updates the existing checklist item in Dagsverk. |
 | `[ ] Pack` or `- \[ ] Pack` | Visible brackets. A task needs a list marker and an unescaped checkbox. |
 
-This spacing applies to newly synced Dagsverk notes. A single line break
-stays a line break. Blank lines within a code block or list stay in
-place. Existing notebooks keep their blank paragraphs because ink or
-pictures can be attached to them.
+A single line break stays a line break. Blank lines within a code block
+or list stay in place. A notebook created on the tablet keeps its own
+blank paragraphs.
 
 ### Emphasis, links and code
 
@@ -239,14 +238,20 @@ text. Some characters, including many emoji, count twice.
 
 ### Notes you synced with an earlier version
 
-The next sync can format an untouched Dagsverk notebook and add PNGs that
-were already linked when you first sent it. The notebook keeps its identity
-and your Markdown stays the same. If a linked file is missing, restore it at
-its original path and sync again.
+When a Dagsverk update changes how Markdown appears on reMarkable, automatic
+sync checks your selected Dagsverk notes again. You can leave them closed.
+There is no need to edit the note or remove and add it again. If you paused
+sync, the check waits until you resume. With manual sync, choose **Sync now**.
 
-Imported notebooks and copies you have edited since the first upload keep
-their existing layout. Dagsverk leaves handwriting, annotations and changes
-from other devices in place.
+The check updates the same notebook only when the result looks different.
+Your Markdown stays the same. Pending edits sync first, and you can resolve
+any conflict before the layout changes. Dagsverk leaves the layout alone
+when text shares a page with handwriting or a placed picture. Pictures on
+other pages keep their original pages and annotations.
+
+For an untouched notebook from the first exporter, sync can also add PNGs
+that were already linked when you first sent it. If a linked file is
+missing, restore it at its original path and sync again.
 
 ### Find images on the tablet
 

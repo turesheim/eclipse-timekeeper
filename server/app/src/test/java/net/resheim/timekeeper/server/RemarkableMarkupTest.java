@@ -125,7 +125,7 @@ class RemarkableMarkupTest {
         var source = SOURCE.getBytes(UTF_8);
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
         var before = RemarkableText.read(literal).bind(note, source);
-        var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID());
+        var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID(), false);
         assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
                 + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
                 + "```md\n* [x] sample **literal**\n```\n", visible(upgraded));
@@ -249,6 +249,14 @@ class RemarkableMarkupTest {
         assertTrue(visible(changed).contains("**Fri telefon\\:**"));
         assertArrayEquals(edited.getBytes(UTF_8),
                 RemarkableText.read(changed).patch(note, bytes, baseline, prior).orElseThrow());
+
+        var refreshed = RemarkableTextEdit.typeset(note, changed, edited.getBytes(UTF_8), UUID.randomUUID(), true);
+        var current = RemarkableText.read(refreshed);
+        assertEquals("Avtale\nFri telefon: Antatt dekket.\nBedriften", visible(refreshed));
+        assertTrue(current.hasInlineStyle(baseline.paragraphs().get(1).anchor()));
+        assertEquals(baseline.paragraphs().stream().map(RemarkableSource.Span::anchor).toList(),
+                current.bind(note, edited.getBytes(UTF_8)).paragraphs().stream().map(RemarkableSource.Span::anchor).toList());
+        assertSame(refreshed, RemarkableTextEdit.typeset(note, refreshed, edited.getBytes(UTF_8), UUID.randomUUID(), true));
     }
 
     @Test void reviewCanRecoverNativeFormatChangesAroundAnEscapedColon() throws Exception {

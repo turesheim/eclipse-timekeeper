@@ -196,25 +196,65 @@ final class RemarkableTextEdit {
         return blocks;
     }
 
-    /** Only for an exact, original single-run export. Keep every LF and its stable native paragraph identity. */
-    static RemarkableNotebook typeset(Identity note, RemarkableNotebook original, byte[] source, UUID operation)
-            throws IOException {
+    /** Reproject the same source by raw row, never by similarity. Only an omitted separator can lose an ID. */
+    static RemarkableNotebook typeset(Identity note, RemarkableNotebook original, byte[] source, UUID operation,
+            boolean compact) throws IOException {
         var page = original.pages().getFirst().id();
-        var previous = RemarkableText.read(original).bind(note, source);
-        var blocks = RemarkableMarkup.project(RemarkableSource.literalBody(note, source));
+        var previous = RemarkableText.read(original);
+        var baseline = previous.bind(note, source);
+        var lines = RemarkableSource.project(note, source, baseline);
+        var prior = previous.formatting(note, baseline, lines);
+        var layout = RemarkableMarkup.Layout.of(RemarkableSource.literalBody(note, source), compact);
+        var blocks = layout.blocks();
+        var anchors = new ArrayList<Anchor>();
         var patch = new RemarkableTextEdit();
-        require(blocks.size() == previous.paragraphs().size());
-        for (int i = 0; i < blocks.size(); i++) {
-            var block = blocks.get(i);
-            var anchor = previous.spans().get(i).anchor();
-            if (block.style() != RemarkableMarkup.PLAIN) patch.styles.put(anchor, block.style());
-            if (block.formats().isEmpty()) patch.line(block.original(), block.text());
-            else patch.formattedLine(block.original(), block);
+        for (int row = 0, i = 0; row < baseline.spans().size(); row++) {
+            var span = baseline.spans().get(row);
+            boolean omit = layout.separators().get(row);
+            if (span.separator()) {
+                require(omit);
+                continue;
+            }
+            var anchor = span.anchor();
+            require(anchor.page().equals(page));
+            var old = prior.isEmpty() ? RemarkableMarkup.Block.literal(lines.get(i).text()) : prior.get(i);
+            i++;
+            if (omit) {
+                require(old.text().isEmpty() && previous.style(anchor) == RemarkableMarkup.PLAIN
+                        && !previous.hasInlineStyle(anchor));
+                patch.remove("");
+                continue;
+            }
+            var block = blocks.get(anchors.size());
+            anchors.add(anchor);
+            require(old.original().equals(block.original()));
+            if (old.equals(block)) {
+                patch.line(old.text(), old.text());
+                continue;
+            }
+            // Do not replace a peer's own heading, checkbox or inline style with a guessed equivalent.
+            require(previous.style(anchor) == old.style() && previous.formatsMatch(anchor, old.formats()));
+            if (block.style() != old.style()) patch.styles.put(anchor, block.style());
+            if (block.formats().equals(old.formats())) patch.line(old.text(), block.text());
+            else if (old.formats().isEmpty()) patch.formattedLine(old.text(), block);
+            else {
+                patch.retiredSwitches.addAll(previous.switchItems(anchor));
+                patch.replaceFormattedLine(old.text(), block);
+            }
         }
-        if (patch.styles.isEmpty() && patch.edits.isEmpty()) return original;
+        require(anchors.size() == blocks.size());
+        if (patch.styles.isEmpty() && patch.edits.isEmpty() && patch.retiredSwitches.isEmpty()) return original;
         var scene = original.member(note.notebook() + "/" + page + ".rm");
         var updated = original.replacePage(page, patch.apply(scene, operation));
-        require(RemarkableText.read(updated).bind(note, source).equals(previous));
+        var reader = RemarkableText.read(updated);
+        require(reader.bind(note, source).equals(RemarkableSource.bind(note, source, anchors)));
+        for (int i = 0; i < blocks.size(); i++) {
+            var key = anchors.get(i);
+            var block = blocks.get(i);
+            require(reader.style(key) == patch.styles.getOrDefault(key, previous.style(key)));
+            require(reader.formatsMatch(key, block.formats()) || block.formats().isEmpty()
+                    && previous.switchItems(key).equals(reader.switchItems(key)));
+        }
         return updated;
     }
 

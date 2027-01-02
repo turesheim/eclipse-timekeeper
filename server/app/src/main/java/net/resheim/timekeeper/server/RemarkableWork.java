@@ -300,6 +300,11 @@ final class RemarkableWork {
 
     void publish(Lease lease, RemarkablePublication plan, RemarkableCopy candidate, Location location,
             RemarkableMove.Scope move) {
+        publish(lease, plan, candidate, location, move, false);
+    }
+
+    void publish(Lease lease, RemarkablePublication plan, RemarkableCopy candidate, Location location,
+            RemarkableMove.Scope move, boolean reformatted) {
         var receipt = plan.receipt();
         if (store.currentConnection() != null || lease.pending != null || lease.folder != (candidate == null)
                 || (lease.folder && lease.revision != null) != (move != null)
@@ -307,14 +312,14 @@ final class RemarkableWork {
                 || candidate != null && !candidate.matches(lease.note, receipt.itemHash(), receipt.manifest()))
             throw stale();
         try {
-            plan.send(guard(lease, candidate, location, move));
+            plan.send(guard(lease, candidate, location, move, reformatted));
         } catch (RemarkableCloud.Failure failure) {
             // Only an explicit rejection settles a dispatched request without observation.
             switch (failure.problem) {
                 case STALE, RECONNECT, RATE_LIMITED -> checked(lease, false, current -> {
                     if (current.state.has("receipt") && receipt.equals(receipt(current.state))) {
                         if (!lease.folder) RemarkableCopy.release(store, limits, lease.token, lease.note);
-                        current.state.remove(List.of("receipt", "sentTag", "sentLocation", "sentImages"));
+                        current.state.remove(List.of("receipt", "sentTag", "sentLocation", "sentImages", "sentPresentationVersion"));
                         current.row.save(current.state);
                     }
                     return null;
@@ -330,7 +335,7 @@ final class RemarkableWork {
     }
 
     /** Save the exact proposed bytes and receipt before the only irreversible request, never a token. */
-    private Guard guard(Lease lease, RemarkableCopy candidate, Location location, RemarkableMove.Scope move) {
+    private Guard guard(Lease lease, RemarkableCopy candidate, Location location, RemarkableMove.Scope move, boolean reformatted) {
         return new Guard() {
             private boolean currentSource(Current current) {
                 if (lease.restore == null) {
@@ -358,7 +363,15 @@ final class RemarkableWork {
                         lease.restore.backup.put(store, limits, id, lease.note);
                         current.state.put("previousTrash", id.toString());
                     }
-                    if (candidate != null) candidate.put(store, limits, lease.token, lease.note);
+                    if (candidate != null) {
+                        candidate.put(store, limits, lease.token, lease.note);
+                        // Exact reconstruction of a legacy first export proves origin even if this send fails.
+                        if (reformatted) current.state.put("createdHere", true);
+                        // An ordinary edit, restore or move can still contain an older projection.
+                        int version = reformatted || !current.state.hasNonNull("base") ? RemarkableMarkup.PRESENTATION_VERSION
+                                : current.state.path("presentationVersion").asInt(1);
+                        current.state.put("sentPresentationVersion", version);
+                    }
                     if (candidate != null && !candidate.images().isEmpty())
                         current.state.set("sentImages", MAPPER.valueToTree(candidate.images()));
                     current.state.set("receipt", MAPPER.valueToTree(receipt));
@@ -388,9 +401,13 @@ final class RemarkableWork {
             if (!receipt.equals(receipt(current.state))) throw stale();
             if (result == Outcome.CONFIRMED) {
                 if (!lease.folder) {
-                    // Only an observed create proves that a plain notebook started as Dagsverk Markdown.
+                    // A new notebook belongs to Dagsverk only after its creation was observed.
                     if (receipt.target().revision() == null && !current.state.hasNonNull("base"))
                         current.state.put("createdHere", true);
+                    // A pre-versioned receipt may have been sent by the previous server before restart.
+                    int version = current.state.path("sentPresentationVersion").asInt(1);
+                    current.state.remove("sentPresentationVersion");
+                    current.state.put("presentationVersion", version);
                     // A confirmed restore can supersede a comparison. Until readback both inputs stay active.
                     if (current.state.hasNonNull("variant")) {
                         retire(current.state, "previousVariant", lease.note);
@@ -421,7 +438,24 @@ final class RemarkableWork {
     private void replaceBase(ObjectNode state, UUID id, Identity note) {
         retire(state, "base", note);
         state.remove("reviewedTag");
-        state.put("base", id.toString()).put("presentationVersion", 1);
+        state.put("base", id.toString());
+        if (!state.has("presentationVersion")) state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION);
+    }
+
+    /** An identical projection needs neither a new cloud revision nor another private recovery copy. */
+    void presented(Lease lease) {
+        if (lease.folder || lease.dirty || lease.revision == null || lease.pending != null) throw stale();
+        checked(lease, true, current -> {
+            var state = current.state;
+            if (state.has("receipt") || state.has("variant") || !lease.revision.equals(state.path("revision").textValue())
+                    || !RemarkableImages.current(store, current.scope, lease.note.entry(), RemarkableImages.tracked(state)))
+                throw stale();
+            // Also remember a verified original export that already has the right appearance.
+            state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION).put("createdHere", true);
+            state.remove(List.of("problem", "problemRevision", "problemTag"));
+            finish(current);
+            return null;
+        });
     }
 
     /** Atomically apply inbound Markdown through the canonical writer and retain the accepted native version. */

@@ -117,6 +117,7 @@ final class RemarkableSchedule {
             if (running(state, fence, now) || future(state, "retryAt", now)) return Optional.empty();
             boolean same = fence.equals(state.path("fence").textValue());
             if (same && !requested && future(state, "nextAt", now)
+                    && state.path("presentationVersion").asInt() >= RemarkableMarkup.PRESENTATION_VERSION
                     && scope.snapshot().equals(state.path("snapshot").textValue())) return Optional.empty();
             auth.workerDevice();
             if (requested) cancel(store);
@@ -197,6 +198,7 @@ final class RemarkableSchedule {
             } else {
                 int blocked = (claim.cursor == null ? 0 : state.path("blocked").asInt()) + incoming.blocked();
                 state.put("snapshot", claim.snapshot).put("blocked", blocked).put("failures", 0);
+                state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION);
                 if (incoming.next() == null) state.remove("cursor");
                 else state.put("cursor", incoming.next().toString());
                 if (batch.resumeEntry() == null) state.remove("resumeEntry");

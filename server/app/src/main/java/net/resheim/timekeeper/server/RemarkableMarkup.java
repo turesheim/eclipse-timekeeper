@@ -26,6 +26,9 @@ import net.resheim.timekeeper.server.RemarkableSource.Identity;
 
 /** A reversible view of supported Markdown. The canonical UTF-8 and its native newline anchors stay private. */
 final class RemarkableMarkup {
+    // Advance for every change to the outbound Markdown rules. Keep the previous projection readable.
+    static final int PRESENTATION_VERSION = 2;
+
     static final int PLAIN = 1, HEADING = 2, SUBHEADING = 3, BULLET = 4, NESTED = 5, OPEN = 6, CHECKED = 7;
     static final int BOLD = 1, ITALIC = 3;
     private static final Parser MARKDOWN = Parser.builder()

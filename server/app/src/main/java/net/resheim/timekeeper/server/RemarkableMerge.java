@@ -283,7 +283,7 @@ final class RemarkableMerge {
         return false;
     }
 
-    private static boolean graphics(RemarkableNotebook.Page page) {
+    static boolean graphics(RemarkableNotebook.Page page) {
         return page.strokeRecords() != 0 || !page.placements().isEmpty();
     }
 

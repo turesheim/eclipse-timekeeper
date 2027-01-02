@@ -411,38 +411,46 @@ async function automaticSync(page,api,headers,card) {
     writeFileSync('/tmp/'+data.automatic+'-id',(await reply.json()).id,{flag:'wx',mode:0o600});
   }
   if (previous || repairing) {
-    stage = previous ? 'save a manual selection on the previous server' : 'check the upgraded manual selection';
+    stage = previous ? 'save a selection on the previous server' : 'check the upgraded selection';
     await page.setViewportSize({width:1440,height:1120});
     await card.getByRole('link',{name:'Choose notes and folders'}).click();
     const scope = page.locator('.remarkable-selection');
     const selected = scope.getByLabel('Include Trip log.md');
     await expect(scope.getByLabel('Include Keep local.md')).not.toBeChecked();
+    const automatic = scope.getByLabel('Sync changes automatically');
+    const previousAuto = previous && await automatic.isVisible();
     if (previous) {
+      if (previousAuto) await automatic.check();
       await selected.check();
     } else {
       await expect(selected).toBeChecked();
-      const automatic = scope.getByLabel('Sync changes automatically');
-      await expect(automatic).not.toBeChecked();
+      await expect(automatic).toBeChecked({checked:data.alreadyAutomatic});
       await page.mouse.move(1,1);
       await page.screenshot({path:'/evidence/upgrade-before.png'});
-      stage = 'enable automatic sync for the existing selection';
-      await automatic.check();
+      if (!data.alreadyAutomatic) {
+        stage = 'enable automatic sync for the existing selection';
+        await automatic.check();
+      }
     }
-    await scope.getByRole('button',{name:'Save selection'}).click();
-    await expect(scope).toContainText('Selection saved',{timeout:30000});
+    if (previous || !data.alreadyAutomatic) {
+      await scope.getByRole('button',{name:'Save selection'}).click();
+      await expect(scope).toContainText('Selection saved',{timeout:30000});
+    }
     if (previous) {
-      stage = 'request one manual sync on the previous server';
-      page.once('dialog',dialog=>dialog.accept());
-      await scope.getByRole('button',{name:'Sync now',exact:true}).click();
+      if (!previousAuto) {
+        stage = 'request one manual sync on the previous server';
+        page.once('dialog',dialog=>dialog.accept());
+        await scope.getByRole('button',{name:'Sync now',exact:true}).click();
+      }
       await expect.poll(async()=>{
         const {value} = await resource(api,headers,url);
         return value.canRequest && value.lastSuccess && value.phase;
       },poll).toBe('UP_TO_DATE');
       await expect(scope).toContainText('Up to date in the cloud',{timeout:30000});
-      expect(manualRequests).toEqual(['POST']);
+      expect(manualRequests).toEqual(previousAuto ? [] : ['POST']);
       await page.mouse.move(1,1);
       await page.screenshot({path:'/evidence/manual-previous.png'});
-      console.log('PASS previous Desktop synced the original note on one manual request');
+      console.log('PASS previous Desktop synced the original note ' + (previousAuto ? 'automatically' : 'on one manual request'));
       return;
     }
   } else if (sending || extra) {
@@ -589,7 +597,8 @@ async function automaticSync(page,api,headers,card) {
     if (repairing) {
       await expect(panel.getByLabel('Sync changes automatically')).toBeChecked();
       await page.screenshot({path:'/evidence/upgrade-after.png'});
-      console.log('PASS upgraded selection stayed manual until opt-in, then synced without Sync now');
+      console.log(data.alreadyAutomatic ? 'PASS existing selection refreshed automatically without a user edit or request'
+        : 'PASS upgraded selection stayed manual until opt-in, then synced without Sync now');
     } else {
       await page.screenshot({path:'/evidence/automatic-synced.png'});
       console.log('PASS ordinary user synced one note from Notes through the packaged HTTPS worker without Sync now');
