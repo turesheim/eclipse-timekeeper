@@ -1,4 +1,4 @@
-# reMarkable cloud verification from 21 December 2026 to 1 January 2027
+# reMarkable cloud verification from 21 December 2026 to 2 January 2027
 
 For [#827](https://github.com/turesheim/eclipse-timekeeper/issues/827),
 [#830](https://github.com/turesheim/eclipse-timekeeper/issues/830) and
@@ -15,6 +15,7 @@ verified for production use.
 | [Version choices](#version-choices-on-1-january-2027) | A second client read back both whole-version choices and a subsequent merge. | Physical rendering and delivery to an offline tablet. |
 | [Deleted paragraph](#deleted-paragraph-on-1-january-2027) | The server held a picture and a pen mark for review even though both previews matched. | How a tablet places a group after its paragraph disappears. |
 | [Fjordtur](#fjordtur-on-1-january-2027) | A native checklist addition and completion updated the same task in Desktop. | Physical display of the notebook and edits on a real tablet. |
+| [Offline rendering](#offline-rendering-on-2-january-2027) | rmctl showed the new spacing, checkmarks, pictures and separate ink edits. | Firmware layout and editing after synchronization. |
 | [Provider attempt](#provider-attempt) | The test account without a linked tablet could not pair. | Linked account setup, token reuse, revocation, concurrency and subscription requirements. |
 
 ## Isolated service
@@ -817,6 +818,37 @@ the Markdown matched exactly and the peer detected no extra upload.
 Both runs checked all 32 device kit checksums. These observations cover
 the private service. The hands-on guide also includes independent tests
 for concurrent editing and annotation placement.
+
+## Offline rendering on 2 January 2027
+
+The [offline check](../development/REMARKABLE-RIG.md#verify-rendering-with-rmctl)
+used rmctl 1.5.3 on Linux and a 702 × 936 px viewport. The **North Trail**
+views showed **START**, **Trail 07** and **FINISH** on one scrolling page.
+All 26 task markers had the expected states. The **Fieldwork** checkmark
+changed on the text page and both pictures stayed identical. Both pairs
+of **Coast route** diagrams matched before the pen edits. Only pages
+3 and 5 changed afterwards.
+
+To check the temporary PNG paths used by rmctl, a separate local probe
+passed the original scenes and picture bytes directly to rmrender-lib
+1.6.4. The SVG output matched byte for byte on all 17 pages across both
+**Fjordtur** variants, **Blåbær**, **Coast route** and **Fjord guide**.
+The original archives stayed intact.
+
+At `767a4381`, removing one Markdown separator between blocks reduced
+the **Fjordtur** paragraph counts from 71 to 47 and 75 to 49. With
+rmfakecloud v0.0.34 on H2 and PostgreSQL 18.7, an upgrade from
+`e65e923a` to `c242fcb7` refreshed a selected notebook without a source
+edit. One publication reduced ten paragraphs to seven, retained both
+PNGs and accepted a subsequent checkmark without another upload.
+In a separate long-note upgrade, **North Trail** went from 449 to 368
+paragraphs. All 316 nonempty paragraphs retained their IDs. The complete
+702 × 24,329 px render matched a fresh export.
+
+The older **North Trail A** and **B** exports produced identical PNGs in
+rmctl. On the Paper Pro, A lost the beginning and B showed all three
+markers. Keep the native ordering checks and physical tablet tests even
+when the screenshots match.
 
 ## Provider attempt
 
