@@ -457,6 +457,66 @@ only the three versions of the page back to the checker. It saves no
 candidate notebook and prints no source text. Keep even a successful
 result separate from a physical edit and reopen test.
 
+## Verify rendering with rmctl
+
+For a change to the appearance of a reMarkable notebook, run this check
+on the PR base and head. Start with the [synthetic exports](#compare-native-exports-locally)
+from each build. Keep both original kits. Use the same renderer and
+viewport for both runs. Only use synthetic data in PRs.
+
+The check uses the full [rmctl 1.5.3 Linux amd64 release](https://github.com/altessa-s/rmctl/releases/tag/v1.5.3).
+It needs the [Linux rendering libraries](https://github.com/altessa-s/rmctl/blob/v1.5.3/docs/rendering.md)
+and the repository's Node 24, Playwright and Chromium setup. On Ubuntu
+install `libcairo2`, `libpango-1.0-0`, `libpangocairo-1.0-0`,
+`libfontconfig1`, `libharfbuzz0b` and `libgdk-pixbuf-2.0-0`.
+Download once and keep the archive for offline runs.
+
+```sh
+archive=rmctl_1.5.3_linux_amd64.tar.gz
+gh release download v1.5.3 --repo altessa-s/rmctl --pattern "$archive" --dir /path/to/downloads
+python3.13 -B scripts/remarkable/check_rendering.py \
+  --archive "/path/to/downloads/$archive" --exports /path/to/exports \
+  --evidence /path/to/new-render-evidence
+```
+
+Use a new evidence directory for each run. Add `--sample /path/to/example.rmdoc`
+for a change-specific synthetic notebook. Repeat the option to compare
+edits. The first extra notebook produces `sample-1-1.png` for its first
+page, or separate `-start`, `-middle` and `-end` captures for a long page.
+
+The script verifies the archive digest and kit checksums, unpacks the
+renderer and PDFium in a temporary directory and runs `rmctl --offline`
+with an empty home. No account, tablet or server is needed for this step.
+The renderer and its libraries stay out of the Dagsverk distribution.
+
+- **North Trail** uses the original notebook. Check **START**, **Trail 07**
+  and **FINISH**. The test reads all 26 checkbox states from the rendered
+  pixels and verifies the separate Fieldwork checkmark and picture pages.
+- **Coast route** starts with two matching pairs. The test compares the
+  images before and after the pen edits. Only pages 3 and 5 should change.
+- **Blåbær** and **Fjord guide** show ink alongside pictures. Inspect
+  the tick, arrow, captions and picture placement. The test rejects
+  missing pages, skipped records, blank views and changed or missing PNGs.
+
+For illustrated notebooks rmctl 1.5.3 rejects nested PNG paths.
+The check moves each PNG from `document/page/file.png` to
+`document/file.png` in a temporary rendering copy only. It refuses filename
+collisions and checks the PNGs embedded in each rendered SVG against the
+original page. The scenes, manifests and picture bytes stay unchanged.
+Never import the temporary copy. Offline Chromium displays rmctl's PNGs
+or outlined SVGs as images on white.
+
+Inspect the affected views before attaching them to the PR with
+[`gh pr create --attach` or `gh pr edit --attach`](AGENT-WORKFLOW.md#pr-screenshots).
+Label the comparison **reMarkable · rmctl 1.5.3 · 702 × 936 px**.
+Give the image height separately for full-page captures. Use **Before**
+on the left and **After** on the right. Keep Desktop and Mobile evidence
+separate. Report a failed or unavailable check explicitly.
+
+Retain the native record and [tablet checks](REMARKABLE-DEVICE.md).
+[The original North Trail ordering defect](../verification/REMARKABLE-CLOUD.md#offline-rendering-on-2-january-2027)
+is an example of a tablet problem invisible to rmctl.
+
 ## Exercise the packaged application
 
 With the same checkout, Python environment, distribution and OpenSSL 3

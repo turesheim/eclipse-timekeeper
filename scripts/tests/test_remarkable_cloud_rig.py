@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import importlib.util
 from io import StringIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+from zipfile import ZipFile
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'The rmfakecloud rig uses Linux namespaces')
@@ -415,6 +417,41 @@ class CloudRigTest(unittest.TestCase):
                 setup.main()
         install.assert_not_called()
         self.assertFalse(self.folder.exists())
+
+    def test_render_copy_preserves_scene_and_asset_bytes_and_rejects_filename_collisions(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig):
+            render = self.load('check_rendering')
+        book = self.binary.with_suffix('.rmdoc')
+        pages = [{'id': name, 'idx': {'value': name}} for name in ('b', 'a')]
+        with ZipFile(book, 'x') as archive:
+            archive.writestr('trip.content', json.dumps({'cPages': {'pages': pages}}))
+            archive.writestr('trip/a.rm', b'first scene')
+            archive.writestr('trip/b.rm', b'second scene')
+            archive.writestr('trip/b/map.png', b'map')
+        original = book.read_bytes()
+        self.assertEqual([[], [hashlib.sha256(b'map').digest()]], render.prepare(book, self.folder))
+        self.assertEqual(original, book.read_bytes())
+        with ZipFile(self.folder) as rendered, ZipFile(book) as source:
+            for path in ('trip.content', 'trip/a.rm', 'trip/b.rm'):
+                self.assertEqual(source.read(path), rendered.read(path))
+            self.assertEqual(source.read('trip/b/map.png'), rendered.read('trip/map.png'))
+        with ZipFile(book, 'a') as archive:
+            archive.writestr('trip/a/map.png', b'different map')
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            render.prepare(book, self.folder.with_suffix('.copy'))
+
+    def test_a_successful_render_cannot_silently_drop_a_native_block_or_picture(self):
+        with patch.dict(sys.modules, cloud_rig=self.rig):
+            render = self.load('check_rendering')
+        report = dict(pages=1, skipped_blocks=1, refused_pages=0, unreadable_pages=0, links_dropped=0, missing_pages=0)
+        svg = self.binary.with_suffix('.svg')
+        svg.write_text('<svg><path/></svg>')
+        with patch.object(subprocess, 'run') as run:
+            for skipped, reason in ((1, 'Incomplete'), (0, 'picture')):
+                report['skipped_blocks'] = skipped
+                run.return_value.stdout = json.dumps(report)
+                with self.assertRaisesRegex(ValueError, reason):
+                    render.render(self.binary, self.folder, 1, svg, [hashlib.sha256(b'map').digest()])
 
     def test_export_set_excludes_unrelated_files_and_checksums_every_sample(self):
         setup = self.provisioning()

@@ -98,6 +98,10 @@ For an existing PR, use `gh pr edit NUMBER` with the same flags. Preserve the
 existing description in the body file. Verify that the images render on the PR.
 See [GitHub CLI attachments](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli).
 
+For changes to reMarkable rendering, [check the synthetic exports with
+rmctl](REMARKABLE-RIG.md#verify-rendering-with-rmctl) and attach the
+affected views from the base and head. Describe any device checks separately.
+
 ## Before opening a PR
 
 When the user has configured a [Linux builder](REMOTE-PREFLIGHT.md) for

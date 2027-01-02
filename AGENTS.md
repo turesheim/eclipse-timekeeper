@@ -31,6 +31,11 @@ keys remain `timekeeper` for compatibility. See
 - Local development requires GitHub CLI 2.99.0 or later. Attach local screenshots
   directly to PRs with `gh pr create --attach` or `gh pr edit --attach`.
   Do not commit screenshots or create branches to host them.
+- For PRs that affect reMarkable rendering, [verify the affected pages with
+  rmctl](docs/development/REMARKABLE-RIG.md#verify-rendering-with-rmctl).
+  Inspect and attach matching before/after screenshots from synthetic notebooks.
+  Label them **reMarkable · rmctl** with the version and viewport. Keep the
+  native data checks and report device testing separately.
 - Follow the pinned stack: Java 21, Python 3.13, Node 24 and the Maven wrapper.
   The web client uses native browser modules and Bootstrap **5.3.8**. The
   installed Bootstrap 6 skills are disabled for this project; using them
