@@ -365,6 +365,8 @@ final class RemarkableWork {
                     }
                     if (candidate != null) {
                         candidate.put(store, limits, lease.token, lease.note);
+                        // Exact reconstruction of a legacy first export proves origin even if this send fails.
+                        if (reformatted) current.state.put("createdHere", true);
                         // An ordinary edit, restore or move can still contain an older projection.
                         int version = reformatted || !current.state.hasNonNull("base") ? RemarkableMarkup.PRESENTATION_VERSION
                                 : current.state.path("presentationVersion").asInt(1);
@@ -399,7 +401,7 @@ final class RemarkableWork {
             if (!receipt.equals(receipt(current.state))) throw stale();
             if (result == Outcome.CONFIRMED) {
                 if (!lease.folder) {
-                    // Only an observed create proves that a plain notebook started as Dagsverk Markdown.
+                    // A new notebook belongs to Dagsverk only after its creation was observed.
                     if (receipt.target().revision() == null && !current.state.hasNonNull("base"))
                         current.state.put("createdHere", true);
                     // A pre-versioned receipt may have been sent by the previous server before restart.
@@ -448,7 +450,9 @@ final class RemarkableWork {
             if (state.has("receipt") || state.has("variant") || !lease.revision.equals(state.path("revision").textValue())
                     || !RemarkableImages.current(store, current.scope, lease.note.entry(), RemarkableImages.tracked(state)))
                 throw stale();
-            state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION);
+            // Also remember a verified original export that already has the right appearance.
+            state.put("presentationVersion", RemarkableMarkup.PRESENTATION_VERSION).put("createdHere", true);
+            state.remove(List.of("problem", "problemRevision", "problemTag"));
             finish(current);
             return null;
         });

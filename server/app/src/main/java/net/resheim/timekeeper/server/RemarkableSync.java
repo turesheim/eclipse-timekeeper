@@ -426,6 +426,7 @@ final class RemarkableSync {
                 if (replacement.isPresent()) {
                     var upgrade = replacement.get();
                     var drawing = upgrade.proposal;
+                    if (drawing.notebook() == remote) return keepPresentation(lease);
                     var candidate = RemarkableCopy.prepare(lease.note(), local, drawing.notebook(),
                             RemarkablePanels.EMPTY, drawing.figures());
                     var ready = work.merged(lease, metadata.revision(), null);
@@ -493,19 +494,24 @@ final class RemarkableSync {
 
         private Action refreshPresentation(Lease lease, RemarkableCopy.Contents copy, RemarkableNotebook remote,
                 RemarkablePanels panels, Location location) throws IOException {
-            var next = copy.inkOnly() ? remote : RemarkableTextEdit.typeset(lease.note(), remote,
-                    copy.typed(copy.source()), lease.token(), true);
-            if (next == remote || RemarkableMerge.touchesGraphics(remote, remote, next)) {
-                // A change in formatting rules alone cannot authorize reflow underneath ink or a placed picture.
-                library.checkCurrent();
-                work.presented(lease);
-                finished = true;
-                return Action.ACCEPTED;
-            }
+            // A formatting rule cannot authorize reflow underneath ink or a placed picture.
+            var page = remote.pages().getFirst();
+            if (copy.inkOnly() || RemarkableMerge.graphics(page)
+                    || copy.baseline().paragraphs().stream().anyMatch(span -> !page.id().equals(span.anchor().page())))
+                return keepPresentation(lease);
+            var next = RemarkableTextEdit.typeset(lease.note(), remote, copy.typed(copy.source()), lease.token(), true);
+            if (next == remote) return keepPresentation(lease);
             var candidate = RemarkableCopy.prepare(lease.note(), copy.source(), next, panels, copy.figures());
             var proposal = notebook(library, lease.target(library.root()), next)
                     .orElseThrow(() -> new Failure(Problem.UNSAFE));
             return publish(lease, proposal, candidate, location, true);
+        }
+
+        private Action keepPresentation(Lease lease) {
+            library.checkCurrent();
+            work.presented(lease);
+            finished = true;
+            return Action.ACCEPTED;
         }
     }
 }

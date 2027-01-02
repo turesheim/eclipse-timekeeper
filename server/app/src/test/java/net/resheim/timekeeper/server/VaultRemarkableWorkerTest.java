@@ -2238,6 +2238,7 @@ class VaultRemarkableWorkerTest {
             var state = row.read();
             assertNotNull(state.remove("presentationVersion"));
             if (version != null) state.put("presentationVersion", version);
+            else state.remove("createdHere");
             row.save(state);
             return null;
         });
@@ -2371,7 +2372,9 @@ class VaultRemarkableWorkerTest {
         var source = text.getBytes(UTF_8);
         var old = originalExport(f, source, true);
         assertEquals(1, old.figures().size());
+        assertFalse(f.current().known().get(f.note).createdHere());
         assertEquals(1, f.run().accepted());
+        assertTrue(f.current().known().get(f.note).createdHere());
         var saved = f.accepted(f.note);
         assertEquals(old.notebook().document(), saved.notebook().document());
         assertEquals(3, saved.baseline().paragraphs().size());
@@ -2401,6 +2404,15 @@ class VaultRemarkableWorkerTest {
         assertEquals(1, f.run().accepted());
         assertArrayEquals(checked, f.read());
         assertEquals(saved.figures().getLast(), f.accepted(f.note).figures().getLast());
+        assertTrue(f.service.puts.isEmpty());
+    }
+
+    @Test void aVerifiedOriginalWithNoMarkupStillParticipatesInFutureFormattingChecks() throws Exception {
+        var f = new Fixture(false);
+        originalExport(f, "Fjord".getBytes(UTF_8), false);
+        assertEquals(1, f.run().accepted());
+        assertTrue(f.current().known().get(f.note).createdHere());
+        assertEquals(3, f.run().unchanged());
         assertTrue(f.service.puts.isEmpty());
     }
 
@@ -2438,6 +2450,7 @@ class VaultRemarkableWorkerTest {
         f.service.puts.clear();
         assertEquals(1, f.run().accepted());
         assertTrue(f.accepted(local).figures().isEmpty());
+        assertFalse(f.current().known().get(local).createdHere());
         assertEquals(4, f.run().unchanged());
         assertTrue(f.service.puts.isEmpty());
     }
