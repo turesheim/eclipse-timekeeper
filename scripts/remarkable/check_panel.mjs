@@ -962,8 +962,9 @@ async function checkGuide(page,api,headers) {
   const source = await api.get('/api/v1/notes/entries/'+id+'/content',{headers});
   expect((await source.body()).equals(expected)).toBe(true);
   const text = expected.toString();
-  expect(text).toContain('[[Trip log]].\n\n```python\nif rain:\n    wait()\n```\n\n');
-  expect(text.startsWith('# Fjord guide 🫐\n\nFørste stopp.\n- [ ] Add the **map** to [[Trip log]].\n\n')).toBe(true);
+  // This is a first import. Only the native paragraphs are available, including the space under each caption.
+  expect(text.startsWith('# Fjord guide 🫐\nFørste stopp.\n- [ ] Add the **map** to [[Trip log]].\n'
+    + '```python\nif rain:\n    wait()\n```\n## 1. Distance table' + '\n'.repeat(8) + '## 2. Route')).toBe(true);
   expect(text).toMatch(/## 1\. Distance table\s+## 2\. Route\s+## 3\. Ferry message\s+## 4\. Colour key\s+FINISH/);
   const names = text.match(/remarkable-[a-f0-9]{64}\.png/g);
   expect(names).toHaveLength(4);
