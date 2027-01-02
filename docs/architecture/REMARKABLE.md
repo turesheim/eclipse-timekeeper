@@ -359,8 +359,9 @@ paragraph. Binding first tries the exact original line count. A shorter
 map must match the complete set of omitted separators. Their byte ranges
 stay in the source and their row numbers still count when locating
 figures. When rebuilding a comparison, the separator follows the anchor
-of the paragraph below it. Existing native blank paragraphs keep their
-IDs. Sync never removes them just to change spacing.
+of the paragraph below it. A tablet insertion above that paragraph
+leaves the original separator with its anchor. Imported notebooks keep
+their native blank paragraphs.
 
 When a local line differs only in colon escapes inside mapped bold or
 italic text, the merge uses that spelling for the common line before
@@ -385,13 +386,35 @@ The local source, location, tracked dependencies and current provider
 revision must still match. Only that proof permits reading newly recognized
 local PNGs under the active selection and lease.
 
-The update retires old glyphs with native deletion records and retains
-paragraph IDs. A separate publication path checks the complete preceding
-manifest and preserves each existing picture and scene. Only the text
+The update retires old glyphs and omitted separators with native deletion
+records and retains all other paragraph IDs. A separate publication
+path checks the complete preceding manifest and preserves each existing
+picture and scene. Only the text
 scene and page list may change alongside new picture pages. The normal
 conditional root write, recovery receipt and readback apply. An unverified
 copy follows ordinary reconciliation. The accepted base records the
 presentation version so unchanged notes return to the fast path.
+
+Advance `RemarkableMarkup.PRESENTATION_VERSION` whenever a change to the
+outbound formatting rules can affect a published note. Keep the previous
+projection readable for saved source maps. Test upgrades from that projection,
+including the case where the new rules leave the note unchanged.
+
+An older version on a confirmed Dagsverk creation queues a formatting check
+even when both content revisions match. The scheduler skips its idle delay
+after an upgrade but still honors the current lease, provider backoff,
+selection, pause and manual mode. A live edit, move, unresolved receipt or
+conflict takes precedence. The accepted formatting version survives ordinary
+edits until a later pass evaluates the common source.
+
+The check compares the accepted archive with the observed notebook and
+matches paragraphs by source row. The writer can retire an empty Markdown
+separator and reapply mapped styles. It checks the surviving IDs, styles
+and source against the result. It preserves inline ink and picture layouts
+by leaving those pages alone. An unchanged projection only updates private
+state. Otherwise the worker sends the text scene through normal conditional
+publication, records the version with the receipt and advances the accepted
+version on confirmed readback. A formatting check grants no new file access.
 
 Binding first accepts a byte-preserving literal projection for older and
 imported notebooks. Otherwise the rendered text and mapped paragraph
