@@ -56,7 +56,7 @@ class RemarkableTextOrderTest {
 
     @Test void oneScrollingPageReplaysAllSectionsIncludingTasksAfterRestart() throws Exception {
         var source = new StringBuilder("\ufeff---\r\ntitle: Local\r\n---\r\n# Start\r\n\r\n");
-        var expected = new StringBuilder("Start\n\n");
+        var expected = new StringBuilder("Start\n");
         for (int i = 1; i <= 16; i++) {
             source.append("## Day ").append(i).append("\r\n**Morning** at the lake, _evening_ at home.\r\n");
             expected.append("Day ").append(i).append("\nMorning at the lake, evening at home.\n");
@@ -66,19 +66,18 @@ class RemarkableTextOrderTest {
                 expected.append(item).append('\n');
             }
             source.append("\r\n");
-            expected.append('\n');
         }
         String markdown = source + "# End\r\n\r\n**Done**\r\n";
         var bytes = markdown.getBytes(UTF_8);
         var book = create(markdown);
-        var visible = expected + "End\n\nDone\n";
+        var visible = expected + "End\nDone\n";
         assertEquals(visible, replay(book));
         assertEquals(book.original(), create(markdown).original());
         var saved = RemarkableCopy.prepare(note, bytes, book).open();
         var prior = RemarkableText.read(saved.notebook());
         assertArrayEquals(bytes, saved.source());
         assertTrue(prior.patch(note, bytes, saved.baseline(), prior).isEmpty());
-        assertEquals(16 * 24, saved.baseline().spans().stream()
+        assertEquals(16 * 24, saved.baseline().paragraphs().stream()
                 .filter(s -> prior.style(s.anchor()) == RemarkableMarkup.OPEN).count());
         for (var change : List.of("# Start", "[ ] Stop 7.3 ", "**Done**")) {
             String replacement = switch (change) {

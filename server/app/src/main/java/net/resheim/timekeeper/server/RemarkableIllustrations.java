@@ -41,8 +41,10 @@ final class RemarkableIllustrations {
             while (at < after.spans().size() && !start.equals(after.spans().get(at).anchor())) at++;
             int length = last - first + 1;
             require(at + length <= after.spans().size());
-            for (int i = 0; i < length; i++)
-                require(before.spans().get(first + i).anchor().equals(after.spans().get(at + i).anchor()));
+            for (int i = 0; i < length; i++) {
+                var row = before.spans().get(first + i);
+                require(!row.separator() && row.anchor().equals(after.spans().get(at + i).anchor()));
+            }
             return at == first ? this : new Figure(kind, at, at + length - 1, start, end, sourceHash,
                     page, asset, imageHash, sceneHash, sourceAsset, renderer);
         }
@@ -114,6 +116,7 @@ final class RemarkableIllustrations {
         for (var image : images) {
             var start = baseline.spans().get(image.first()).anchor();
             var end = baseline.spans().get(image.last()).anchor();
+            require(start != null && end != null);
             // Never deduplicate by source bytes. Two identical blocks may have completely different annotations.
             UUID id = ImportLedger.identifier("remarkable-page", doc.toString(), start.page().toString(),
                     start.author().toString(), Long.toString(start.counter()));
@@ -288,7 +291,8 @@ final class RemarkableIllustrations {
             if (figure.kind == Kind.PLANTUML) require(figure.renderer != null);
             require(figure.first > previous && figure.last >= figure.first && figure.last < baseline.spans().size());
             previous = figure.last;
-            require(baseline.spans().get(figure.first).anchor().equals(figure.start)
+            require(!baseline.spans().get(figure.first).separator() && !baseline.spans().get(figure.last).separator()
+                    && baseline.spans().get(figure.first).anchor().equals(figure.start)
                     && baseline.spans().get(figure.last).anchor().equals(figure.end)
                     && hash(source, baseline, figure.first, figure.last).equals(figure.sourceHash));
             require(book.pages().get(index + 1).id().equals(figure.page));

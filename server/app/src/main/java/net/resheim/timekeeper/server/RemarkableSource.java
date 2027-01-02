@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,8 +17,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Literal text projection for an already identified notebook. One anchor per authored line,
- * including empty lines. The caller must resolve native CRDT order and exclude visual wraps.
+ * UTF-8 source projection for an already identified notebook. One anchor per native paragraph.
+ * The caller must resolve native CRDT order and exclude visual wraps.
  * No archive writes, persistence or network access.
  */
 final class RemarkableSource {
@@ -42,17 +43,51 @@ final class RemarkableSource {
         @Override public String toString() { return "Line[" + anchor + "]"; }
     }
 
-    record Span(Anchor anchor, int start, int end) {}
+    // An omitted Markdown separator has a source row for figure positions, but no native ID.
+    record Span(Anchor anchor, int start, int end) {
+        boolean separator() { return anchor == null; }
+    }
 
     // Persist this with the exact original source and archive in private account state.
     record Baseline(int version, Identity identity, String digest, List<Span> spans) {
         Baseline { spans = List.copyOf(spans); }
 
+        List<Span> paragraphs() { return spans.stream().filter(span -> !span.separator()).toList(); }
+
+        /** Keep the original spacing of already linked notebooks, including hand-made blank paragraphs. */
+        RemarkableMarkup.Layout revised(byte[] original, String body, boolean createdHere) {
+            boolean compact = spans.stream().anyMatch(Span::separator)
+                    || createdHere && RemarkableMarkup.separators(literalBody(identity, original)).isEmpty();
+            return RemarkableMarkup.Layout.of(body, compact);
+        }
+
+        /** A separator belongs to the following anchor. A new native paragraph has no hidden Markdown. */
+        RemarkableMarkup.Layout restore(List<Line> lines) {
+            var separated = new HashSet<Anchor>();
+            for (int i = 1; i < spans.size(); i++)
+                if (spans.get(i - 1).separator()) separated.add(spans.get(i).anchor());
+            var body = new StringBuilder();
+            var rows = new BitSet();
+            int separatedCount = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                if (i != 0) {
+                    body.append('\n');
+                    if (separated.contains(lines.get(i).anchor())) {
+                        rows.set(i + separatedCount);
+                        separatedCount++;
+                        body.append('\n');
+                    }
+                }
+                body.append(lines.get(i).text());
+            }
+            return new RemarkableMarkup.Layout(body.toString(), rows);
+        }
+
         /** Two empty paragraphs may have identical Markdown but different graphics attached. */
         Set<Anchor> removedSince(Baseline earlier) {
             if (!identity.equals(earlier.identity)) throw new Conflict(identity, "unrelated source maps");
             var removed = new HashSet<Anchor>();
-            for (var span : earlier.spans) removed.add(span.anchor());
+            for (var span : earlier.spans) if (!span.separator()) removed.add(span.anchor());
             for (var span : spans) removed.remove(span.anchor());
             return removed;
         }
@@ -75,20 +110,30 @@ final class RemarkableSource {
         int start = bodyStart(identity, source);
         var spans = new ArrayList<Span>();
         var seen = new HashSet<Anchor>();
-        int line = 0;
+        int count = 1;
+        for (int i = start; i < source.length; i++) if (source[i] == '\n') count++;
+        // Prefer an exact literal map. Only the complete deterministic projection may use fewer IDs.
+        var separators = count == anchors.size() + added ? new BitSet()
+                : RemarkableMarkup.separators(new String(source, start, source.length - start, UTF_8).replace("\r\n", "\n"));
+        int row = 0, line = 0, next = 0;
         for (int i = start; i <= source.length; i++) {
             if (i < source.length && source[i] != '\n') continue;
+            int end = i > start && i < source.length && source[i - 1] == '\r' ? i - 1 : i;
+            if (separators.get(row++)) {
+                if (added == 0) spans.add(new Span(null, start, end));
+                start = i + 1;
+                continue;
+            }
             if (line < at || line >= at + added) {
-                int end = i > start && i < source.length && source[i - 1] == '\r' ? i - 1 : i;
-                if (spans.size() >= anchors.size()) throw new Conflict(identity, "missing line");
-                Anchor anchor = anchors.get(spans.size());
+                if (next >= anchors.size()) throw new Conflict(identity, "missing line");
+                Anchor anchor = anchors.get(next++);
                 if (anchor == null || !seen.add(anchor)) throw new Conflict(identity, "ambiguous anchor");
                 spans.add(new Span(anchor, start, end));
             }
             line++;
             start = i + 1;
         }
-        if (spans.size() != anchors.size() || line != anchors.size() + added) throw new Conflict(identity, "extra line");
+        if (next != anchors.size() || line != anchors.size() + added) throw new Conflict(identity, "extra line");
         return spans;
     }
 
@@ -138,10 +183,11 @@ final class RemarkableSource {
     }
 
     static List<Line> project(Identity identity, byte[] source, Baseline baseline) {
-        var anchors = baseline.spans().stream().map(Span::anchor).toList();
+        var paragraphs = baseline.paragraphs();
+        var anchors = paragraphs.stream().map(Span::anchor).toList();
         if (!baseline.equals(bind(identity, source, anchors)))
             throw new Conflict(identity, "stale or unsupported baseline");
-        return baseline.spans().stream().map(span -> new Line(span.anchor(),
+        return paragraphs.stream().map(span -> new Line(span.anchor(),
                 new String(source, span.start(), span.end() - span.start(), UTF_8))).toList();
     }
 
@@ -246,7 +292,7 @@ final class RemarkableSource {
 
     /** Remove the separator owned by the deleted anchor, leaving the next separator byte-exact. */
     static byte[] remove(Identity identity, byte[] source, Baseline baseline, int at) {
-        var spans = baseline.spans();
+        var spans = baseline.paragraphs();
         int start = spans.get(at - 1).end(), end = spans.get(at).end();
         var result = Arrays.copyOf(source, source.length - (end - start));
         System.arraycopy(source, end, result, start, source.length - end);
@@ -286,8 +332,9 @@ final class RemarkableSource {
                     throw new Conflict(identity, "deletion changed other paragraphs");
             result = remove(identity, source, baseline, at);
         } else {
-            result = remote.size() == original.size() ? replace(identity, source, baseline.spans(), remote)
-                    : insert(identity, source, baseline.spans(), original, remote);
+            var paragraphs = baseline.paragraphs();
+            result = remote.size() == original.size() ? replace(identity, source, paragraphs, remote)
+                    : insert(identity, source, paragraphs, original, remote);
         }
         // Rebinding rejects duplicate anchors, including collisions with old lines.
         var rebound = bind(identity, result, remote.stream().map(Line::anchor).toList());

@@ -164,7 +164,8 @@ public final class DesktopWorkerProbe {
             "spelling", new TripEdits(TRIP_MEETING, TRIP_MEETING.replace("\\:", ":"), TRIP_DUSK, TRIP_CLEAN),
             "merge", new TripEdits(TRIP_CLEAN, TRIP_CLEAN.replace("Coast survey", "Lake survey").replace("the map.", "the key."),
                     TRIP_HILL.replace("the map.", "the lamp."), TRIP_SHARED));
-    private static final String TRIP_SHIFTED = TRIP_SHARED.replace("Take the", "At dawn.\nTake the");
+    // The hidden separator stays with the original "Take the" paragraph when a peer inserts above it.
+    private static final String TRIP_SHIFTED = TRIP_SHARED.replace("\n\nTake the", "\nAt dawn.\n\nTake the");
     private static final Path PREVIOUS_TRIP = Path.of("/tmp/previous-notebook");
     private static final Path TRIP_LIBRARY = Path.of("/tmp/trip-library.json");
     private static final Path TRAIL_LIBRARY = Path.of("/tmp/trail-library.json");
@@ -204,7 +205,7 @@ public final class DesktopWorkerProbe {
         String checked = original.replace("[ ] Point 07.1.", "[x] Point 07.1.");
         var text = RemarkableText.read(book);
         var map = text.bind(note, (sent ? original : checked).getBytes(UTF_8));
-        check(map.spans().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
+        check(map.paragraphs().stream().filter(span -> text.style(span.anchor()) == RemarkableMarkup.CHECKED).count()
                 == (sent ? 13 : 14), "Wrong number of native checkmarks");
         if (sent) WorkerProbe.peerEdit(peer, note, original, checked);
         else {

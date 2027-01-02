@@ -35,11 +35,74 @@ class RemarkableMarkupTest {
         return new String(RemarkableText.read(book).initialSource(note).orElseThrow(), UTF_8);
     }
 
+    @Test void markdownSeparatorsStayInTheVaultAcrossATabletEditAndAReview() throws Exception {
+        String original = HEADER + "# Øya\r\n\r\nVi møtes ved kaia.\n\nTa med **tau**.\r\n\n## Retur\r\n\r\n* [ ] Sjekk båten\r\n";
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        assertEquals("Øya\nVi møtes ved kaia.\nTa med tau.\nRetur\nSjekk båten\n", visible(notebook));
+        var previous = RemarkableText.read(notebook);
+        var saved = RemarkableCopy.prepare(note, source, notebook).open();
+        assertArrayEquals(source, saved.source());
+        assertTrue(previous.patch(note, source, saved.baseline(), previous).isEmpty());
+        var revised = original.replace("[ ]", "[x]");
+        var peer = RemarkableText.read(edit(notebook, original, revised));
+        assertEquals(revised, new String(peer.patch(note, source, saved.baseline(), previous).orElseThrow(), UTF_8));
+        assertEquals(revised, new String(peer.reviewedSource(note, source, saved.baseline(), previous), UTF_8));
+        var local = original.replace("kaia", "fyret");
+        var merge = RemarkableMerge.compare(note, source, notebook, saved.baseline(), local.getBytes(UTF_8),
+                edit(notebook, original, revised), UUID.randomUUID());
+        assertEquals(RemarkableMerge.Issue.NONE, merge.issue());
+        assertEquals(local.replace("[ ]", "[x]"), new String(merge.localEdit(), UTF_8));
+    }
+
+    @Test void softBreaksCodeAndIntentionalEmptyRowsSurviveTheParagraphProjection() throws IOException {
+        var body = "\nFirst\nsecond  \nthird\n\nNext\n\n\nRoom\n\n~~~text\none\n\ntwo\n~~~\n\nEnd\n";
+        assertEquals("\nFirst\nsecond  \nthird\nNext\n\n\nRoom\n~~~text\none\n\ntwo\n~~~\nEnd\n", visible(book(body)));
+    }
+
+    @Test void aNewTabletTaskDoesNotStealTheSeparatorFromTheFollowingHeading() throws Exception {
+        var original = "# Trip\n\n- [ ] First\n\n## Home\n\nLast";
+        var inserted = original.replace("First", "First\n- [ ] Take **rope**");
+        var source = original.getBytes(UTF_8);
+        var notebook = book(original);
+        var prior = RemarkableText.read(notebook);
+        var baseline = prior.bind(note, source);
+        var peer = RemarkableText.read(edit(notebook, original, inserted));
+        var restored = peer.patch(note, source, baseline, prior).orElseThrow();
+        assertEquals(inserted, new String(restored, UTF_8));
+        assertArrayEquals(restored, peer.reviewedSource(note, source, baseline, prior));
+        assertTrue(peer.patch(note, restored, peer.bind(note, restored), peer).isEmpty());
+    }
+
+    @Test void addingMarkdownSeparatorsAfterTheFirstSyncNeedsNoNativeRewrite() throws Exception {
+        var original = "# Trip\nStart\nFinish";
+        var notebook = book(original);
+        var before = original.getBytes(UTF_8);
+        var copy = RemarkableCopy.prepare(note, before, notebook).open();
+        var spaced = original.replace("\n", "\n\n").getBytes(UTF_8);
+        var merge = RemarkableMerge.compare(note, copy, spaced, notebook, UUID.randomUUID(),
+                RemarkablePanels.EMPTY, List.of(), true);
+        assertEquals(RemarkableMerge.Issue.NONE, merge.issue());
+        assertNull(merge.cloudEdit());
+        assertNull(merge.localEdit());
+        assertTrue(merge.remember());
+        var next = RemarkableCopy.prepare(note, spaced, notebook).open();
+        assertTrue(next.baseline().removedSince(copy.baseline()).isEmpty());
+        assertTrue(copy.baseline().removedSince(next.baseline()).isEmpty());
+        var change = new String(spaced, UTF_8).replace("Start", "Begin");
+        var peer = edit(notebook, new String(spaced, UTF_8), change);
+        var result = RemarkableMerge.compare(note, next, spaced, peer, UUID.randomUUID(),
+                RemarkablePanels.EMPTY, List.of(), true);
+        assertEquals(RemarkableMerge.Issue.NONE, result.issue());
+        assertArrayEquals(change.getBytes(UTF_8), result.localEdit());
+        assertNull(result.cloudEdit());
+    }
+
     @Test void firstImportUsesConventionalDelimitersWithoutChangingTheNativeWords() throws IOException {
         var input = "# Øya 🐦\n### Departure\n\n* Pack _food_\n  * Visit ==Bergen==\n"
                 + "* [ ] Read the **map**\n* [X] Ask Ada\n";
         var text = RemarkableText.read(book(input));
-        assertEquals("# Øya 🐦\n## Departure\n\n- Pack *food*\n  - Visit **Bergen**\n"
+        assertEquals("# Øya 🐦\n## Departure\n- Pack *food*\n  - Visit **Bergen**\n"
                 + "- [ ] Read the **map**\n- [x] Ask Ada\n", new String(text.importedSource(note).orElseThrow(), UTF_8));
     }
 
@@ -48,7 +111,7 @@ class RemarkableMarkupTest {
         var initial = "# Heading\n\n\\# Display this";
         var notebook = book(initial);
         var text = RemarkableText.read(edit(notebook, initial, initial + "\n\n- [ ] Pack"));
-        assertEquals("Heading\n\n# Display this\n\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
+        assertEquals("Heading\n# Display this\nPack", new String(text.importedSource(note).orElseThrow(), UTF_8));
         var previous = RemarkableText.read(notebook);
         var raw = previous.importedSource(note).orElseThrow();
         assertArrayEquals(text.importedSource(note).orElseThrow(),
@@ -63,7 +126,9 @@ class RemarkableMarkupTest {
         var literal = RemarkableNewNotebook.create(note, page, author, folder, "Original", 1, source);
         var before = RemarkableText.read(literal).bind(note, source);
         var upgraded = RemarkableTextEdit.typeset(note, literal, source, UUID.randomUUID());
-        assertEquals(visible(book(SOURCE)), visible(upgraded));
+        assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
+                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
+                + "```md\n* [x] sample **literal**\n```\n", visible(upgraded));
         var text = RemarkableText.read(upgraded);
         assertEquals(before, text.bind(note, source));
         assertTrue(text.patch(note, source, before, text).isEmpty());
@@ -76,14 +141,14 @@ class RemarkableMarkupTest {
 
     @Test void nativeParagraphsAndInlineSpansKeepAnExactPrivateSourceMap() throws Exception {
         var book = book(SOURCE);
-        assertEquals("Observations 🐦\nToday\n\nPack the blue bag\nVisit Bergen with Ada\n"
-                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n\n"
+        assertEquals("Observations 🐦\nToday\nPack the blue bag\nVisit Bergen with Ada\n"
+                + "Read notes (https://example.org/guide) and https://example.org\n[ ]\nSee code and draw.io\n"
                 + "```md\n* [x] sample **literal**\n```\n", visible(book));
         var text = RemarkableText.read(book);
         var source = SOURCE.getBytes(UTF_8);
         var baseline = text.bind(note, source);
-        assertEquals(List.of(2, 3, 1, 6, 7, 6, 4, 4, 1, 1, 1, 1, 1),
-                baseline.spans().stream().map(span -> text.style(span.anchor())).toList());
+        assertEquals(List.of(2, 3, 6, 7, 6, 4, 4, 1, 1, 1, 1),
+                baseline.paragraphs().stream().map(span -> text.style(span.anchor())).toList());
         assertTrue(text.patch(note, source, baseline, text).isEmpty());
         assertArrayEquals(source, RemarkableCopy.prepare(note, source, book).open().source());
         assertEquals(book.original(), book(SOURCE).original());

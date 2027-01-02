@@ -261,7 +261,7 @@ public final class ExportCheck {
                 System.out.printf("Step %d. Markdown matched byte for byte.%n", index);
             }
             System.out.printf("Step %d. Original anchors %d. Current anchors %d. Text %s. Repeat read unchanged.%n",
-                    index, baseline.spans().size(), rebound.spans().size(), update.isPresent() ? "edited" : "unchanged");
+                    index, baseline.paragraphs().size(), rebound.paragraphs().size(), update.isPresent() ? "edited" : "unchanged");
             stage = "page order, native records and previews at step " + index;
             stable &= comparePages(before, after, false, rebound.removedSince(baseline));
             before = after;

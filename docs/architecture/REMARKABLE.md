@@ -339,8 +339,7 @@ vault quotas also apply. The worker never loads Markdown URLs.
 
 ### Markdown in Dagsverk notebooks
 
-New publications render a bounded Markdown projection. Each source line
-keeps its own native newline ID. CommonMark block and inline spans separate
+New publications render a bounded Markdown projection. CommonMark block and inline spans separate
 ordinary paragraphs and list items from code and quoted examples. ATX
 headings, subheadings, bullets, nested bullets and checkboxes use native
 paragraph properties. The first is keyed by the nil item. Each later
@@ -348,6 +347,20 @@ property belongs to its preceding LF. Inline weight and slant changes
 take their own scalar IDs, including the reset after each span. Highlighted
 words use bold. HTTP links show their address. Local picture links become
 captions on the text page.
+
+One empty line between two top-level blocks separates them in Markdown.
+It gets no extra native paragraph. The writer parses the complete body
+before omitting the separator so a list, heading or fence retains its
+original meaning. Leading, trailing and consecutive empty lines stay
+visible, as do empty rows inside blocks.
+
+The saved source map still stores one UTF-8 range for each real native
+paragraph. Binding first tries the exact original line count. A shorter
+map must match the complete set of omitted separators. Their byte ranges
+stay in the source and their row numbers still count when locating
+figures. When rebuilding a comparison, the separator follows the anchor
+of the paragraph below it. Existing native blank paragraphs keep their
+IDs. Sync never removes them just to change spacing.
 
 When a local line differs only in colon escapes inside mapped bold or
 italic text, the merge uses that spelling for the common line before

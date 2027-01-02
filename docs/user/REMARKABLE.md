@@ -163,13 +163,20 @@ highlights and bold text alike.
 
 | Markdown in Dagsverk | What appears on reMarkable |
 | --- | --- |
-| A paragraph or a blank line | Editable text or a blank line. Long lines wrap to fit. |
+| A paragraph | Editable text. Long lines wrap to fit. |
+| One empty line between paragraphs or around a heading | The next block starts on the next line. Dagsverk keeps the Markdown separator. |
+| Two or more consecutive empty lines | All stay visible as space for writing. |
 | `# Fieldwork` | Heading |
 | `## Departure` through `###### Departure` | One bold subheading style. Dagsverk keeps the original heading level. |
 | `- Camp`, `* Camp` or `+ Camp` | Bullet. Indented sublists share one nested bullet style. |
 | `1. Camp` | The number and period remain part of the text. |
 | `- [ ] Pack`, `* [x] Pack` or `+ [X] Pack` | Open or checked task. Tapping the box updates the existing checklist item in Dagsverk. |
 | `[ ] Pack` or `- \[ ] Pack` | Visible brackets. A task needs a list marker and an unescaped checkbox. |
+
+This spacing applies to newly synced Dagsverk notes. A single line break
+stays a line break. Blank lines within a code block or list stay in
+place. Existing notebooks keep their blank paragraphs because ink or
+pictures can be attached to them.
 
 ### Emphasis, links and code
 
