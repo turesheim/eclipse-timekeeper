@@ -153,7 +153,7 @@ def main():
     parser.add_argument('--postgres', type=Path, help='Repeat worker checks using e.g. /usr/lib/postgresql/18')
     parser.add_argument('--postgres-desktop', action='store_true', help='Use a PostgreSQL-profile ZIP for Desktop')
     parser.add_argument('--instance-restore', action='store_true', help='Restore an encrypted backup in the disposable Desktop test')
-    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a manual selection from a previous trusted server ZIP')
+    parser.add_argument('--upgrade-from', type=Path, help='Also upgrade a saved selection from a previous trusted server ZIP')
     parser.add_argument('--evidence', type=Path, help='Include the Desktop test in a new screenshot directory')
     parser.add_argument('--browser', choices=('chromium', 'webkit'), help='Browser for --evidence (default chromium)')
     parser.add_argument('--exports', type=Path, help='Keep verified synthetic device samples in a new directory')

@@ -328,6 +328,7 @@ public final class DesktopWorkerProbe {
             throws IOException {
         var text = RemarkableText.read(book);
         var map = text.bind(note, expectedSource.getBytes(UTF_8));
+        check(map.paragraphs().size() == 7, "Extra paragraphs around the heading, task list or picture");
         boolean sent = expectedSource.equals(TRIP);
         check(text.style(map.spans().getFirst().anchor()) == RemarkableMarkup.HEADING
                 && text.style(map.spans().get(4).anchor()) == (sent ? RemarkableMarkup.OPEN : RemarkableMarkup.CHECKED)
@@ -355,7 +356,10 @@ public final class DesktopWorkerProbe {
     private static String originalTrip(RemarkableSource.Identity note, UUID folder, RemarkableNotebook book)
             throws IOException {
         var map = RemarkableText.read(book).bind(note, TRIP.getBytes(UTF_8));
-        var anchors = map.spans().stream().map(RemarkableSource.Span::anchor).toList();
+        // The three source separators have no native IDs after the formatting refresh.
+        var anchors = java.util.stream.IntStream.of(0, 2, 4, 5, 6, 8, 9)
+                .mapToObj(row -> map.spans().get(row).anchor()).toList();
+        check(anchors.stream().noneMatch(java.util.Objects::isNull), "A real paragraph lost its anchor");
         var route = book.pages().getLast();
         check(route.placements().size() == 1, "Missing original placement");
         var png = route.placements().getFirst().member();
@@ -377,11 +381,29 @@ public final class DesktopWorkerProbe {
         var notes = JsonValues.MAPPER.readTree(Path.of("/tmp/automatic-notes.json").toFile());
         var note = new RemarkableSource.Identity("owner-c", UUID.fromString(notes.get(0).textValue()), document.id());
         var book = cloud.download(document.id(), document.revision());
-        check(book.pages().size() == 2 && book.pages().getFirst().placements().isEmpty()
-                && Arrays.equals(TRIP.getBytes(UTF_8), RemarkableText.read(book).initialSource(note).orElseThrow()),
-                "Expected literal Markdown and only the standalone picture in the previous version");
+        var text = RemarkableText.read(book);
+        check(book.pages().getFirst().placements().isEmpty()
+                && text.bind(note, TRIP.getBytes(UTF_8)).paragraphs().size() == 10,
+                "Expected the previous writer's three extra blank paragraphs");
+        if (book.pages().size() == 3) {
+            check(text.style(text.bind(note, TRIP.getBytes(UTF_8)).spans().get(4).anchor()) == RemarkableMarkup.OPEN,
+                    "Missing previously formatted task");
+            Files.writeString(Path.of("/tmp/previous-schedule"), scheduleScene(book));
+            System.out.println("PASS peer found formatted tasks, extra paragraphs and both PNGs on the previous server");
+        } else {
+            check(book.pages().size() == 2 && Arrays.equals(TRIP.getBytes(UTF_8), text.initialSource(note).orElseThrow()),
+                    "Expected literal Markdown and only the standalone picture in the previous version");
+            System.out.println("PASS peer found literal tasks, a missing inline image and the original standalone PNG");
+        }
         Files.writeString(PREVIOUS_TRIP, originalTrip(note, folder.id(), book));
-        System.out.println("PASS peer found literal tasks, a missing inline image and the original standalone PNG");
+    }
+
+    private static String scheduleScene(RemarkableNotebook book) throws IOException {
+        var page = book.pages().get(1);
+        var scene = book.member(book.document() + "/" + page.id() + ".rm");
+        var png = page.placements().getFirst().member();
+        return page.id() + "/" + png + "/" + JournalMarkdown.hash(RemarkableReview.bytes(scene))
+                + "/" + JournalMarkdown.hash(RemarkableReview.bytes(book.member(png)));
     }
 
     /** Inspect the ordinary HTTPS worker through a separate synthetic client, with no access to its session. */
@@ -457,7 +479,10 @@ public final class DesktopWorkerProbe {
             if (upgraded) {
                 check(Files.readString(PREVIOUS_TRIP).equals(originalTrip(identity, folder, book)),
                         "Upgrade changed an identity, paragraph anchor or original picture scene");
-                System.out.println("PASS one repair preserved note, folder, notebook, paragraph IDs and original image scene");
+                var schedule = Path.of("/tmp/previous-schedule");
+                if (Files.exists(schedule)) check(Files.readString(schedule).equals(scheduleScene(book)),
+                        "The refresh replaced the existing schedule picture or page");
+                System.out.println("PASS one refresh removed three separators and kept every other paragraph ID and original image scene");
             }
             Files.writeString(mapping, ids);
             WorkerProbe.peerEdit(peer, identity, TRIP, TRIP_RETURNED);

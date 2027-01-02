@@ -241,15 +241,18 @@ def exercise():
         if PREVIOUS.is_file():
             with server(previous=True):
                 desktop(role='member', setup=setup, password=password, automatic='legacy', code=code())
+                previous, _ = call(path=API + '/sync', role='member')
+                automatic = previous.get('automaticWrites', False)
             # Until the new server starts, inspect only the peer library. Never open the old database here.
             worker('automatic-legacy')
             with server():
-                status, _ = call(path=API + '/sync', role='member')
-                require(not status['automaticWrites'] and status['canRequest']
-                        and status['phase'] == 'QUEUED' and status['queued'] == 1,
-                        'Expected one pending manual upgrade')
-                worker('automatic-manual')
-                desktop(role='member', automatic='repair')
+                if not automatic:
+                    status, _ = call(path=API + '/sync', role='member')
+                    require(not status['automaticWrites'] and status['canRequest']
+                            and status['phase'] == 'QUEUED' and status['queued'] == 1,
+                            'Expected one pending manual upgrade')
+                    worker('automatic-manual')
+                desktop(role='member', automatic='repair', alreadyAutomatic=automatic)
         else:
             with server():
                 desktop(role='member', automatic='send', code=code())
