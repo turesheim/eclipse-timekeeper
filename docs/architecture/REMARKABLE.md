@@ -905,6 +905,14 @@ positions match on every line. Otherwise import the literal body.
 Mappings already established for other notes are never rewritten by
 this step. Existing task creation and reconciliation rules still apply.
 
+When a mapped notebook gains a paragraph, the same check applies to the
+new text, including the first text typed into an existing blank line.
+Restore the authored Markdown of existing paragraphs first. Spell the
+new native styles with conventional delimiters only if the complete
+projection reproduces every native word, style and switch. Otherwise
+retain the visible text of the additions. The automatic merge and the
+explicit comparison use the same conversion before task reconciliation.
+
 Before downloading and again at commit, recheck the connection, scope,
 destination ID and validator. Validate and map the native bytes outside
 the database transaction. Create the ordinary Markdown note, linked tasks,
