@@ -13,6 +13,8 @@ verified for production use.
 | [Scrolling text](#long-scrolling-text-on-30-december-2026) and [mixed sample](#mixed-device-sample-on-30-december-2026) | A tester reopened the edited samples on a Paper Pro. | Duplicate figures and their annotation positions across devices. |
 | [Private Linux rig](#native-linux-rig-and-duplicate-figures-on-3031-december-2026), [recovery](#desktop-merge-and-recovery-on-31-december-2026) and [linked pictures](#linked-pictures-on-31-december-2026) | Packaged clients, a second writer and disposable cloud state exercised synchronization and recovery. | Offline reconnection through the official service. |
 | [Version choices](#version-choices-on-1-january-2027) | A second client read back both whole-version choices and a subsequent merge. | Physical rendering and delivery to an offline tablet. |
+| [Deleted paragraph](#deleted-paragraph-on-1-january-2027) | The server held a picture and a pen mark for review even though both previews matched. | How a tablet places a group after its paragraph disappears. |
+| [Fjordtur](#fjordtur-on-1-january-2027) | A native checklist addition and completion updated the same task in Desktop. | Physical display of the notebook and edits on a real tablet. |
 | [Provider attempt](#provider-attempt) | The test account without a linked tablet could not pair. | Linked account setup, token reuse, revocation, concurrency and subscription requirements. |
 
 ## Isolated service
@@ -775,6 +777,46 @@ decisions. A stale request to keep both failed after a second image edit.
 The subsequent native copy matched the download. After instance restore
 the moved and missing picture cases also showed the stop warning.
 These observations cover the private service only.
+
+## Deleted paragraph on 1 January 2027
+
+Two edits of the synthetic **Fjord guide** removed adjacent blank
+paragraphs below the route caption, one per copy. Both produced the
+same Markdown and the same four PNG previews. With the packaged
+reader at `208bf2df`, the [export check](../development/REMARKABLE-DEVICE.md#check-pictures-as-the-text-moves)
+accepted the neighbouring deletion. It reported a lost attachment on
+panel 2 only when the removed paragraph held the flowchart and arrow.
+It also detected a move to a different existing paragraph.
+
+At `5202b34e`, the [packaged application check](../development/REMARKABLE-RIG.md#exercise-the-packaged-application)
+ran against disposable rmfakecloud v0.0.34 libraries on Linux. H2
+included instance restore. PostgreSQL 18.7 included two replicas.
+Both runs verified all 32 kit checksums.
+
+The peer removed the paragraph holding the picture and arrow. Desktop
+kept the preceding Markdown and identified page 1. The owner chose
+**Use the reMarkable version in both apps**. The peer confirmed the
+original assets and ink, with no further cloud write. The independent
+**Coast route** review stayed open and the owner resolved it separately.
+Neither check determines where a physical tablet draws the arrow.
+
+## Fjordtur on 1 January 2027
+
+The [sample and test guide](../development/remarkable/README.md) use a
+fictional day trip. A temporary extension to the packaged application
+check sent both variants through rmfakecloud v0.0.34 on Linux. A second
+client opened the standalone notebook with four pages and the illustrated
+one with six. Each had the three text markers, three native checkboxes
+and the timetable and diagrams. The linked PNGs matched the input bytes.
+
+The peer added an unchecked **Ta med tau** with the last word bold.
+At `5202b34e` Desktop showed the words at the end of the previous task.
+At `50d99221` the H2 and PostgreSQL 18.7 runs each showed a fourth
+checkbox. The next peer edit completed that same task ID. The rest of
+the Markdown matched exactly and the peer detected no extra upload.
+Both runs checked all 32 device kit checksums. These observations cover
+the private service. The hands-on guide also includes independent tests
+for concurrent editing and annotation placement.
 
 ## Provider attempt
 
